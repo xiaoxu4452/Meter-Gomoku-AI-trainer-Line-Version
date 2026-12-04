@@ -48,6 +48,8 @@
   window.__bootInfo = { theme: th, lang: lg };
   window.__isRv = /(?:\?|&)rv=1/.test(location.search);
   window.__isVis = /(?:\?|&)vis=1/.test(location.search);
+  window.__isRva = /(?:\?|&)rva=1/.test(location.search);
+  window.__isSet = /(?:\?|&)set=1/.test(location.search);
 })();
 </script>
 
@@ -64,6 +66,11 @@
     if (v) v.textContent = 'Gomoku Vision';
     document.title = '识图 · Gomoku Vision';
   }
+  if (window.__isRva && !window.__isSet && !window.__isVis && !window.__isRv) {
+    var r = document.querySelector('#boot .brand');
+    if (r) r.innerHTML = '<i>Meter</i> Gomoku Review';
+    document.title = 'Review and analyze · Meter Gomoku Review';
+  }
 })();
 </script>
 
@@ -77,8 +84,6 @@
 
     <button id="btn_vis" class="btn">识图</button>
     <button id="btn_review" class="btn">复盘</button>
-
-    <button id="btn_history" class="btn">历史</button>
 
     <button id="btn_about" class="btn" data-tip="aboutTip">关于</button>
 
@@ -205,6 +210,7 @@
           <button id="btn_shift" class="btn ico" title="局面步进（整体平移一格）">✥</button>
         </span>
       </div>
+      <!-- The three pop-ups live inside the button row (not a separate line): the board size does not change when opened; other in-row keys are hidden by the #boardFoot.pop-* rules, giving horizontal space to the pop-up. -->
       <div id="mirrorPop" hidden>
         <span class="sp-ttl" id="t_mirrorTtl">翻转棋子布局</span>
         <span class="sp-btns">
@@ -245,7 +251,41 @@
       <div class="bf-side bf-r">
 
         <button id="btn_aiside" class="btn bfkey">AI 执子</button>
+        <button id="btn_nums" class="btn bfkey numOn" aria-pressed="true">序号：开</button>
 
+      </div>
+    </div>
+
+    <div id="rvaFoot" hidden>
+      <span class="rf-l"><button id="rvaBoardRun" type="button" class="btn rva-run">开始分析</button></span>
+      <span class="rf-mid">
+        <span class="bgroup nav-group">
+          <button id="rvaPrev" type="button" class="btn ico" title="上一步">←</button>
+          <button id="rvaNext" type="button" class="btn ico" title="下一步">→</button>
+        </span>
+        <button id="rvaRestart" type="button" class="btn">新建一局</button>
+        <span class="bgroup lay-group">
+          <button id="rvaRot" type="button" class="btn ico" title="整体棋子顺时针旋转 90°（坐标轴不动）">↻</button>
+          <button id="rvaMirror" type="button" class="btn ico" title="翻转棋子布局">⇄</button>
+          <button id="rvaShift" type="button" class="btn ico" title="局面步进（整体平移一格）">✥</button>
+        </span>
+      </span>
+      <span class="rf-r"><button id="rvaExport" type="button" class="btn" title="生成 Word 分析报告">生成分析报告</button></span>
+      <div id="rvaMirrorPop" class="rva-pop" hidden>
+        <span class="sp-ttl" id="rvaMirrorTtl">翻转棋子布局</span>
+        <button id="rvaMvFv" type="button" class="btn" title="左右翻转">左右</button>
+        <button id="rvaMvFh" type="button" class="btn" title="上下翻转">上下</button>
+        <button id="rvaMvD1" type="button" class="btn" title="对角翻转（左上↔右下）">╲</button>
+        <button id="rvaMvD2" type="button" class="btn" title="对角翻转（右上↔左下）">╱</button>
+        <button id="rvaMvClose" type="button" class="btn sq" title="关闭">✕</button>
+      </div>
+      <div id="rvaShiftPop" class="rva-pop" hidden>
+        <span class="sp-ttl" id="rvaShiftTtl">局面平移</span>
+        <button id="rvaMvLeft" type="button" class="btn ico" title="整体向左平移一格">←</button>
+        <button id="rvaMvUp" type="button" class="btn ico" title="整体向上平移一格">↑</button>
+        <button id="rvaMvDown" type="button" class="btn ico" title="整体向下平移一格">↓</button>
+        <button id="rvaMvRight" type="button" class="btn ico" title="整体向右平移一格">→</button>
+        <button id="rvaShiftClose" type="button" class="btn sq" title="关闭">✕</button>
       </div>
     </div>
 
@@ -425,16 +465,26 @@
         </div>
 
         <div class="sec" data-sec="view">
-          <div class="sec-h"><span class="sec-t" id="t_secView">棋盘显示</span></div>
+          <div class="sec-h"><span class="sec-t" id="t_secView">显示选项</span></div>
           <div class="sec-b">
-        <div class="row"><label id="t_showNum">显示序号</label>
-          <input id="chk_num" class="chk-dot" type="checkbox">
+        <div class="row"><label id="t_showNum">棋子序号</label>
+          <input id="chk_num" class="chk-dot" type="checkbox" checked>
           <span class="hint" id="t_showNumHint">棋子上标出第几手</span>
         </div>
 
+        <div class="row"><label id="t_showCoord">棋盘坐标</label>
+          <input id="chk_coord" class="chk-dot" type="checkbox" checked>
+          <span class="hint" id="t_showCoordHint">棋盘四周的字母 / 数字坐标</span>
+        </div>
+
         <div class="row"><label id="t_preview">预览框</label>
-          <input id="chk_preview" class="chk-dot" type="checkbox">
+          <input id="chk_preview" class="chk-dot" type="checkbox" checked>
           <span class="hint" id="t_previewHint">鼠标悬停时显示的圆角方框</span>
+        </div>
+
+        <div class="row"><label id="t_undoMark">撤销步标记</label>
+          <input id="chk_undoMark" class="chk-dot" type="checkbox" checked>
+          <span class="hint" id="t_undoMarkHint">撤销 / 前进后，用细圆环标出刚消失 / 恢复的那一手位置</span>
         </div>
           </div>
         </div>
@@ -463,6 +513,7 @@
           <button id="btn_fwd_clear" class="btn" data-i18n="fwdClear" title="清除计算 / 平衡点 / 扫描分析 / 前瞻 · VCF · VCT 留在棋盘上的所有标记（不动局面）">清除计算</button>
         </div>
 
+        <!-- Routes: one line per candidate, each is the engine's full PV (referencing gomocalc's bestline table) -->
         <div class="routes-box" id="routesBox">
           <div class="rt-head">
             <span class="rt-ttl" data-i18n="rtTitle">分析路线</span>
@@ -615,9 +666,10 @@
       <button id="cp_close" class="btn">关闭</button>
     </div>
     <div class="modal-body cp-body">
+      <!-- Theme page fully rewritten (user request): the Theme page = 20 themes (light / dark + 18 colour sets), with one 'Custom' below; clicking it swaps the whole block to a palette, which is absent when closed. -->
       <div class="cp-view cp-themes-view" id="cpThemesView">
-        <div class="cp-themes" id="cp_theme_presets"></div>
         <button id="cp_custom" type="button" class="btn cp-custom">自定义</button>
+        <div class="cp-themes" id="cp_theme_presets"></div>
       </div>
 
       <div class="cp-view cp-custom-view" id="cpCustomView" hidden>
@@ -637,13 +689,12 @@
           <canvas id="cp_hue" width="288" height="16"></canvas>
         </div>
 
-        <div class="cp-sliders">
-          <label>R</label><input id="cp_rn" type="number" min="0" max="255" step="1">
-          <label>G</label><input id="cp_gn" type="number" min="0" max="255" step="1">
-          <label>B</label><input id="cp_bn" type="number" min="0" max="255" step="1">
-        </div>
-        <div class="cp-row"><label id="t_cpHex">RGB 代码</label>
-          <input id="cp_hex" spellcheck="false" placeholder="#d9b878">
+        <div class="cp-sliders cp-rgbrow">
+          <label class="cp-rgb cp-r">R</label><input id="cp_rn" type="number" min="0" max="255" step="1">
+          <label class="cp-rgb cp-g">G</label><input id="cp_gn" type="number" min="0" max="255" step="1">
+          <label class="cp-rgb cp-b">B</label><input id="cp_bn" type="number" min="0" max="255" step="1">
+          <input id="cp_hex" class="cp-hex-inline" spellcheck="false" placeholder="#d9b878">
+          <span id="t_cpHex" hidden></span>
         </div>
 
         <div class="cp-row" id="cpPresetRow"><label id="t_cpPreset">预制色</label>

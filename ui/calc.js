@@ -10,12 +10,18 @@ var N = 15;
 
 var RV_MODE = /(?:^|[?&])rv=1(?:&|$)/.test(window.location.search || '');
 
+// ?rva=1 - Review and analyze (standalone review-analysis edition: no history / no recite review, per-move independent engine analysis)
+var RVA_MODE = /(?:^|[?&])rva=1(?:&|$)/.test(window.location.search || '');
+
 var VIS_MODE = /(?:^|[?&])vis=1(?:&|$)/.test(window.location.search || '');
 
 var LINK_MODE = /(?:^|[?&])link=1(?:&|$)/.test(window.location.search || '');
 
 // ?set=1 - the preferences window: its own WebView, narrow fixed-ratio panel (host: OpenSetWindow).
 var SET_MODE = /(?:^|[?&])set=1(?:&|$)/.test(window.location.search || '');
+
+// ?rvc=1 - Review 'detached window': chart + analysis log + three control segments only (host: standalone Win32/WebView2 window)
+var RVC_MODE = /(?:^|[?&])rvc=1(?:&|$)/.test(window.location.search || '');
 
 var HOST = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
 
@@ -38,7 +44,7 @@ var I18N = {
     title: 'Meter Gomoku',
     setup: '对局设置', mode: '模式', side: 'AI 执子', turn: '思考时间',
 
-    secGame: '对局', secEngine: '引擎', secView: '棋盘显示', secCode: '局面',
+    secGame: '对局', secEngine: '引擎', secView: '显示选项', secCode: '局面',
     secFoldTip: '点击折叠 / 展开这个板块',
 
     rule: '规则', cores: '线程数', hash: '哈希表',
@@ -78,7 +84,13 @@ var I18N = {
     sideHintNone: '两个都不开：没有 AI，黑白双方都由你自己下',
     turnAiBoth: 'AI 自打 · 轮到{c}',
     turnYouBoth: '轮到你 · {c}（双方都你下）',
-    showNum: '显示序号', showNumHint: '棋子上标出第几手',
+    showNum: '棋子序号', showNumHint: '棋子上标出第几手',
+    showLog: '引擎日志', showLogHint: '显示引擎思考 / 分析日志',
+    showCode: '局面代码', showCodeHint: '显示局面代码输入框',
+    showCoord: '棋盘坐标', showCoordHint: '棋盘四周的字母 / 数字坐标',
+    undoMark: '撤销步标记', undoMarkHint: '撤销 / 前进后，用细圆环标出刚消失 / 恢复的那一手位置',
+    anaDataOn: '已显示分析数据',
+    anaDataOff: '已隐藏分析数据',
     spCards: '窗口功能卡片展示',
     dynTime: '动态时间', dynTimeHint: '自动分配每手思考时间：总时限充裕时用满设定，接近用光才提前收手，不会算超时',
     bgThink: '后台思考', bgThinkHint: '轮到你思考时，引擎在后台继续深算这一局面，你一落子就能更快给出应对',
@@ -134,12 +146,12 @@ var I18N = {
         '「思考时间」= AI 每手思考多少秒（内部按毫秒交给引擎）；时间越长棋力越强，热力的色档也随它变化。',
         '「AI 执子」是两个独立开关：只开「AI 执黑」→ 你执白；只开「AI 执白」→ 你执黑并开第一手；两个都开 → AI 与 AI 自打；两个都关 → 没有 AI，黑白双方都由你自己下。',
         '棋盘上直接点击落子。中间那颗 ▶ / ❚❚ 键：空闲时点它 = 让 AI 立刻替当前行棋方算一手并落下；AI 正在思考时点它 = 暂停。',
-        '「重新开始」先把当前这局自动存进历史再清盘；「保存局面」手动把当前盘面存入历史。',
+        '「重新开始」清空当前棋盘；「保存局面」把当前盘面写入本地历史文件备份（历史面板入口已隐藏，逐手回看请用「上一步 / 下一步」）。',
       ]},
       { t: '二、残局模式（自己摆一个局面来研究）', ps: [
         '棋盘下方三个键：「确定」/「顺序摆盘」/「任意摆盘」。顺序摆盘 = 黑白轮流落子；任意摆盘 = 点开右边的圆角小框，选「黑子」或「白子」后可连续摆这一色，数量与顺序都不限（比如 30 个黑子 + 10 个白子）。',
         '选中「黑子」键变浅紫、「白子」键变浅白蓝，一眼看得出正在摆哪一色。',
-        '摆好后点最左边的「确定」→ 残局定下来，键变浅绿并显示「已确定」；此后「重新开始」会回到这个局面，存进历史时它也是首帧。再点一次「已确定」即解除，可重新摆。',
+        '摆好后点最左边的「确定」→ 残局定下来，键变浅绿并显示「已确定」；此后「重新开始」会回到这个局面。再点一次「已确定」即解除，可重新摆。',
         '残局模式下 AI 全程不参与（辅助一手与热力都停摆），交换手类规则自动变灰 —— 摆盘研究不需要换先。',
       ]},
       { t: '三、计算评估', ps: [
@@ -158,9 +170,9 @@ var I18N = {
         '推演子是半透明的：数字 = 第几手；悬浮代码链可预览到那一手，点击代码选中、「确定」把这一段落到棋盘（之后还能接着往下确定）。',
         '推演每一步都做必应校验：能连五就连五、对手只差一手成五就必堵、对手活三而自己无四则必应 —— 防守方不会白白送掉杀棋。',
       ]},
-      { t: '五、复盘与历史', ps: [
-        '「历史」抽屉列出保存的局面：单击选中（↑↓ 移动、Enter 打开），右键菜单可打开复盘 / 重命名 / 导出这一局 / 存入「保存历史」/ 删除；支持 Ctrl / Shift 多选与 txt 导入导出。',
-        '顶栏「复盘」= 打开一个只有棋盘的独立窗口（不连 AI，也不参与主窗的其他功能）；从历史打开的一局可以用「背诵复盘 / 回顾复盘」逐手走。VC / 残局记录打开时以整盘为首帧，不必从第一手重放。',
+      { t: '五、复盘', ps: [
+        '顶栏「复盘」= 直接启动配套的「复盘分析」软件（Review and analyze，独立窗口、独立 Rapfi 引擎进程），分析当前局面不会影响训练器。',
+        '「历史」入口已从顶栏移除，界面保持简洁；需要在训练器里逐手回看时，用棋盘下方的「上一步 / 下一步」和「重来」即可。',
       ]},
       { t: '六、识图（Gomoku Vision）', ps: [
         '「上传图片 / 截图」→ 选框自动贴住棋盘（并向外多留约棋盘 1/30 的余量，边缘棋子完整进图）→「识别」；结果同步成局面代码，可复制、也可载入练习。',
@@ -170,7 +182,7 @@ var I18N = {
       ]},
       { t: '七、规则与外观', ps: [
         '规则：无禁手 / 无禁手 · 长连不赢 / 连珠（有禁手，黑方三三、四四、长连禁手）；前瞻与算杀都跟随所选规则。',
-        '「EN / 中」一键切换全界面语言（含识图截图框的按键与历史日期格式）；「主题」打开主题窗（20 套主题 + 自定义调色板）；右栏卡片可拖动换位、点小横杠折叠，布局自动记忆。',
+        '界面语言只在「设置」窗里切换（中文 / English），切换后训练器与复盘分析等所有窗口同步；「主题」打开主题窗（20 套主题 + 自定义调色板）；右栏卡片可拖动换位、点小横杠折叠，布局自动记忆。',
       ]},
       { t: '八、连线功能（对战平台 / 外部棋局）', ps: [
         '打开与框选：顶部「连线」键打开连线窗 → 点「框选棋盘」在屏幕上拖出目标棋盘的范围 → 点窗栏的「识别」键。框由紫色变蓝绿色、四角出现 L 形角框与定位点 = 识别成功。识别全程静默在后台做（帧间像素差分：画面静止时零消耗，棋子一变才重新识别），框色不会来回闪。',
@@ -190,6 +202,12 @@ var I18N = {
     aboutVer: '版本', aboutFeat: '功能', aboutOss: '开源组件', aboutLic: '许可',
     aboutUpdates: '最近更新',
     aboutUpdateList: [
+      { v: '4.52', items: [
+        '复盘版：计算评估的「分析路线」加高为完整内板块，去掉嵌套滚动条并隐藏前瞻；黑白柱状图按一黑一白合并成一根柱，标号为手数',
+        '图表悬停信息移到上方提示框；曲线常态标签加大并避让曲线，选中棋子加发光虚线框',
+        '「其他设置」改为天蓝色文字；左侧控制栏宽度调整为原来的 0.9；界面品牌统一为 Meter',
+        '完整支持中英文切换（设置窗或复盘控制栏的中 / EN 键）；适配低分辨率屏幕与 Windows 10 以上系统',
+      ]},
       { v: '4.51', items: [
         '「全盘分析」改名「扫描分析」，候选范围不再强行铺满全盘，回到参考包 Rapfi-YixinBoard 的做法：只扫选点范围覆盖到的那一片（形状跟着棋子走，不是固定几何形状）',
         '平衡点环改成细实线，环内填半透明紫（黑）/ 天蓝（白），里面的胜率、评分与序号清晰可见',
@@ -240,7 +258,23 @@ var I18N = {
       '评估曲线：纵轴随分数动态进位，最大可到 ±1200；仪表盘给出深度 / 速度 / 节点 / 用时',
       '三种规则：无禁手 / 无禁手 · 长连不赢 / 连珠（有禁手）',
       '识图：截图或上传自动贴盘识别，VC 算杀题模式，人工修改（换色 / 删子 / 补子 / 裁剪）与图片抽屉',
-      '历史与复盘：txt 导入导出、重命名、右键菜单、独立复盘窗口（背诵 / 回顾，VC 记录整盘首帧）',
+      '复盘分析：棋盘下方「生成分析报告」一键生成 Word 报告（1000×1000 棋盘渲染图、局面代码、逐手胜率 / 分数表）；顶栏「复盘」直接启动独立的复盘分析软件',
+    ],
+    aboutKeys: '快捷键',
+    aboutKeysList: [
+      ['Ctrl + C', '复制当前局面代码'],
+      ['Ctrl + V', '粘贴局面代码（校验后落盘）'],
+      ['N', '清空棋盘，开新局'],
+      ['A / ←', '后退 1 手'],
+      ['D / →', '前进 1 手'],
+      ['W / ↑', '前进 5 手'],
+      ['S / ↓', '后退 5 手'],
+      ['Q', '棋盘逆时针旋转 90°'],
+      ['E', '棋盘顺时针旋转 90°'],
+      ['Z', '棋子序号显示开关'],
+      ['X', '棋盘坐标显示开关'],
+      ['C', '分析数据显示开关'],
+      ['Space', '开始 / 继续 / 暂停分析'],
     ],
     aboutOssList: [
       ['Rapfi', '五子棋 / 连珠引擎内核（原生引擎 rapfi-native，随本软件分发）', 'GPL-3.0'],
@@ -261,6 +295,11 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     anNbestRun: '多点分析 · 持续深算中 · 当前深度 {d}',
     liveAnaStopped: '已停止计算 · 深度 {d} · 保留停止时刻的标记与评估',
     btnAiside: 'AI 执子', btnSet: '设置', pinFix: '固定',
+    numOn: '序号：开', numOff: '序号：关',
+    codePasteBad: '粘贴失败：不是有效的局面代码，棋盘未改变',
+    codePasted: '已粘贴局面代码：{n} 手',
+    codeCopied: '已复制整盘局面代码：{n} 手',
+    codeCopyEmpty: '棋盘上还没有棋子，无法复制局面代码',
     pinFixTtl: '固定这张卡片：设置里开其它卡片时它不再被收起',
     pinCloseTtl: '取消固定并关闭这张卡片',
     setWin: '设置', setLang: '语言', pinOff: '取消固定',
@@ -272,6 +311,34 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     setDescLang: '界面文字：中文 / English',
     setDescColor: '主题、棋子与背景配色',
     setDescFont: '字体大小、界面 / 日志 / 棋子数字字体',
+    display: '显示', other: '其他', engineNav: '引擎',
+    spAbout: '关于', spAboutTtl: '关于',
+    raApp: 'Meter Gomoku · 复盘分析',
+    raTag: '独立五子棋复盘分析工具 · Review and analyze',
+    raGuideList: [
+      { t: '一、摆好局面', ps: ['在棋盘上直接落子，或把局面代码粘贴到左侧代码框；标题行会实时统计黑 / 白手数。'] },
+      { t: '二、开始分析', ps: ['设置「分析时长」（支持一位小数）和「起始手数」，点左侧或棋盘下方的「开始分析」。每一手落下后都会对整盘重新搜索，给出该手走子方的胜率 / 分数。'] },
+      { t: '三、查看结果', ps: ['「黑白」柱状图每一手一根柱：柱子上方是本手走子方的胜率 / 分数，下方是手数，外框颜色对应黑（紫）/ 白（天蓝）；曲线展示整盘走势，悬停即可联动棋盘。'] },
+      { t: '四、复盘操作', ps: ['棋盘下方提供上一步 / 下一步 / 新建一局，以及旋转、翻转、平移；这些变换都是同构的，不会让已有分析结果失效。'] }
+    ],
+    raFeatList: [
+      '逐手整体评估：每个新子落下后都对整盘重新搜索，黑白胜率互补',
+      '柱状图 / 曲线：单手续航、黑白分色、悬停联动棋盘',
+      '分析对象：黑白 / 只黑 / 只白',
+      '棋盘变换：旋转、翻转、平移，分析结果保持有效',
+      '局面代码：复制 / 粘贴 / 一键载入',
+      '界面语言：只能在设置窗切换，所有窗口同步更新'
+    ],
+    raUpdateList: [
+      { v: '4.52', items: [
+        '黑白柱状图改为每一手一根柱：上方显示走子方胜率 / 分数，下方只显示手数',
+        '柱体外圈用黑（紫）/ 白（天蓝）细边线包裹，柱体按黑白胜率互补铺满',
+        '「其他设置」移入标题行左侧，标题行中间显示黑 / 白手数',
+        '分析时长支持一位小数',
+        '棋盘下方新增上一步 / 下一步 / 从新开始与旋转 / 翻转 / 平移；左侧「重来」改为「从新开始」',
+        '开始分析按钮改为天蓝色细边框；每个控制键占控制栏 1/2 宽，数字输入框加长'
+      ]}
+    ],
     font: '字体', fontTtl: '字体设置', fontSize: '字体大小',
     fontSmall: '较小', fontNormal: '合适', fontLarge: '较大', fontCur: '当前',
     fontTabUi: '系统', fontTabLog: '提示', fontTabNum: '棋子',
@@ -576,7 +643,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
   en: {
     title: 'Meter Gomoku',
     setup: 'Game setup', mode: 'Mode', side: 'AI plays', turn: 'Think time',
-    secGame: 'Game', secEngine: 'Engine', secView: 'Board display', secCode: 'Position',
+    secGame: 'Game', secEngine: 'Engine', secView: 'Display options', secCode: 'Position',
     secFoldTip: 'Click to fold / unfold this block',
     rule: 'Rules', cores: 'Threads', hash: 'Hash',
     weights: 'Weights', weightsHint: 'NNUE is sharper; classical is faster (better in fast games)',
@@ -615,6 +682,12 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     turnAiBoth: 'AI vs AI · {c} to move',
     turnYouBoth: 'Your turn · {c} (both sides)',
     showNum: 'Move numbers', showNumHint: 'Mark each stone with its move number',
+    showLog: 'Engine log', showLogHint: 'Show engine thinking / analysis log',
+    showCode: 'Position code', showCodeHint: 'Show the position code box',
+    showCoord: 'Coordinates', showCoordHint: 'Column letters / row numbers around the board',
+    undoMark: 'Undo marker', undoMarkHint: 'After undo / redo, ring the position that just disappeared / was restored',
+    anaDataOn: 'Analysis data shown',
+    anaDataOff: 'Analysis data hidden',
     spCards: 'Window cards',
     dynTime: 'Dynamic time', dynTimeHint: 'Adjusts thinking time automatically: use the full per-move time while the match clock is ample, and stop a little earlier as it runs low',
     bgThink: 'Background thinking', bgThinkHint: 'While you think about your move, the engine keeps analysing in the background so it can reply faster once you play',
@@ -668,12 +741,12 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
         'Thinking time = how many seconds the AI gets per move (sent to the engine in milliseconds). Longer time means a stronger move; the heat bands also widen with it.',
         'Two independent switches choose the AI sides: only "AI plays Black" -> you play White; only "AI plays White" -> you play Black and open the game; both on -> AI vs AI; both off -> no AI at all, you play both colours yourself.',
         'Click the board to place a stone. The centre button: when idle it asks the AI to play one move for whoever is on turn; while the AI is thinking it pauses.',
-        '"Restart" auto-saves the current game into History first, then clears the board; "Save" stores the position into History by hand.',
+        '"Restart" clears the board; "Save" writes the current position into a local history file backup (the History panel entry is hidden in this version - use Previous / Next under the board to step through the game).',
       ]},
       { t: '2. Endgame mode (set up a position and study it)', ps: [
         'Three keys appear under the board: Confirm / Sequential / Free colour. Sequential = black and white alternate; Free colour = open the rounded box, pick Black or White and keep placing that colour - any count, any order (e.g. 30 black + 10 white).',
         'The picked colour key lights up: Black turns light purple, White turns light blue-white.',
-        'Press Confirm (leftmost) to lock the position in: the key turns light green and reads "Confirmed"; from then on Restart returns to this position, and it is the first frame when saved to History. Press it again to release and re-place.',
+        'Press Confirm (leftmost) to lock the position in: the key turns light green and reads "Confirmed"; from then on Restart returns to this position. Press it again to release and re-place.',
         'The AI never joins endgame mode (assist and heat are both off), and swap-style rules are greyed out - a set-up position needs no swap.',
       ]},
       { t: '3. Evaluation', ps: [
@@ -691,9 +764,9 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
         'Preview stones are translucent and numbered; hover the code chain to preview up to that move, click a code to select it, then OK commits that stretch onto the board.',
         'Every derived move passes a must-answer check: complete a five if one exists, block the opponent five, and answer an open three when you have no four of your own - the defence never hands you a free win.',
       ]},
-      { t: '5. Review & history', ps: [
-        'The History drawer lists saved positions: click to select (arrow keys move, Enter opens), right-click for open-review / rename / export / store into Saved / delete; Ctrl/Shift multi-select and txt import/export are supported.',
-        'The "Review" button opens a separate board-only window (no AI, no other main-window features). A game opened from History can be walked through with "Recite" / "Replay". VC and endgame records open with the whole board as the first frame instead of replaying from move one.',
+      { t: '5. Review', ps: [
+        'The "Review" button launches the companion "Review and analyze" app (its own window and its own Rapfi engine process, so analysing a position never disturbs the trainer).',
+        'The History entry has been removed from the top bar to keep the interface clean; to walk through a game inside the trainer, use Previous / Next and Reset below the board.',
       ]},
       { t: '6. Vision (Gomoku Vision)', ps: [
         'Upload or screenshot - the frame snaps to the board automatically, leaving a ~1/30 board margin so edge stones stay inside - then Recognize; the result is mirrored into a board code you can copy or load into practice.',
@@ -703,7 +776,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
       ]},
       { t: '7. Rules & appearance', ps: [
         'Rules: free-style (no forbidden), overline does not win, Renju (double-three / double-four / overline forbidden), Swap-1, Yamaguchi and Taraguchi-10; look-ahead and mates follow the chosen rule. Swap-style rules open a small popup to pick first or second.',
-        '"EN / 中" switches the whole UI (including the screenshot-box buttons and the date format in History); "Themes" opens the theme page (20 themes plus a custom palette); right-side cards can be dragged to reorder and folded with the dash, and the layout is remembered.',
+        'The interface language is switched only in Settings (中文 / English) and is synced to every window, including Review and analyze; "Themes" opens the theme page (20 themes plus a custom palette); right-side cards can be dragged to reorder and folded with the dash, and the layout is remembered.',
       ]},
       { t: '8. Link mode (play in another app)', ps: [
         'Open and select: press "Link" on the top bar to open the Link window, click "Select board" and drag a rectangle over the target board, then press "Recognize" on its title bar. The box turning teal with L-shaped corner brackets and anchors means success. Recognition runs silently in the background (inter-frame pixel diff: no work at all while the board is still, re-read only when something changes), so the frame colour never flickers.',
@@ -723,6 +796,12 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     aboutVer: 'Version', aboutFeat: 'Features', aboutOss: 'Open-source components', aboutLic: 'Licence',
     aboutUpdates: 'Recent updates',
     aboutUpdateList: [
+      { v: '4.52', items: [
+        'Review app: the Routes panel is a taller complete inner block with no nested scrollbar, and the Forward section is hidden; paired bars now merge one black and one white move into a single column, with the move number as the main label',
+        'Chart hover info moved to the status box above; idle curve labels are larger and kept away from the line; the selected stone gets a glowing dashed ring',
+        'The Settings button text is sky blue; the left control dock is 0.9x its previous width; the UI brand is now Meter',
+        'Full Chinese/English switching (the 中 / EN button in Settings or the review dock); adapted to low-resolution screens and Windows 10 or later',
+      ]},
       { v: '4.51', items: [
         '"Full board" is now "Scan analysis": the candidate range is no longer forced open, it follows the reference bundle - only the area covered by your candidate range is scanned, so the shape follows the stones instead of being a fixed geometry',
         'Balance rings are thin solid lines filled with translucent violet (Black) or sky blue (White), with the win rate, score and pick number clearly readable inside',
@@ -773,7 +852,23 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
       'Eval curve with a self-rescaling axis up to +/-1200; dashboard with depth / speed / nodes / time',
       'Three rules: freestyle / overline-loses / Renju (forbidden moves)',
       'Vision: screenshot or upload with auto board snapping, VC mate-puzzle mode, manual editing (swap / remove / fill / crop) and a picture drawer',
-      'History & review: txt import/export, rename, right-click menu, separate review window (recite / replay, VC records open on the full board)',
+      'Review: the "Export" key under the board builds a Word report (1000x1000 board render, position code, per-move win-rate / eval table); "Review" on the top bar launches the companion review app',
+    ],
+    aboutKeys: 'Keyboard shortcuts',
+    aboutKeysList: [
+      ['Ctrl + C', 'Copy the current position code'],
+      ['Ctrl + V', 'Paste a position code (validated first)'],
+      ['N', 'Clear the board / start a new game'],
+      ['A / ←', 'Step back 1 move'],
+      ['D / →', 'Advance 1 move'],
+      ['W / ↑', 'Advance 5 moves'],
+      ['S / ↓', 'Step back 5 moves'],
+      ['Q', 'Rotate the board 90° counter-clockwise'],
+      ['E', 'Rotate the board 90° clockwise'],
+      ['Z', 'Toggle move numbers'],
+      ['X', 'Toggle board coordinates'],
+      ['C', 'Toggle analysis data'],
+      ['Space', 'Start / resume / pause analysis'],
     ],
     aboutOssList: [
       ['Rapfi', 'Gomoku / Renju engine core (native build, rapfi-native, shipped with this app)', 'GPL-3.0'],
@@ -793,6 +888,11 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     anNbestRun: 'Multi-PV · continuous deep search · depth {d}',
     liveAnaStopped: 'Stopped · depth {d} · markers and eval kept from the stop moment',
     btnAiside: 'AI side', btnSet: 'Settings', pinFix: 'Pin',
+    numOn: 'Numbers: On', numOff: 'Numbers: Off',
+    codePasteBad: 'Paste failed: invalid position code, board unchanged',
+    codePasted: 'Position code pasted: {n} moves',
+    codeCopied: 'Whole position code copied: {n} moves',
+    codeCopyEmpty: 'The board is empty - nothing to copy',
     pinFixTtl: 'Pin this card: it stays when other cards are opened from Settings',
     pinCloseTtl: 'Unpin and close this card',
     setWin: 'Settings', setLang: 'Language', pinOff: 'Unpin',
@@ -804,6 +904,34 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     setDescLang: 'Interface language: 中文 / English',
     setDescColor: 'Theme, stones and background',
     setDescFont: 'Font size; UI, log and stone-number typefaces',
+    display: 'Display', other: 'Other', engineNav: 'Engine',
+    spAbout: 'About', spAboutTtl: 'About',
+    raApp: 'Meter Gomoku · Review & Analyze',
+    raTag: 'Standalone gomoku review and analysis tool',
+    raGuideList: [
+      { t: '1. Set up the position', ps: ['Play stones directly on the board, or paste a position code into the box on the left; the title row keeps a live count of black / white stones.'] },
+      { t: '2. Start analyzing', ps: ['Set Analysis time (one decimal is supported) and From move, then press Analyze on the left or below the board. Every stone is searched as a whole new position, giving the mover\'s win rate / score at that move.'] },
+      { t: '3. Read the results', ps: ['In Both mode each bar is one stone: the value above is the mover\'s win rate / score, the label below is the move number, and the thin frame follows the mover\'s colour (purple / sky blue). The curve shows the whole game; hover to link back to the board.'] },
+      { t: '4. Review controls', ps: ['Below the board: Previous / Next / New game plus rotate, flip and shift. These transforms are isomorphic, so existing analysis results stay valid.'] }
+    ],
+    raFeatList: [
+      'Whole-board evaluation for every stone: each new move is searched afresh; black and white win rates are complementary',
+      'Bars / curve: one bar per move, colour-coded sides, hover linked to the board',
+      'Analyze Both / Black only / White only',
+      'Board transforms: rotate, flip, shift - results remain valid',
+      'Position code: copy / paste / load in one click',
+      'Language is switched only in Settings and synced to every window'
+    ],
+    raUpdateList: [
+      { v: '4.52', items: [
+        'Both mode now draws one bar per stone: the mover\'s win rate / score on top, the move number below',
+        'Each bar is wrapped in a thin purple / sky-blue frame and filled with complementary black / white shares',
+        'Settings moved to the left of the title row; black / white stone counts centered in that row',
+        'Analysis time accepts one decimal place',
+        'Previous / Next / Restart and rotate / flip / shift added below the board; "Reset" renamed to "Restart"',
+        'Analyze now has a thin sky-blue border; each control takes half the dock width, with longer number inputs'
+      ]}
+    ],
     font: 'Font', fontTtl: 'Font settings', fontSize: 'Font size',
     fontSmall: 'Small', fontNormal: 'Normal', fontLarge: 'Large', fontCur: 'current',
     fontTabUi: 'System', fontTabLog: 'Hints', fontTabNum: 'Stones',
@@ -907,7 +1035,7 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     cardSideL: 'L', cardSideR: 'R',
     analysis: 'Analysis',
     anCalc: 'Analyze', anStop: 'Stop', anDefend: 'Scan', anStopScan: 'Stop',
-    anNbest: 'Multi-point', anBal: 'Balance picks', anBaln: 'Points', anBalBtn: 'Balance\nPoint',
+    anNbest: 'Multi-point', anBal: 'Balance picks', anBaln: 'Points', anBalBtn: 'Balance',
     anDefendDone: 'Scanned {c} points: higher % = more urgent (W = to win, L = to lose)',
     anDefendRefine: 'Deepening… round {r} · {t}s each',
     anDefendStable: 'Converged: result stable',
@@ -1125,6 +1253,10 @@ var S = {
   dynTime: true,
 
   showNum: true,
+  logOn: true,
+  codeOn: true,
+  coordOn: true,
+  anaData: true,
 
   rvNum: false,
   rvSpeedSec: 1,
@@ -1135,6 +1267,7 @@ var S = {
   customColors: { board: '', page: '' },
 
   previewOn: true,
+  undoMark: true,
   customBase: 'light',
   // Default 1 analysis point: a single-PV search reaches ~2 ply deeper than a 3-PV search
   // at the same 10 s budget (measured 27 vs 25), so full-strength analysis is the default
@@ -1143,6 +1276,7 @@ var S = {
 
   cards: null,
 
+  // Font preferences (2026-10-30): { size:'small'|'normal'|'large', ui, log, num, numSize }
   uiFont: null,
 };
 
@@ -1212,13 +1346,13 @@ function setMissBox() {
 }
 function resetGame(keepLoaded) {
   engMsgClear();
-  
+  // A new game / empty board must have a clean TT - hot entries from evaluation / analysis / the previous game bias the first move.
   try { LocalAI.markDirty(); } catch (eRG0) {}
   G.moves = []; G.board = newBoard(); G.curve = [];
   clearHeat();
   clearCoach();
   anaReset();
-  
+  // Restarting a game must also switch Live Analysis to the new board; the old code let the previous game's live job keep running.
   liveAnaBoardChanged();
   G.ana.autoDefend = false;
   if (els.swapPop) els.swapPop.hidden = true;
@@ -1300,10 +1434,14 @@ function grab() {
    't_coach','chk_coach','t_coachHint',
    'heatLegend','t_heatBest','t_heatGood','t_heatFair','t_heatPoor',
    't_showNum','chk_num','t_showNumHint',
+   't_showLog','chk_log','t_showLogHint',
+   't_showCode','chk_code','t_showCodeHint',
+   't_showCoord','chk_coord','t_showCoordHint',
    't_bgThink','btn_bgThink','t_bgThinkHint',
    't_dynTime','btn_dynTime','t_dynTimeHint',
    'btn_rv_num',
    't_preview','chk_preview','t_previewHint',
+   't_undoMark','chk_undoMark','t_undoMarkHint',
    'fwdBox','btn_fwd','btn_fwd_vcf','btn_fwd_vct','btn_fwd_ok','btn_fwd_prev','btn_fwd_next','fwdBody','fwdMsg','fwdSeq','fwdLg','fwdLgB','fwdLgW','btn_fwd_clear',
    'vcxPop','vcxPopBody','vcxPop_close','t_vcxPop',
    't_engine','t_depth','t_speed','t_nodes','t_time','t_eval','t_best',
@@ -1320,7 +1458,7 @@ function grab() {
    'cpPresetRow','cp_theme_presets',
    'cpThemesView','cpCustomView','cp_custom','cp_custom_back','t_cpCustom',
    't_cpTarget','t_cpHex','t_cpPreset',
-   'btn_set','btn_settings','setPop','btn_aiside','aiSidePop','btn_ai_close',
+   'btn_set','btn_settings','setPop','btn_aiside','btn_nums','aiSidePop','btn_ai_close',
    'ai_side_b','ai_side_w','t_aiTurn','num_turn2','btn_live',
    't_analysis','btn_an_calc','btn_an_bal','btn_an_baln','btn_an_defend',
    'routesBox','rtList',
@@ -1330,11 +1468,16 @@ function grab() {
   });
 }
 
+// Stones look slightly blurry (user report): the main board is a canvas drawn at resolution = dpr only:
+// on 100% / 125% scaled screens dpr is just 1 / 1.25, so a 25px-radius stone has only 25-31 physical pixels;
+// anti-aliasing, move numbers and grid lines all look soft. Raise the backing store to at least 2x (supersampling),
+// CSS size unchanged - stones, shadows, textures and digits become sharp in one go. Cost is 3x more pixels per redraw,
+// but board redraw is only a few dozen arcs + one blit, measured imperceptible.
 var BOARD_MIN_DPR = 2;
 function boardDpr() { return Math.max(BOARD_MIN_DPR, window.devicePixelRatio || 1); }
 
 function layoutBoard() {
-  
+  // Shape the bottom key row first (single line / balanced two lines), then measure the board - otherwise it would measure once against the old height.
   try { layoutFootRows(); } catch (eFL) {}
   var box = els.boardWrap.getBoundingClientRect();
 
@@ -1349,6 +1492,13 @@ function layoutBoard() {
   drawCurve();
 }
 
+// ---- Bottom key row ------------------------------------------------------------
+// (1) when the window narrows the keys under the board fold evenly into two rows; (2) opening AI side / board shift
+// hides the other in-row keys temporarily and expands the pop-up in place without changing the board size:
+// - the two rows are not natural flex-wrap (that fills the first line then drops everything else to the second, ugly),
+// but force a break at the **most balanced position** with .bf-brk (flex-basis:100%) after measuring width.
+// - when breaking, the three outer wrappers are flattened with display:contents so buttons become same-level flex items;
+// groups (.bgroup) are not split.
 var _footSig = '';
 function footIsHidden(el) {
   if (!el) return true;
@@ -1356,7 +1506,7 @@ function footIsHidden(el) {
   var cs = getComputedStyle(el);
   return cs.display === 'none' || cs.visibility === 'hidden';
 }
-
+// Natural width needed for one line: wrapper boxes use 'sum of child widths + gaps', others use their own width
 function footNeedWidth(foot) {
   var cs = getComputedStyle(foot);
   var gap = parseFloat(cs.columnGap) || 0;
@@ -1391,7 +1541,8 @@ function footLeaves(foot) {  var out = [];
   });
   return out;
 }
-
+// Opening a pop-up hides other in-row keys, the row gets shorter (29.8 -> 24px) and the board grows 6px, causing flicker.
+// Remember the 'natural row height with no pop-up' and lock the row height while a pop-up is open.
 var _footBaseH = 0;
 
 function layoutFootRows(force) {
@@ -1399,7 +1550,7 @@ function layoutFootRows(force) {
   if (!foot) return;
   if (!foot.classList.contains('pop-ai') && !foot.classList.contains('pop-shift') &&
       !foot.classList.contains('pop-mirror')) {
-    
+    // idle: clear the lock before measuring so a previous lock is not mistaken for the natural height
     foot.style.minHeight = '';
     var h0 = foot.offsetHeight;
     if (h0 > 0) _footBaseH = h0;
@@ -1416,8 +1567,10 @@ function layoutFootRows(force) {
   if (brk && brk.parentNode) brk.parentNode.removeChild(brk);
   foot.classList.remove('bf-two');
 
-  
-
+  // If one line fits, stop here (do not change the original look).
+  // Cannot measure scrollWidth: with flex-wrap on, content always 'fits' (it wraps itself); with wrap off,
+  // items flex-shrink back into the container - neither measures 'really does not fit'.
+  // Instead sum 'each wrapper's natural width (children + gaps)' and compare.
   var need = footNeedWidth(foot);
   if (need <= foot.clientWidth + 2) return;
 
@@ -1438,7 +1591,7 @@ function layoutFootRows(force) {
   var anchor = items[best];
   anchor.parentNode.insertBefore(b, anchor);
 }
-
+// All three pop-ups share one observer: every open/close path goes here (including outside-click close)
 var _footObs = null;
 function syncFootPops() {
   var foot = document.getElementById('boardFoot');
@@ -1451,9 +1604,10 @@ function syncFootPops() {
   });
   foot.classList.remove('pop-ai', 'pop-shift', 'pop-mirror');
   if (cls) foot.classList.add(cls);
-  
+  // Lock the row height while a pop-up is open: hiding other keys makes the row collapse and the board suddenly grow (flicker)
   foot.style.minHeight = (cls && _footBaseH > 0) ? _footBaseH + 'px' : '';
-
+  // Pop-up height = height of the in-row 'three transform modes' dashed box (.bgroup) = the whole row's natural height;
+  // use the exact same pixel value to truly match heights (the rem fallback differs by 0.4px and does not adapt to font size).
   ['aiSidePop', 'shiftPop', 'mirrorPop'].forEach(function (id) {
     var el = document.getElementById(id);
     if (el) el.style.minHeight = (cls && _footBaseH > 0) ? _footBaseH + 'px' : '';
@@ -1482,16 +1636,21 @@ function geom() {
   return { size: size, dpr: dpr, axis: axis, pad: pad, gap: gap };
 }
 
-function numShown() { return RV_MODE ? !!S.rvNum : !!S.showNum; }
+function numShown() { return (RV_MODE || RVA_MODE) ? !!S.rvNum : !!S.showNum; }
+
+// Display options: move numbers / coordinates / preview box (shared by trainer and review; log and position code always shown)
+function applyShowOptions() {
+  try { paint(); } catch (eP) {}
+}
 
 // Move numbers: serif face (Source Han Serif / Noto Serif SC), centred by glyph box instead of
 // the em box - with a serif face the em middle sits visibly high inside the stone.
-
+// 2026-10-30: the face and the three size levels are user settings (Settings -> Font).
 var NUM_FONT = '"Source Han Serif SC","Noto Serif SC","Noto Serif CJK SC","思源宋体","SimSun",serif';
 var NUM_SCALE = 0.5;              // small .44 / normal .50 / large .58
-var NUM_WEIGHT = 700;             
+var NUM_WEIGHT = 700;             // User adjustable: 300 / 400 / 500 / 700 / 900 (5-tier slider on the Settings page)
 var NUM_ITALIC = false;
-var STONE_STYLE = 'flat';         
+var STONE_STYLE = 'flat';         // flat = flat solid colour; real = realistic (gradient + highlight); jade = jade stone (veins + translucency)
 function numFontStr(px, weight) {
   var w = (weight === undefined || weight === null) ? NUM_WEIGHT : weight;
   return (NUM_ITALIC ? 'italic ' : '') + w + ' ' + px + 'px ' + NUM_FONT;
@@ -1525,7 +1684,8 @@ function layoutAlive() {
 function layoutApply(map) {
   if (!layoutAlive()) return false;
   var lists = [G.moves], r, i, p, q;
-  if (G.redo) for (r = 0; r < G.redo.length; r++) lists.push(G.redo[r].moves);
+  // G.redo stores 'an array of one / two moves'; legacy history also allows the {moves:[...]} shape
+  if (G.redo) for (r = 0; r < G.redo.length; r++) lists.push(G.redo[r].moves || G.redo[r]);
   if (S.egBase) lists.push(S.egBase);
   if (G.loaded && G.loaded.moves) lists.push(G.loaded.moves);
   for (r = 0; r < lists.length; r++)
@@ -1551,6 +1711,7 @@ function layoutApply(map) {
 }
 
 var ROT_CW  = function (x, y) { return [N - 1 - y, x]; };
+var ROT_CCW = function (x, y) { return [y, N - 1 - x]; };
 var FLIP_H  = function (x, y) { return [N - 1 - x, y]; };
 var FLIP_V  = function (x, y) { return [x, N - 1 - y]; };
 var DIAG_1  = function (x, y) { return [y, x]; };
@@ -1568,7 +1729,13 @@ function cellAt(px, py) {
 }
 
 // ---- board rendering: grid, stones, marks, guidance ----
-
+// Stone style: flat = the system's original solid-colour stones; real = realistic (radial gradient + upper-left highlight + thin rim).
+// Both the main board and the link board go through here; switching Real / Flat in Settings changes both.
+// ---- Jade stone material ---------------------------------------------------------------
+// The user wanted 'realistic jade texture with faint veins', so this is not a single gradient but a **baked bitmap**:
+// jade body (radial gradient + edge translucency) + 3-5 low-contrast mineral veins (Bezier, one brighter crystal edge) + fine grain +
+// a touch of specular highlight. Bake only 6 per game (6 per colour); placing a stone is just drawImage, so paint cost barely changes.
+// Six textures cycle by modulo grid index: a given move's texture stays fixed (no flicker) and the board does not show repetition.
 var JADE_TEX = { r: -1, dpr: -1, blk: [], wht: [] };
 var JADE_SLOTS = 6;
 function jadeRand(seed) {
@@ -1590,15 +1757,15 @@ function jadeTexBuild(r, dpr, c, seed) {
   var cx = side / 2, cy = side / 2;
   z.save();
   z.beginPath(); z.arc(cx, cy, rr, 0, Math.PI * 2); z.clip();
-  
+  // Jade body: slightly brighter centre (translucency), darker rim but a thin highlight ring left - the 'oily' look comes from that ring
   var g = z.createRadialGradient(cx - rr * 0.32, cy - rr * 0.38, rr * 0.04, cx, cy, rr * 1.04);
-  if (c === 1) {            
+  if (c === 1) {            // Dark jade
     g.addColorStop(0.00, '#3d4643');
     g.addColorStop(0.14, '#2a312e');
     g.addColorStop(0.48, '#171c1a');
     g.addColorStop(0.84, '#0c100f');
     g.addColorStop(1.00, '#050706');
-  } else {                  
+  } else {                  // White jade (mutton-fat)
     g.addColorStop(0.00, '#fefcf6');
     g.addColorStop(0.26, '#f8f4e7');
     g.addColorStop(0.58, '#ece5d3');
@@ -1608,7 +1775,7 @@ function jadeTexBuild(r, dpr, c, seed) {
   z.fillStyle = g; z.fillRect(0, 0, side, side);
 
   var rnd = jadeRand(seed);
-  
+  // Cottony structure: first lay a few very faint cloudy wisps (jade's 'cotton'), more natural than lines
   var clouds = 2 + Math.floor(rnd() * 3);
   for (var w = 0; w < clouds; w++) {
     var wx = cx + (rnd() - 0.5) * rr * 1.3, wy = cy + (rnd() - 0.5) * rr * 1.3;
@@ -1619,8 +1786,9 @@ function jadeTexBuild(r, dpr, c, seed) {
     cg.addColorStop(1, 'rgba(255,255,255,0)');
     z.fillStyle = cg; z.fillRect(0, 0, side, side);
   }
-
-  
+  // Layered pale variegation (from the user's stone reference image): jade's internal layering is 'thick, soft-edged pale bands',
+  // not white lines drawn on a sphere. Method: several near-parallel, gently undulating bands, half bright / half dark, blurred by ~1px,
+  // reading as layers inside the stone rather than lines on its surface. Layers stay inside the sphere (already clipped), never spill past the rim.
   var layers = 4 + Math.floor(rnd() * 3);
   for (var li = 0; li < layers; li++) {
     var ly = cy + (rnd() - 0.5) * rr * 1.15;
@@ -1628,7 +1796,7 @@ function jadeTexBuild(r, dpr, c, seed) {
     var thick = rr * (0.09 + rnd() * 0.15);
     var tilt = (rnd() - 0.5) * 0.5;
     var light = rnd() < 0.55;
-    
+    // White jade must 'show layers', dark jade stays cleanly near-black (stones in the reference are almost pure black)
     var la = (c === 1)
       ? (light ? (0.020 + rnd() * 0.020) : (0.028 + rnd() * 0.024))
       : (light ? (0.070 + rnd() * 0.055) : (0.300 + rnd() * 0.100));
@@ -1655,9 +1823,10 @@ function jadeTexBuild(r, dpr, c, seed) {
       : 'rgba(0,0,0,' + (0.008 + rnd() * 0.020).toFixed(3) + ')';
     z.fillRect(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, 1, 1);
   }
-
-  
-  
+  // Jade should have a glassy sheen like water glass (user request): the optical signature of a glass bead is four stacked layers,
+  // (1) a soft large elliptical highlight (2) a sharp small specular (3) a Fresnel bright rim (brighter toward the edge)
+  // (4) a touch of light bounced up from the board at the bottom. Only all four give 'water content'; a gradient alone looks plastic.
+  // (1) Large highlight (ellipse, upper-left)
   z.save();
   z.translate(cx - rr * 0.26, cy - rr * 0.40);
   z.scale(1, 0.82);
@@ -1669,7 +1838,7 @@ function jadeTexBuild(r, dpr, c, seed) {
   z.fillStyle = bigHl;
   z.beginPath(); z.arc(0, 0, rr * 0.74, 0, Math.PI * 2); z.fill();
   z.restore();
-  
+  // (2) Small specular (sharp, the bead's 'eye')
   var spx = cx - rr * 0.33, spy = cy - rr * 0.39;
   var sp = z.createRadialGradient(spx, spy, 0, spx, spy, rr * 0.145);
   sp.addColorStop(0.00, (c === 1) ? 'rgba(255,255,255,.26)' : 'rgba(255,255,255,.95)');
@@ -1677,14 +1846,14 @@ function jadeTexBuild(r, dpr, c, seed) {
   sp.addColorStop(1.00, 'rgba(255,255,255,0)');
   z.fillStyle = sp;
   z.beginPath(); z.arc(spx, spy, rr * 0.145, 0, Math.PI * 2); z.fill();
-  
+  // (3) Fresnel rim: transparent inner -> bright at the edge (a glass edge refracts brightest)
   var fr = z.createRadialGradient(cx, cy, rr * 0.80, cx, cy, rr * 1.0);
   fr.addColorStop(0.00, 'rgba(255,255,255,0)');
   fr.addColorStop(0.55, (c === 1) ? 'rgba(190,214,206,.06)' : 'rgba(255,255,255,.22)');
   fr.addColorStop(0.92, (c === 1) ? 'rgba(206,230,222,.22)' : 'rgba(255,255,255,.60)');
   fr.addColorStop(1.00, (c === 1) ? 'rgba(206,230,222,.30)' : 'rgba(255,255,255,.72)');
   z.fillStyle = fr; z.fillRect(0, 0, side, side);
-  
+  // (3b) Lower-right vignette: a white stone's base is bright, highlights alone cannot make a sphere - darken the lower-right slightly so light/dark separate and it reads 3D
   if (c !== 1) {
     var dk = z.createRadialGradient(cx + rr * 0.20, cy + rr * 0.26, rr * 0.30, cx + rr * 0.20, cy + rr * 0.26, rr * 1.02);
     dk.addColorStop(0.00, 'rgba(150,140,116,0)');
@@ -1692,7 +1861,7 @@ function jadeTexBuild(r, dpr, c, seed) {
     dk.addColorStop(1.00, 'rgba(132,122,98,.16)');
     z.fillStyle = dk; z.fillRect(0, 0, side, side);
   }
-  
+  // (4) Bottom bounce light (the board throws light back onto the stone's base)
   var rl = z.createRadialGradient(cx + rr * 0.06, cy + rr * 0.60, 0, cx + rr * 0.06, cy + rr * 0.60, rr * 0.62);
   rl.addColorStop(0.00, (c === 1) ? 'rgba(120,150,140,.10)' : 'rgba(255,255,255,.34)');
   rl.addColorStop(1.00, 'rgba(255,255,255,0)');
@@ -1710,6 +1879,8 @@ function jadeTexPair(r, dpr) {
   return JADE_TEX;
 }
 
+// Stone contact shadow: bake a radial-gradient dark spot, drawImage when placing. The old ctx.shadowBlur composited a shadow for 40 stones
+// every frame at 5.9ms/frame measured (more expensive after supersampling); with a bitmap 40 stones take under 1ms.
 var STONE_SHADOW = { r: -1, dpr: -1, cv: null };
 function stoneShadowTex(r, dpr) {
   if (STONE_SHADOW.r === r && STONE_SHADOW.dpr === dpr) return STONE_SHADOW.cv;
@@ -1746,12 +1917,12 @@ function stoneDraw(ctx, px, py, r, c, lw, blkFill, blkEdge, whtFill, whtEdge) {
     var pair = jadeTexPair(r, dpr);
     var tex = (c === 1 ? pair.blk : pair.wht)[(((px | 0) * 7 + (py | 0) * 13) % JADE_SLOTS + JADE_SLOTS) % JADE_SLOTS];
     var rr = Math.max(4, r * dpr);
-    var sSide = (Math.ceil(rr * 2) + 2) / dpr;   
+    var sSide = (Math.ceil(rr * 2) + 2) / dpr;   // Blit the bitmap 1:1 at device pixels, no smoothing
     ctx.save();
-    ctx.globalAlpha = 0.95;                      
+    ctx.globalAlpha = 0.95;                      // Semi-transparent: the board colour shows through slightly, so it looks like jade
     ctx.drawImage(tex, px - sSide / 2, py - sSide / 2, sSide, sSide);
     ctx.restore();
-    
+    // Stone rim: an extremely thin dark edge 'cuts' the stone from the background (jade has no hard highlight rim)
     ctx.beginPath();
     ctx.arc(px, py, r - lw * 0.5, 0, Math.PI * 2);
     ctx.strokeStyle = (c === 1) ? 'rgba(210,226,214,.10)' : 'rgba(96,88,68,.34)';
@@ -1760,9 +1931,10 @@ function stoneDraw(ctx, px, py, r, c, lw, blkFill, blkEdge, whtFill, whtEdge) {
     return;
   }
   if (STONE_STYLE === 'real') {
-
-    
-    
+    // Realistic stones should use the sheen from the Font page preview (user request):
+    // the preview is CSS `radial-gradient(circle at 32% 28%, ...)`: centre = (-0.36r, -0.44r),
+    // default farthest-corner radius = 1.9807r. Use the same colour stops on the board plus a soft white inner top highlight,
+    // no longer drawing the old abrupt little white dot.
     var gx = px - r * 0.36, gy = py - r * 0.44;
     var g = ctx.createRadialGradient(gx, gy, 0, gx, gy, r * 1.9807);
     if (c === 1) {
@@ -1778,7 +1950,7 @@ function stoneDraw(ctx, px, py, r, c, lw, blkFill, blkEdge, whtFill, whtEdge) {
     }
     ctx.fillStyle = g;
     ctx.fill();
-    
+    // Matches CSS `inset 0 .08rem .18rem rgba(255,255,255,...)`: a fading white glow around the top rim
     ctx.save();
     ctx.beginPath();
     ctx.arc(px, py, Math.max(1, r - lw * 0.5), Math.PI, Math.PI * 2);
@@ -1803,7 +1975,8 @@ function stoneDraw(ctx, px, py, r, c, lw, blkFill, blkEdge, whtFill, whtEdge) {
   ctx.lineWidth = lw;
   ctx.stroke();
 }
-
+// Move numbers on stones: first draw at the font size, measure actual text width; scale down proportionally if it exceeds the stone's inner width.
+// Three-digit move numbers (101, 102...) used to punch through the stone edge; now they shrink to fit.
 function fitStoneNum(ctx, txt, px, r, weight) {
   var fpx = Math.max(1, +px || 1);
   ctx.font = numFontStr(fpx, weight);
@@ -1825,9 +1998,9 @@ function paint() {
   ctx.fillStyle = css('--board');
   ctx.fillRect(0, 0, size, size);
 
-  // Grid: drawn on device-pixel boundaries with an integer device line width, so a 1 px line
-  // lands exactly on the raster and never turns into a grey half-pixel smear.
-  var lwDev = Math.max(1, Math.round(size * dpr / 620));
+  // Grid: ~1.2 CSS px, snapped to whole device pixels so every line stays crisp on any DPI
+  // (2x screen = 2 device px = 1 CSS px; 1x = 1 device px, still crisp and thin).
+  var lwDev = Math.max(1, Math.round(1.2 * dpr));
   var even = function (v) { return Math.round(v * dpr) / dpr; };
   var odd = function (v) { return (Math.round(v * dpr) + (lwDev % 2 ? 0.5 : 0)) / dpr; };
   var x0 = even(pad), x1 = even(pad + gap * (N - 1));
@@ -1852,7 +2025,10 @@ function paint() {
   ctx.font = '400 ' + (coordPx / dpr) + 'px "Segoe UI",system-ui,-apple-system,sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   var aMid = g.axis * 0.5, aBase = even(size - aMid);
-  for (i = 0; i < N; i++) {
+  // Display option: board coordinates on/off (default on)
+  var coordsOn = (typeof S !== 'undefined') ? (S.coordOn !== false) : true;
+  if (RVA_MODE && typeof RVA !== 'undefined' && RVA.coordOn === false) coordsOn = false;
+  for (i = 0; coordsOn && i < N; i++) {
     var cx = even(pad + i * gap);
     var letter = String.fromCharCode(65 + i);
     var num = String(N - i);
@@ -2033,8 +2209,10 @@ function paint() {
     var isStage2 = G.ana.marks.some(function (mk) { return String(mk.badge) === '4'; });
     if (G.moves.length >= (isStage2 ? 5 : 3)) balHide = true;
   }
+  /* Layer 1 (lowest): scan squares - all later analysis marks, route preview stones and real stones must cover this */
   if (aiDecorOn() && G.ana.defCells && G.ana.defCells.length)
     drawDefendMarks(ctx, G.ana.defCells, pad, gap);
+  /* Layer 2: ordinary analysis circles / balance points / live candidate list */
   if (aiDecorOn()) {
     var lm = G.ana.marks.filter(function (m) { return m && m.live; });
     if (lm.length) drawLiveMarks(ctx, lm, pad, gap);
@@ -2054,8 +2232,10 @@ function paint() {
     }
     balDraw.forEach(function (mk) {
       if (mk.plain) return;
+      /* Guard: marks without a tier are treated as tier 0, so ANA_PAL[NaN] cannot break the whole draw */
       if (typeof mk.tier !== 'number') mk.tier = 0;
       /* balance picks get a slightly larger ring so three lines fit inside */
+      /* Balance ring = the stone's outer diameter (stone r = gap*0.47), looking like 'a stone with numbers' */
       var mr = (mk.tier < 0) ? gap * 0.47 : mrBase;
       var px = pad + mk.x * gap, py = pad + mk.y * gap;
 
@@ -2079,6 +2259,7 @@ function paint() {
         ctx.arc(px, py, mr, 0, Math.PI * 2);
       }
       if (mk.tier < 0 && mk.inline) {
+        /* Balance: translucent fill + thin solid ring. Violet for Black, sky blue for White; ring holds win rate / score / rank. No more dashed lines (dashes are busy and hard to read on a wooden board), and no opaque white fill covering the stone. */
         var isW = !!mk.col;
         ctx.fillStyle = isW ? 'rgba(86,182,240,.28)' : 'rgba(148,118,246,.28)';
         ctx.fill();
@@ -2112,6 +2293,7 @@ function paint() {
       if (mk.inline) {
         var mt = anaInlineMetrics(ctx, mk, mr);
         if (mk.label || mk.sub) {
+          /* Balance (same layout as our web calculator): ring's upper half = win rate, lower half = score, rank becomes a small badge at upper-left instead of competing with the two numbers for the centre. 2026-11-05 (user): old version shared a small mr*0.44 font for both lines, leaving only a tiny '50%' in the ring; now win rate is enlarged independently (fills the upper semicircle first), score second, both auto-shrink by the chord width at their height so any window size / 4-digit score stays inside the ring. */
           var palT = { badge: mk.col || ANA_BAL.badge };
           var FS_FAM = '"Segoe UI",system-ui,sans-serif';
           var wOf = function (fs, txt) {
@@ -2119,7 +2301,8 @@ function paint() {
             ctx.font = '700 ' + fs + 'px ' + FS_FAM;
             return ctx.measureText(String(txt)).width;
           };
-
+          // A circle's usable chord at y=+/-0.28r / +/-0.37r is about 1.92r / 1.86r; use 1.50r as outer safety line,
+          // then add the chord shrink from glyph height, so even the longest combination stays inside the ring.
           var capW = mr * 1.50;
           var gapV = mr * 0.10;
           var fsTop = Math.max(9, mr * 0.82);
@@ -2130,8 +2313,10 @@ function paint() {
             fsBot = Math.max(8, fsTop * 0.72);
           }
           while (fsBot > 6 && wOf(fsBot, mk.sub) > capW) fsBot -= 0.3;
+          /* Dark text + white stroke: readable on translucent violet / blue fills and on a dark board (same technique as the scan rings) */
           ctx.strokeStyle = 'rgba(255,255,255,.82)';
           ctx.fillStyle = '#1d2430';
+          /* canvas textBaseline is already 'middle' (set at this function's entry), so use centre offsets directly for upper / lower half - do not stack an ascent compensation. */
           if (mk.label) {
             ctx.font = '700 ' + fsTop + 'px ' + FS_FAM;
             ctx.lineWidth = Math.max(1.4, fsTop * 0.20);
@@ -2145,6 +2330,7 @@ function paint() {
             ctx.strokeText(mk.sub, px, yBot); ctx.fillText(mk.sub, px, yBot);
           }
           if (mk.badge != null && mk.badge !== '') {
+            /* Rank badge: placed outside the ring at upper-left. Radius slightly reduced and pushed out, intersecting the ring by only about 1/4, so it does not cover the leftmost digit of the upper-half win rate. */
             var br = Math.max(8, mr * 0.36);
             var bd = (mr + br * 0.75) * 0.7071;
             var bx = px - bd, by = py - bd;
@@ -2203,6 +2389,7 @@ function paint() {
     });
   }
 
+  /* Layer 3: translucent route preview stones (Routes PV preview / Lookahead path) - must be above scan squares and ordinary analysis marks, but still below real stones. */
   var gpv = null, psd = curColor();
   if (PV_HOVER && PV_RENDER.length) {
     var ghi = PV_HOVER.i | 0;
@@ -2215,8 +2402,7 @@ function paint() {
     gpv = PV_PREVIEW.moves;
     psd = (PV_PREVIEW.side === 1 || PV_PREVIEW.side === 2) ? PV_PREVIEW.side : curColor();
   }
-  if (gpv && gpv.length && aiDecorOn() &&
-      S.mode !== 'place' && S.mode !== 'endgame') {
+  if (gpv && gpv.length && pvOverlayOn()) {
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     ctx.font = '600 ' + Math.max(7, gap * 0.36) + 'px "Segoe UI",system-ui,sans-serif';
@@ -2239,7 +2425,7 @@ function paint() {
     ctx.restore();
   }
 
-  if (PV_HOVER && aiDecorOn() && S.mode !== 'place' && S.mode !== 'endgame') {
+  if (PV_HOVER && pvOverlayOn()) {
     var hx = pad + PV_HOVER.x * gap, hy = pad + PV_HOVER.y * gap;
     ctx.save();
     ctx.strokeStyle = 'rgba(122,90,248,.95)';
@@ -2344,6 +2530,7 @@ function paint() {
     }
   }
 
+  /* Layer order (user request): draw all analysis marks (scan squares / analysis circles / balance / lookahead) first, stones last - stones and the last-move mark always sit above the marks, never covered by a square or ring. */
   for (var sy = 0; sy < N; sy++) for (var sx = 0; sx < N; sx++) {
     var sc = G.board[sy][sx];
     if (!sc) continue;
@@ -2353,7 +2540,8 @@ function paint() {
 
   if (numShown() && G.moves.length) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    var numPx = Math.max(8, gap * NUM_SCALE);
+    var numPx = Math.max(8, gap * NUM_SCALE * (RVA_MODE ? 0.78 : 1));
+    var numShift = RVA_MODE ? -r * 0.42 : 0;
     G.moves.forEach(function (m, i) {
       if (i === G.moves.length - 1) return;
       var sx2 = pad + m.x * gap, sy2 = pad + m.y * gap;
@@ -2361,7 +2549,7 @@ function paint() {
       fitStoneNum(ctx, txt, numPx, r, NUM_WEIGHT);
       var numDy = numGlyphDy(ctx, txt);
       ctx.fillStyle = (m.c === 1) ? '#ffffff' : '#1a1a1a';
-      ctx.fillText(txt, sx2, sy2 + numDy);
+      ctx.fillText(txt, sx2, sy2 + numDy + numShift);
     });
   }
 
@@ -2371,10 +2559,10 @@ function paint() {
     if (numShown()) {
       ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
       var lmTxtS = String(G.moves.length);
-      fitStoneNum(ctx, lmTxtS, Math.max(10, gap * NUM_SCALE), r, Math.max(700, NUM_WEIGHT));
+      fitStoneNum(ctx, lmTxtS, Math.max(10, gap * NUM_SCALE * (RVA_MODE ? 0.78 : 1)), r, Math.max(700, NUM_WEIGHT));
       var lmDyS = numGlyphDy(ctx, lmTxtS);
       ctx.fillStyle = css('--winline');
-      ctx.fillText(lmTxtS, lxS, lyS + lmDyS);
+      ctx.fillText(lmTxtS, lxS, lyS + lmDyS + (RVA_MODE ? -r * 0.42 : 0));
     } else {
       ctx.fillStyle = css('--winline');
       ctx.beginPath();
@@ -2383,9 +2571,48 @@ function paint() {
     }
   }
 
+  /* Thin ring for the 'previous move' in undo / redo: drawn after stones so on redo it lands on the restored stone and stays visible (Lizzie idea: the ring follows the currently displayed newest stone; line width half the original). */
+  if (G.navMark && S.undoMark !== false) {
+    var nm = G.navMark;
+    ctx.strokeStyle = (nm.c === 1) ? 'rgba(160,105,255,.95)' : 'rgba(70,195,255,.95)';
+    ctx.lineWidth = Math.max(0.7, gap * 0.0275);
+    ctx.beginPath();
+    ctx.arc(pad + nm.x * gap, pad + nm.y * gap, r * 0.98, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  if (RVA_MODE) {
+    try { drawRvaStoneLabels(ctx, pad, gap, r); } catch (eRvaLab) {}
+    // When hovering the chart, the corresponding stone on the board is boxed with a thin dashed frame (about one grid wide)
+    var hm = (RVA.hover && G.moves[RVA.hover - 1]) ? G.moves[RVA.hover - 1] : null;
+    if (hm) {
+      var hx = pad + hm.x * gap, hy = pad + hm.y * gap, hr = gap * 0.52;
+      var hcol = (hm.c === 1) ? '#8f7bff' : '#8fdcff';
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.setLineDash([Math.max(3, gap * 0.11), Math.max(2.5, gap * 0.075)]);
+      ctx.strokeStyle = hcol;
+      // First pass: dashed frame with a glow (a subtle hint)
+      ctx.lineWidth = Math.max(1.6, gap * 0.024);
+      ctx.shadowColor = hcol;
+      ctx.shadowBlur = Math.max(5, gap * 0.26);
+      ctx.beginPath();
+      ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+      ctx.stroke();
+      // Second pass: stroke again without the shadow so the dashes themselves are solid and clearer
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = Math.max(1.3, gap * 0.018);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
 }
 
-function aiDecorOn() { return !RV_MODE && !G.review; }
+// The review edition draws no AI decoration by default; when Evaluate is expanded it may draw its own routes / marks
+function aiDecorOn() { return !RV_MODE && !G.review && (!RVA_MODE || !!RVA.anaOpen) && S.anaData !== false; }
+// Route preview overlay: the review board is in place mode, but with Evaluate open it must still preview translucent stones.
+function pvOverlayOn() { return aiDecorOn() && (RVA_MODE || (S.mode !== 'place' && S.mode !== 'endgame')); }
 
 // ---- analysis marks: thin ring + translucent fill, rank colour, win rate / score ----
 var LIVE_MARK_PAL = [
@@ -2705,13 +2932,15 @@ var LocalAI = (function () {
   var seq = 0, liveSeq = 0;
   var pend = {};
   var capWait = {};
-
-  
-  
+  // Analyze and Evaluate need two independent non-interfering paths (user request):
+  // the host opened a **separate engine process** for evaluation (lane:"eval"). The page needs a separate in-flight slot too -
+  // the old code had only the cur slot, so an evaluation live hitting an analysis live was judged busy and dropped,
+  // and conversely analysis could be interrupted by evaluation's stop / TT clear. curEv holds only lane:"eval" tasks.
   var cur = null, curEv = null, wait = null;
-
-  
-  
+  // Evaluate messed up the TT / did not clear it in time (user report):
+  // after a persistent evaluation / analysis (op=live) finishes, the engine's internal board and TT stay on the evaluated position;
+  // the next game ask must replay the full board and first send YXHASHCLEAR, otherwise evaluation's deep-search entries will
+  // bias root convergence. ttDirty = the next game ask needs one clean-up.
   var ttDirty = false;
   var cfgT = 0, cfgKB = 0;
   var capsCache = null;
@@ -2737,6 +2966,8 @@ var LocalAI = (function () {
     var best = (r.bestX >= 0 && r.bestY >= 0) ? [r.bestX, r.bestY]
                                               : (cands.length ? [cands[0].x, cands[0].y] : null);
     return { candidates: cands, best: best, timeout: !r.finished && !r.bestEval,
+             // The host's authoritative side to move derived from board parity (takes precedence when it disagrees with the request's side)
+             side: (r.side === 1 || r.side === 2) ? r.side : 0,
              elapsed: r.timeMs || 0, nodeCount: r.nodes || 0, nodes: r.nodes || 0,
              depth: r.depth || 0, superseded: !!r.superseded, error: r.err || '' };
   }
@@ -2748,9 +2979,11 @@ var LocalAI = (function () {
                line: (c.pv || []).map(function (p) { return [p[0], p[1]]; }) };
     });
     return { searching: true, t0: job.t0, cid: job.cid,
-
+             // Only two display lanes: Evaluate (separate process) and the main lane (Analyze / play / balance).
+             // sub / fwd etc. still belong to the main process and are grouped under 'main' (old behaviour, avoids orphan lanes in the dashboard).
              lane: (job.lane === 'eval') ? 'eval' : 'main', tag: job.tag,
-
+             // Side to move: the dashboard must know who is moving to convert the eval score into 'AI viewpoint'.
+             // The side in the host ack is authoritative, derived from board parity (the page's side may be corrected).
              side: (r.side === 1 || r.side === 2) ? r.side :
                    ((job.q && (job.q.side === 1 || job.q.side === 2)) ? job.q.side : 0),
              speed: r.speed || 0, nodes: r.nodes || 0, depth: r.depth || 0,
@@ -2759,8 +2992,9 @@ var LocalAI = (function () {
   }
   function emitLive(job, r) {
     if (job.liveId == null) return;
-
-    
+    // Evaluate lane ticks do not enter LIVE_LANES / the main dashboard - they have their own write path
+    // (written in the frame callback after the dashboard is drawn). Otherwise this frame's depth / nodes / eval would overwrite
+    // the Analyze dashboard (the old code hard-coded lane 'main', one source of the interference).
     if (job.lane === 'eval') return;
     try { onEngineLive(liveOf(job, r)); } catch (e) {}
   }
@@ -2774,8 +3008,9 @@ var LocalAI = (function () {
   function startJob(job) {
     slotSet(job);
     job.t0 = Date.now();
-    job.started = true;   
-
+    job.started = true;   // Actually sent to the host = the engine state may already have been changed by this round's search
+    // If a game ask follows an evaluation / analysis that left a hot TT, have the host clear the TT before sending the board.
+    // live / balance do not clear it themselves (keeping the TT is a benefit when analysis continues on the same position); clearHash is only explicitly set on a rule change / new game.
     if (job.op === 'ask' && ttDirty) { job.q.clearHash = true; ttDirty = false; }
     pend[job.id] = job;
     if (job.op !== 'live') {
@@ -2797,8 +3032,9 @@ var LocalAI = (function () {
   }
   function endJob(job, res) {
     if (!job) return;
-
-    
+    // A non-game search (evaluation / analysis / balance) ending = the engine's internal board can no longer be trusted => clear the TT before the next game ask.
+    // Only a task actually sent to the host could have touched the engine board / TT; locally pre-empted queued tasks do not set the dirty flag,
+    // otherwise every game start would needlessly clear a 1.5 GB TT and lose all hot entries.
     if (job.started && job.op === 'balance') markTtDirty();
     if (job.onEnd) { try { job.onEnd(res || {}); } catch (e) {} return; }
     try { job.res(res); } catch (e) {}
@@ -2810,9 +3046,10 @@ var LocalAI = (function () {
     var running = isEv ? (curEv === job) : (cur === job);
     if (job.id != null && pend[job.id]) { delete pend[job.id]; clearTimeout(job.timer); running = true; }
     slotClear(job);
-
-    
-    
+    // Stop must name the lane - an evaluation stop hits only the separate process,
+    // whereas the old implementation's q:{} also STOPped the main lane's in-flight analysis search.
+    // 'Queued exclusive' (2026-11-01): live=1 tells the host this is a low-priority analysis / eval stop request,
+    // so the host will not interrupt a running move search because of it (otherwise a half-computed move is chopped up = less and less accurate).
     if (running) { try { post({ engine: 1, op: 'stop', id: ++seq, q: { lane: isEv ? 'eval' : 'main', live: 1 } }); } catch (e) {} }
     endJob(job, { stopped: true });
     pump();
@@ -2825,15 +3062,16 @@ var LocalAI = (function () {
   }
   function makeJob(body, timeoutMs, res, rej, op) {
     var b = body || {};
-    
+    // lane only accepts 'eval' (separate engine process); everything else belongs to the main lane.
     var lane = (b.lane === 'eval') ? 'eval' : 'main';
     var q = { board: b.board,
               side: (b.side === 1 || b.side === 2) ? b.side : 0,
               rule: b.rule | 0,
               budgetMs: Math.max(200, b.turnMs | 0),
-
-              
-              
+              // Time semantics use only the two official protocol limits (host does no conversion):
+              // budgetMs -> INFO TIMEOUT_TURN (per-move time), matchMs -> INFO TIMEOUT_MATCH (whole-game limit).
+              // The total limit is sent only when dyn=1 (plenty of match time => engine's ample branch uses the full per-move time;
+              // tight => official non-ample split adapts and wraps up); dyn=0 => TIMEOUT_MATCH 0 (turn-only).
               dyn: (b.dyn === 0) ? 0 : 1,
               matchMs: (b.matchMs > 0) ? (b.matchMs | 0) : 600000,
               key: b.key || 0,
@@ -2848,14 +3086,15 @@ var LocalAI = (function () {
       if (b.scan) q.mode = 3;
     }
     if (op === 'live' || b.live) { q.live = true; q.pondering = false; }
-    
+    // Evaluation / play boundary: the host first STOP -> YXHASHCLEAR -> then sends the board.
     if (b.clearHash) q.clearHash = true;
     return { id: ++seq, timer: null, res: res, rej: rej, op: op || 'ask', lane: lane,
              liveId: (b.liveId == null ? null : b.liveId), tag: b.tag || '', cid: b.cid || '',
              exclusive: !!b.exclusive, timeoutMs: timeoutMs || 20000, t0: Date.now(), q: q };
   }
   function submit(job) {
-
+    // The Evaluate lane is independent of the main lane - not affected by the main lane's G.busy / cur / wait.
+    // Within one lane the newest position still wins: an old evaluation is invalidated on the spot (the host also STOPs its own process).
     if (job.lane === 'eval') {
       if (curEv) {
         var oldEv = curEv; curEv = null;
@@ -2866,11 +3105,13 @@ var LocalAI = (function () {
       return;
     }
     if (job.op === 'live') {
-
-      
+      // While the AI is thinking (G.busy), the engine is exclusively owned by that ask - persistent analysis only queues,
+      // it must never pre-empt. The old behaviour pushed that ask into [superseded]/empty result, the page judged 'engine not ready',
+      // and the AI then did tens of seconds of retry backoff - seen as 'suddenly slow and dumb'.
       if (G.busy) {
-
-        
+        // One root cause of 'clicked but no analysis': this branch originally handled only wait being live;
+        // if wait was a normal ask (no onEnd) it was **silently overwritten** and its promise never settled;
+        // more commonly a queued live task was left unpumped after G.busy cleared and never started.
         if (wait) endJob(wait, wait.op === 'live' ? { busy: true, stopped: true } : emptyRes(true));
         wait = job; return;
       }
@@ -2938,15 +3179,17 @@ var LocalAI = (function () {
     if (job.op === 'balance') {
       var br = balanceResOf(m.res);
       if (m.ok === false && m.err) br.error = String(m.err);
-
-      
+      // A balance search also changes the engine's internal board (YXBALANCETWO paired search),
+      // and its TT is full of 'balance position' entries - a normal ack path bypasses endJob,
+      // so mark it dirty here explicitly to guarantee the next game ask first sends YXHASHCLEAR.
       markTtDirty();
       job.res(br);
       pump();
       return;
     }
     if (job.liveId != null && job.lane !== 'eval') {
-
+      // Evaluate lane data never goes through LIVE_LANES / the main dashboard (its teardown is handled by
+      // each task's own onEnd), otherwise stopping it would clear the Analyze dashboard.
       try { onEngineLive({ lane: 'main', tag: job.tag, searching: false }); } catch (e) {}
     }
     if (m.ok === false) {
@@ -3046,15 +3289,15 @@ var LocalAI = (function () {
     },
     restart: function () {
       post({ engine: 1, op: 'stop', id: ++seq, q: { lane: 'main' } });
-      
+      // Evaluation runs on its own process; reconnecting the main engine should not interrupt it; only its own stop stops it.
       markTtDirty();
       failAll(new Error('engine reconnecting'));
     },
-    
+    // Boundaries that 'start a completely new game' (new game / empty board / leaving place mode) force the next ask to clear the TT.
     markDirty: function () { markTtDirty(); },
     kick: function () { try { pump(); } catch (e) {} },
     stopLane: function (lane) {
-      
+      // Only Evaluate has its own process; sub / fwd / main all use the main engine.
       post({ engine: 1, op: 'stop', id: ++seq, q: { lane: (lane === 'eval') ? 'eval' : 'main' } });
     },
     relay: function (m) {
@@ -3065,6 +3308,10 @@ var LocalAI = (function () {
   };
 })();
 
+// 'Clicked but no analysis' page-side fix: queued live tasks were only pumped when the 'current job ended';
+// G.busy is cleared across many early-exit branches (move / undo / no candidates / no AI side...),
+// missing any one meant the queued task never started (button lit but nothing happened). A low-frequency watchdog covers all:
+// pump() itself is idempotent (returns if cur exists), so a 600 ms tick is negligible.
 try { setInterval(function () { LocalAI.kick(); }, 600); } catch (e) {}
 
 function apiBalance(body, ms) {
@@ -3074,7 +3321,10 @@ function apiBalance(body, ms) {
 var RAPFI_MATE = 30000;
 var RAPFI_MATE_MAX_PLY = 500;
 var RAPFI_EVAL_MAX = 6000;
-
+// Absurd mate distances like M2234 appearing in analysis (user report):
+// a 15x15 board has at most 225 moves, so a mate distance cannot exceed that. The engine occasionally pulls dirty scores
+// like M2234 from the TT / opening book; meaningless to users: when the distance is too long show only 'Win / Loss',
+// no longer print the inflated move count in the UI.
 var RAPFI_MATE_FMT_MAX = 225;
 function fmtMatePly(sign, ply) {
   var p = Math.round(+ply);
@@ -3132,6 +3382,7 @@ function fmtEval(ev) {
   else if (n < -RAPFI_EVAL_MAX) n = -RAPFI_EVAL_MAX;
   return (n > 0 ? '+' : '') + Math.round(n);
 }
+/* Convert an engine score string to the opponent's viewpoint (for the second balance ring): flip sign, keep the M mate format. E.g. '+18' -> '-18'; '-M3' -> '+M3'; 'M5' -> '-M5'. */
 function flipEvalText(ev) {
   var s = String(ev == null ? '' : ev).trim();
   if (!s) return '';
@@ -3164,8 +3415,9 @@ async function analyze(turnMs, topN, lane, side, tag, opt) {
 
   if (linkSessionOn()) return Promise.reject(new Error('link session: main analyze paused'));
   try { bgThinkStop(); } catch (eBG) {}
-
-  
+  // A one-shot ask must own the engine. Persistent analysis (live) is a 1-hour task; if it does not yield,
+  // its re-send every ~350 ms keeps pre-empting that ask (measured acks all [superseded], depth 16-19 while a hot TT reaches 24-26)
+  // => the AI plays badly. Stop analysis, ask, then resume automatically.
   var liveWasOn = !!(typeof LIVE_AN !== 'undefined' && LIVE_AN && LIVE_AN.on);
   if (liveWasOn && !(opt && opt.keepLive)) { try { liveAnaStopJob(); } catch (eLS) {} }
   var ply = G.moves.length;
@@ -3321,7 +3573,8 @@ async function aiMove() {
     var budget = aiTurnBudget();
     var wasRecon = !!G.reconBoost;
     if (wasRecon) { G.reconBoost = false; }
-
+    // Re-ask immediately when pre-empted (superseded) - the old implementation treated such an empty result as
+    // 'engine not ready' and jumped into tens of seconds of backoff; in a game that looked like the AI freezing or playing randomly.
     var r = null, cs = [];
     for (var att = 0; att < 3; att++) {
       r = await analyze(budget, 1, null, curColor(), T('tagAiMove'),
@@ -3424,6 +3677,7 @@ async function aiAssistOnce() {
 function place(x, y, fromRedo, byAI) {
   if (x < 0 || y < 0 || x >= N || y >= N) return false;
   if (G.board[y][x]) return false;
+  /* Placing a stone while a scan is running: invalidate old squares / routes immediately, then restart a scan on the new position. */
   var wasScan = !byAI && !fromRedo && G.ana.busy && G.ana.kind === 'defend';
 
   if (!fromRedo) G.redo = [];
@@ -3431,6 +3685,7 @@ function place(x, y, fromRedo, byAI) {
   var c = (S.mode === 'endgame' && !S.egSeq) ? (S.egColor || 1) : curColor();
   G.board[y][x] = c;
   G.moves.push({ x: x, y: y, c: c });
+  G.navMark = null;
   PV_PREVIEW = null;
   LIVE_AN.t0 = 0;
 
@@ -3571,6 +3826,10 @@ function afterMove() {
   if (isAiColor(curColor())) aiMove();
 }
 
+// Remember micro-operations too (user request):
+// localStorage flush timing is up to Chromium; a hard-killed process may not flush and atomicity is not guaranteed.
+// So every move also hands the whole micro-state to the host, which writes it with 'temp file + Flush + atomic replace';
+// on startup each side reads a copy, the newer ts wins, and either copy being corrupt is safely discarded.
 var GAME_TS = 0;
 var __stateTmr = null, __stateLast = 0, __statePending = null;
 
@@ -3582,7 +3841,7 @@ function gameStateObj() {
     sett: { nbest: anaIp(), turnMs: S.turnMs, matchMs: S.matchMs, dyn: !!S.dyn }
   };
 }
-
+// Throttle: coalesce within 150 ms (write immediately on first / sufficiently spaced calls; at most one frame lost during rapid moves)
 function stateSaveSoon(o) {
   __statePending = o;
   if (!HOST) return;
@@ -3618,7 +3877,7 @@ function applyGameState(o) {
     G.board[y][x] = c;
     G.moves.push({ x: x, y: y, c: c });
   });
-  
+  // Restore rule / first move / AI side / place mode together (all part of 'the current game')
   if (o.rule === 0 || o.rule === 1 || o.rule === 2 || o.rule === 5) S.rule = o.rule;
   if (o.side === 1 || o.side === 2) S.side = o.side;
   if (typeof o.aiB === 'boolean') S.aiB = o.aiB;
@@ -3642,6 +3901,8 @@ function applyGameState(o) {
 }
 
 function persistGame() {
+  // The standalone Review and analyze edition does not touch the main program's game archive (otherwise it would overwrite the main / review window's resumable game)
+  if (RVA_MODE) return;
   var o = gameStateObj();
   GAME_TS = o.ts;
   try { localStorage.setItem('gbcalc.game.v1', JSON.stringify(o)); } catch (e) {}
@@ -3656,10 +3917,10 @@ function restoreGame() {
 }
 window.__gbApplyState = function (o) {
   if (!stateValid(o)) return false;
-  if ((+o.ts || 0) < GAME_TS) return false;   
+  if ((+o.ts || 0) < GAME_TS) return false;   // The page already has newer state (the user just placed a stone)
   return applyGameState(o);
 };
-
+// Flush immediately on window close / minimize / backgrounding, do not leave a 150 ms tail
 try {
   window.addEventListener('pagehide', function () { if (__statePending) stateFlush(); });
   window.addEventListener('beforeunload', function () { if (__statePending) stateFlush(); });
@@ -4046,7 +4307,8 @@ function syncSideUI() {
 var LIVE_LANES = {};
 function onEngineLive(d) {
   if (!d || !d.lane) return;
-
+  // The board may already have changed while the host still has a few leftover ticks from the last search -
+  // those frames belong to the old position and must never be written into the new position's lane (or the dashboard stays stuck on the old eval after a move).
   if (d.searching !== false && d.lane === 'main' && LIVE_AN.on && LIVE_AN.cid && d.cid && d.cid !== LIVE_AN.cid)
     return;
   if (d.searching === false) {
@@ -4090,6 +4352,12 @@ function fmtSpeed(nps) {
 }
 function fmtNodes(n) { return fmtSpeed(n); }
 
+// After a move, Analyze often did not re-evaluate and the dashboard stuck on the previous move's eval / time:
+// the old dashboard refreshed only when the engine emitted a tick, and the host emitted a tick only on an INFO line -
+// a deep-search iteration could take tens of seconds with no new INFO, making the UI look completely dead; the old code also never cleared
+// the previous move's lane, so it kept showing old score / time until the new job's first tick.
+// Three fixes here: (1) clear the dashboard when the position changes; (2) the analysis session runs its own 400 ms clock (only updates elapsed time,
+// does not fake depth / nodes); (3) watchdog auto-resumes when the AI turn / engine being occupied leaves analysis silently stopped.
 var LIVE_DASH_TMR = 0;
 var LIVE_DASH_MS = 400;
 
@@ -4116,10 +4384,10 @@ function liveDashClockTick() {
   if (RV_MODE) return;
   var L = LIVE_LANES.main;
   var t0 = LIVE_AN.t0 || (L && L.t0) || 0;
-  
+  // As long as this round's search is running, elapsed time ticks by the second - including silent depth iterations - so the user no longer feels 'stuck'.
   if (LIVE_AN.handle && t0 && els.st_time)
     els.st_time.textContent = ((Date.now() - t0) / 1000).toFixed(1) + ' s';
-  
+  // Watchdog: after the AI turn ends / the engine was occupied by another task, it used to silently stop; this resumes automatically.
   if (!LIVE_AN.handle && !LIVE_AN.timer && !LIVE_AN.frozen && !LIVE_AN.mate &&
       !G.busy && !(G.ana.busy && G.ana.kind !== 'live') && liveAnaWanted())
     liveAnaStart();
@@ -4129,7 +4397,7 @@ function paintLiveDash() {
   if (RV_MODE) return;
   var a = liveAgg();
   if (!a) {
-    
+    // The new position's first tick has not arrived: clear old numbers, never leave the previous move's eval on screen
     if (LIVE_AN.on) liveDashReset();
     return;
   }
@@ -4137,12 +4405,14 @@ function paintLiveDash() {
   els.st_speed.textContent = fmtSpeed(a.speed);
   els.st_nodes.textContent = fmtNodes(a.nodes);
 
+  // Eval score / best point must follow the main lane (the old code never wrote these two cells, so after analysis started it stayed on the previous AI move's score)
   var L = LIVE_LANES.main;
   if (L) {
     if (els.st_best) els.st_best.textContent = L.best ? coordName(L.best[0], L.best[1]) : '-';
     dashEvalSet(L.eval, L.side || 0);
   }
 
+  // While analysis is on, use the session start (accumulates across engine restarts, reset on a move); otherwise use the lane's start.
   var tShow = (LIVE_AN.on && LIVE_AN.t0) ? LIVE_AN.t0 : (a.t0 || 0);
   if (!tShow) tShow = Date.now();
   els.st_time.textContent = ((Date.now() - tShow) / 1000).toFixed(1) + ' s';
@@ -4365,7 +4635,7 @@ function refreshUI() {
 
   if (RV_MODE) { refreshRvUI(); return; }
   // keep the setup card in step with S even when the mode was changed from another window
-  
+  // (a stale Play / Place highlight made the board look like it was in the wrong mode)
   try { syncSetSetup(); } catch (eSU) {}
   var c = curColor();
   if (G.review) {
@@ -4442,6 +4712,9 @@ function refreshUI() {
   bgThinkKick(200);
 }
 
+// Finer curve axis changes, with dynamic vertical units (user request):
+// the old version had only coarse 10/20/50/100... steps; now auto-select a 'readable' step from the peak (1/2/2.5/5/10 x 10^n),
+// aiming for 4-6 divisions with 50% shrink hysteresis so small peak jitters do not make the axis flip back and forth.
 var CURVE_RANGE_LAST = null;
 function niceCurveScale(peak) {
   if (!isFinite(peak) || peak <= 0) return { range: 10, step: 2 };
@@ -4667,6 +4940,9 @@ function drawCurveNow() {
   drawCurveInfo();
 }
 
+// Win rate, curve and gradient should animate their updates (user request):
+// G.curve is authoritative data; CURVE_VIEW is the interpolated view currently on screen. Each update smooths from the old view to the new values,
+// new points 'grow' from the previous point's height; on window resize etc. with no value change, redraw directly without animation.
 var CURVE_VIEW = null, CURVE_AN_RAF = 0;
 function curveViewCopy(src) {
   return (src || []).filter(function (p) {
@@ -4750,9 +5026,13 @@ function curveHoverLine(p) {
   ln.style.height = CURVE_GEO.H + 'px';
   ln.style.display = 'block';
 }
-
+// Black/white win-rate number refresh too fast, affecting engine performance, 3x/s is enough (user request):
+// the curve animation touched the win-rate number and bar width every frame (~60fps, 340 ms per segment); during evaluation/analysis
+// combined with engine ticks that was dozens of DOM writes per second, competing with the 8-thread search for the same UI/message pump.
+// Throttle number and bar width to 3x/s; hover must respond instantly, so it uses the force path.
 var CI_NUM_MS = 333, ciNumT = 0, ciNumTimer = 0;
-
+// `textContent = same value` still replaces the text node and triggers a DOM change - during evaluation
+// three no-change writes per second also occupy the UI thread. Cache last frame's text / bar width and do not touch the DOM if unchanged.
 var ciLastTxt = { bs: null, bw: null, ws: null, ww: null };
 var ciLastBar = { b: null, w: null };
 function ciText(node, key, txt) {
@@ -4776,7 +5056,7 @@ function drawCurveInfo(force) {
     if (!ciNumTimer) {
       ciNumTimer = setTimeout(function () {
         ciNumTimer = 0;
-        drawCurveInfo(true);       
+        drawCurveInfo(true);       // Chase one final frame: guarantee the final value lands on the number
       }, Math.max(0, CI_NUM_MS - (now - ciNumT)));
     }
     return;
@@ -5231,7 +5511,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.51';
+var APP_VERSION = '4.52';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -5285,6 +5565,13 @@ function renderAbout() {
   (T('aboutFeatList') || []).forEach(function (x) { h += '<li>' + abEsc(x) + '</li>'; });
   h += '</ul>';
 
+  h += '<div class="ab-h2">' + escHtml(T('aboutKeys')) + '</div>';
+  h += '<table class="ab-tb ab-keys"><tbody>';
+  (T('aboutKeysList') || []).forEach(function (r) {
+    h += '<tr><td class="ab-k">' + abEsc(r[0]) + '</td><td class="ab-d">' + abEsc(r[1]) + '</td></tr>';
+  });
+  h += '</tbody></table>';
+
   h += '<div class="ab-h2">' + escHtml(T('aboutOss')) + '</div>';
   h += '<table class="ab-tb"><tbody>';
   (T('aboutOssList') || []).forEach(function (r) {
@@ -5308,6 +5595,7 @@ function renderAbout() {
   });
   var keep = AB_BUILT ? els.ab_body.scrollTop : 0;
   els.ab_body.innerHTML = h;
+  /* The Home key in the title row changes text with the language; one click returns to the project home page */
   if (els.ab_home) {
     els.ab_home.textContent = (S.lang === 'en' ? 'Homepage' : '主页');
     els.ab_home.onclick = openHome;
@@ -6896,6 +7184,5250 @@ function pageBgHex() {
   return '#' + h(m[1]) + h(m[2]) + h(m[3]);
 }
 
+// ---- Review and analyze (?rva=1): standalone review board + per-move engine analysis ----
+// User requirement: no history / recite-review chooser; the left side has a win-rate bar chart / curve (optional), Analyze target (Black / White / Both),
+// analysis time 1-100 s per move, which move to start from, show win rate or eval; stones carry win rate below the move number.
+var RVA_PREF_KEY = 'gbcalc.rva.prefs.v1';
+var RVA = { mode: 'both', chart: 'bar', secs: 5, from: 1, show: 'win', label: true,
+            showNum: true, res: {}, pos: {}, run: false, stop: false, geo: null,
+            everRan: false, lastCompleted: false, autoTimer: 0, scrollN: 0,
+            hover: 0, hoverPart: '', hoverSeries: '', _hoverKey: '',
+            anaOpen: false, statusText: '在棋盘上落子，然后点「开始分析」', uiLang: '',
+            vA: 0, vB: 0, anaMs: 0, runStart: 0, chartWin: false, indep: false, indepAuto: false,
+            logOn: true, codeOn: true, coordOn: true, hoverText: '', statusTimer: 0 };
+
+// Restart from the original 304x712 before the height increase; Recognition Params leaves only the parameter area + mini board.
+var RVA_I18N = {
+  zh: {
+    title: '复盘分析', count: '手数（黑 {b} 子　白 {w} 子）',
+    mode: '分析对象', both: '黑白', black: '只黑', white: '只白',
+    chart: '图表', bar: '柱状图', line: '曲线',
+    secs: '分析时长', from: '起始手数', secsUnit: 's', fromUnit: '手',
+    secsTtl: '每步棋分析时长 0.2~100 秒（支持一位小数）', fromTtl: '从第几手开始分析（跳过定式）',
+    showNum: '显示手数', labels: '棋子标注', more: '其他设置',
+    showNumTtl: '开：手数在上半圆、胜率/分数在下半圆；关：只显示胜率和分数',
+    labelTtl: '在棋子上标出胜率 / 评估',
+    show: '显示', win: '胜率', eval: '评估',
+    rule: '规则', ruleFree: '无禁手', ruleLong: '长连不赢', ruleRenju: '有禁手',
+    ruleTtl: '引擎 / 棋盘使用的规则；切换后需要重新分析',
+    detach: '独立窗口', detachTtl: '在独立窗口中只显示图表（可调整大小）', detachOpening: '正在打开独立图表窗口…', detachFail: '独立图表窗口打开失败',
+    q_best: '好棋', q_good: '一般', q_inacc: '疑问手', q_mistake: '失误',
+    q_blunder: '恶手', q_severe: '严重恶手', q_losing: '败着',
+    logQuality: '问题手 第 {i} 手 {c} · {q} · 损失 {loss}% · 最佳 {bx}',
+    statusAnalyzed: '已分析到第 {k} 手 / 总手数 {n}',
+    statusNoMoves: '没有对局 · 总手数 0',
+    statusTime: '已用分析时间 {u} / 预计共 {t}',
+    statusTimeDone: '已用分析时间 {u} / 共分析时间 {t}',
+    statusDoneLine: '分析完成',
+    statusRunLine: '正在分析…',
+    statusDoneShort: '分析完成',
+    statusStoppedShort: '已暂停分析',
+    statusIdleLine: '在棋盘上落子，然后点「开始分析」',
+    rangeInfo: '第 {a}–{b} 手 / 共 {n} 手（最多 50 手）',
+    rangeTtl: '拖动两端圆环：向外拉更密集（最多 50 手），向内拉更松散；拖动中间可平移窗口',
+    ruleChanged: '规则已切换，分析缓存已清空：请重新分析',
+    run: '开始分析', stop: '停止分析', stopping: '正在停止…', resume: '继续分析',
+    calc: '计算评估', calcClose: '关闭评估', clear: '从新开始',
+    export: '生成分析报告', exportTtl: '生成 Word 分析报告（每次弹出保存路径）',
+    exportEmpty: '棋盘为空：先摆出局面再生成分析报告',
+    exporting: '正在生成分析报告…',
+    exportOk: '分析报告已保存：{p}',
+    exportFail: '导出已取消或保存失败',
+    prev: '上一步', next: '下一步', restart: '新建一局',
+    batch: '历史与批量', batchCancel: '取消历史与批量',
+    indep: '独立板块', indepCancel: '取消独立板块', histTitle: '历史与批量分析',
+    rotTtl: '整体棋子顺时针旋转 90°（坐标轴不动）',
+    mirrorTtl: '翻转棋子布局', shiftBtnTtl: '局面步进（整体平移一格）',
+    shiftTtl: '局面平移', mvFv: '左右', mvFh: '上下', mvD1: '╲', mvD2: '╱', closeTtl: '关闭',
+    mvLeftT: '整体向左平移一格', mvUpT: '整体向上平移一格',
+    mvDownT: '整体向下平移一格', mvRightT: '整体向右平移一格',
+    log: '分析日志', code: '局面代码', codePh: 'h8h9g7…', chartEmpty: '在棋盘上落子后开始分析',
+    codeTtl: '局面代码：小写列字母 + 行号，逐手拼接',
+    copyTtl: '复制局面代码 (Ctrl+C)', pasteTtl: '粘贴并载入 (Ctrl+V)',
+    lgBlack: '黑', lgWhite: '白',
+    lang: 'EN', langTtl: '切换到英文 / Switch to English',
+    statusInit: '在棋盘上落子，然后点「开始分析」',
+    statusRunning: '分析进行中…',
+    statusCopyEmpty: '棋盘为空，没有可复制的局面代码',
+    statusCopied: '局面代码已复制：{code}',
+    statusPasteRun: '分析进行中：先停止再粘贴局面代码',
+    statusCodeInvalid: '局面代码无效：{text}',
+    statusLoaded: '已从局面代码载入 {n} 手',
+    statusReadingClip: '正在读取剪贴板…',
+    statusClipInvalid: '剪贴板里没有有效的局面代码',
+    statusClipFail: '无法读取剪贴板',
+    statusStopping: '正在停止…（当前这一手算完就停）',
+    statusAnaOpenPause: '「计算评估」打开时复盘分析暂停：先收起计算评估',
+    statusBoardEmpty: '棋盘还是空的：先点击棋盘摆出这盘棋',
+    statusUpToDate: '已是最新：需要的棋都已经评估过（要重算请点「从新开始」）',
+    statusProgress: '第 {i} / {n} 手 · 第 {k}/{t} 个 · 引擎分析中（{s} 秒）…',
+    statusMoveFail: '第 {i} 手没有拿到引擎结果，已跳过',
+    statusMoveDone: '第 {i} 手完成 · 黑胜率 {wr} · 评估 {ev}',
+    statusStopped: '已停止（本次完成 {done} 手{fail}）',
+    failPart: '，{n} 手无结果',
+    statusDone: '分析完成：本次 {done} 手{fail}{left}',
+    leftPart: ' · 还有 {n} 手待算',
+    statusAnaOpen: '「计算评估」已展开：复盘分析已暂停，收起后可继续分析',
+    statusAnaClosed: '已收起「计算评估」',
+    statusCleared: '已清空：在棋盘上落子，然后点「开始分析」',
+    statusRunEdit: '分析进行中：先点「停止分析」再改棋盘',
+    statusRunUndo: '分析进行中：先点「停止分析」再撤销',
+    statusPlacedResume: '已摆 {n} 手 · 点「继续分析」',
+    statusPlaced: '已摆 {n} 手 · 点「开始分析」',
+    statusBrowser: '浏览器预览模式：没有宿主引擎，只能摆子和看图表',
+    statusHint: '点击棋盘摆局面 · Ctrl+C 复制 / Ctrl+V 粘贴 · 摆好后点「开始分析」',
+    logLoaded: '已载入局面代码 · {n} 手',
+    logProblem: '问题手 第 {i} 手 {c} · {a}% → {b}%（-{d}%）',
+    logResult: '第 {i} 手 {c} · d{depth} · {nodes} · 黑胜率 {wr} · 评估 {ev}{pv}',
+    logStart: '开始分析', logContinue: '继续分析（新手增量）',
+    logTodo: ' · 待算 {n} 手 · 每手 {s} 秒',
+    logMoveFail: '第 {i} 手没有拿到引擎结果，已跳过',
+    logStopped: '已停止 · 本次完成 {n} 手',
+    logDone: '分析完成 · 本次 {n} 手{fail}',
+    logCleared: '已清空棋盘',
+    blackWord: '黑', whiteWord: '白',
+    hover: '第 {i} 手 {c} · 黑胜率 {b} · 白胜率 {w} · 评估 {ev}'
+  },
+  en: {
+    title: 'Review Analysis', count: 'Moves (B {b} · W {w})',
+    mode: 'Analyze', both: 'Both', black: 'Black only', white: 'White only',
+    chart: 'Chart', bar: 'Bars', line: 'Curve',
+    secs: 'Time', from: 'From', secsUnit: 's', fromUnit: 'move',
+    secsTtl: 'Analysis time per move, 0.2-100 s (one decimal supported)', fromTtl: 'Start analysis from this move (skips the opening)',
+    showNum: 'Move #', labels: 'Labels', more: 'Settings',
+    showNumTtl: 'On: move number on the top half, win rate / score on the bottom; Off: show only the value',
+    labelTtl: 'Show win rate / eval on stones',
+    show: 'Show', win: 'Win %', eval: 'Eval',
+    rule: 'Rule', ruleFree: 'Free', ruleLong: 'No overline', ruleRenju: 'Renju',
+    ruleTtl: 'Rule used by the engine and the board; switching requires re-analysis',
+    detach: 'Detach', detachTtl: 'Show only the chart in a separate resizable window', detachOpening: 'Opening chart window…', detachFail: 'Could not open the chart window',
+    q_best: 'Best', q_good: 'Fine', q_inacc: 'Inaccuracy', q_mistake: 'Mistake',
+    q_blunder: 'Blunder', q_severe: 'Severe', q_losing: 'Losing',
+    logQuality: 'Problem {i} {c} · {q} · loss {loss}% · best {bx}',
+    statusAnalyzed: 'Analyzed to move {k} / total {n}',
+    statusNoMoves: 'No game · total 0',
+    statusTime: 'Elapsed {u} / est. total {t}',
+    statusTimeDone: 'Elapsed {u} / total analysis {t}',
+    statusDoneLine: 'Analysis complete',
+    statusRunLine: 'Analyzing…',
+    statusDoneShort: 'Analysis complete',
+    statusStoppedShort: 'Analysis paused',
+    statusIdleLine: 'Place stones, then click "Analyze"',
+    rangeInfo: 'Moves {a}–{b} of {n} (max 50)',
+    rangeTtl: 'Drag the rings outward for a denser chart (max 50 moves), inward for looser; drag the middle to pan',
+    ruleChanged: 'Rule changed - analysis cache cleared. Please analyze again',
+    run: 'Analyze', stop: 'Stop', stopping: 'Stopping…', resume: 'Continue',
+    calc: 'Evaluate', calcClose: 'Close eval', clear: 'Restart',
+    export: 'Generate report', exportTtl: 'Generate a Word analysis report (save dialog every time)',
+    exportEmpty: 'The board is empty - place the game before generating a report',
+    exporting: 'Preparing the analysis report…',
+    exportOk: 'Report saved: {p}',
+    exportFail: 'Export cancelled or failed',
+    prev: 'Previous', next: 'Next', restart: 'New game',
+    batch: 'History & Batch', batchCancel: 'Close history & batch',
+    indep: 'Independent', indepCancel: 'Merge panels', histTitle: 'History & Batch Analysis',
+    rotTtl: 'Rotate all stones 90° clockwise (grid stays fixed)',
+    mirrorTtl: 'Flip stone layout', shiftBtnTtl: 'Shift the whole position by one grid',
+    shiftTtl: 'Shift position', mvFv: 'L/R', mvFh: 'U/D', mvD1: '╲', mvD2: '╱', closeTtl: 'Close',
+    mvLeftT: 'Shift all stones one step left', mvUpT: 'Shift all stones one step up',
+    mvDownT: 'Shift all stones one step down', mvRightT: 'Shift all stones one step right',
+    log: 'Analysis log', code: 'Position code', codePh: 'h8h9g7…', chartEmpty: 'Place stones, then start analysis',
+    codeTtl: 'Position code: lower-case column letter + row number, one per move',
+    copyTtl: 'Copy position code (Ctrl+C)', pasteTtl: 'Paste and load (Ctrl+V)',
+    lgBlack: 'Black', lgWhite: 'White',
+    lang: '中', langTtl: '切换到中文 / Switch to Chinese',
+    statusInit: 'Place stones on the board, then click "Analyze"',
+    statusRunning: 'Analysis running…',
+    statusCopyEmpty: 'The board is empty - nothing to copy',
+    statusCopied: 'Position code copied: {code}',
+    statusPasteRun: 'Analysis is running - stop it before pasting a position code',
+    statusCodeInvalid: 'Invalid position code: {text}',
+    statusLoaded: 'Loaded {n} moves from the position code',
+    statusReadingClip: 'Reading the clipboard…',
+    statusClipInvalid: 'No valid position code in the clipboard',
+    statusClipFail: 'Cannot read the clipboard',
+    statusStopping: 'Stopping… (finishing the current move)',
+    statusAnaOpenPause: '"Evaluate" is open - review analysis is paused. Close it first',
+    statusBoardEmpty: 'The board is empty - place the game first',
+    statusUpToDate: 'Up to date - all required moves are analyzed (use "Restart" to redo)',
+    statusProgress: 'Move {i}/{n} · {k}/{t} · engine analyzing ({s}s)…',
+    statusMoveFail: 'Move {i} has no engine result - skipped',
+    statusMoveDone: 'Move {i} done · Black {wr} · Eval {ev}',
+    statusStopped: 'Stopped ({done} moves this run{fail})',
+    failPart: ', {n} without result',
+    statusDone: 'Analysis complete: {done} moves this run{fail}{left}',
+    leftPart: ' · {n} moves still pending',
+    statusAnaOpen: '"Evaluate" opened - review analysis paused until it is closed',
+    statusAnaClosed: '"Evaluate" closed',
+    statusCleared: 'Cleared - place stones, then click "Analyze"',
+    statusRunEdit: 'Analysis is running - click "Stop" before editing the board',
+    statusRunUndo: 'Analysis is running - click "Stop" before undo',
+    statusPlacedResume: '{n} moves placed · click "Continue"',
+    statusPlaced: '{n} moves placed · click "Analyze"',
+    statusBrowser: 'Browser preview - no host engine; you can place stones and view charts only',
+    statusHint: 'Click the board to place · Ctrl+C copy / Ctrl+V paste · then click "Analyze"',
+    logLoaded: 'Loaded position code · {n} moves',
+    logProblem: 'Problem move {i} {c} · {a}% → {b}% (-{d}%)',
+    logResult: 'Move {i} {c} · d{depth} · {nodes} · Black {wr} · Eval {ev}{pv}',
+    logStart: 'Starting analysis', logContinue: 'Continuing analysis (new moves)',
+    logTodo: ' · {n} moves pending · {s}s each',
+    logMoveFail: 'Move {i} has no engine result - skipped',
+    logStopped: 'Stopped · {n} moves this run',
+    logDone: 'Analysis complete · {n} moves this run{fail}',
+    logCleared: 'Board cleared',
+    blackWord: 'Black', whiteWord: 'White',
+    hover: 'Move {i} {c} · Black {b} · White {w} · Eval {ev}'
+  }
+};
+function rvaT(key, vars) {
+  var lang = (typeof S !== 'undefined' && S.lang === 'en') ? 'en' : 'zh';
+  var d = RVA_I18N[lang] || RVA_I18N.zh;
+  var s = (d[key] !== undefined) ? d[key] : (RVA_I18N.zh[key] !== undefined ? RVA_I18N.zh[key] : key);
+  if (vars) {
+    for (var k in vars) {
+      if (vars[k] === undefined) continue;
+      s = s.split('{' + k + '}').join(String(vars[k]));
+    }
+  }
+  return s;
+}
+function rvaApplyLang() {
+  var en = (S.lang === 'en');
+  try { document.body.setAttribute('data-lang', S.lang || 'zh'); } catch (e0) {}
+  [].forEach.call(document.querySelectorAll('#rvaPane [data-rva]'), function (el) {
+    var k = el.getAttribute('data-rva');
+    var v = rvaT(k);
+    if (v != null) el.textContent = v;
+  });
+  var code = rvaEl('rvaCode');
+  if (code) { code.placeholder = rvaT('codePh'); code.title = rvaT('codeTtl'); }
+  var secs = rvaEl('rvaSecs'); if (secs) secs.title = rvaT('secsTtl');
+  var from = rvaEl('rvaFrom'); if (from) from.title = rvaT('fromTtl');
+  var sn = rvaEl('rvaShowNum'); if (sn) sn.title = rvaT('showNumTtl');
+  var ls = rvaEl('rvaLabelSw'); if (ls) ls.title = rvaT('labelTtl');
+  var cp = rvaEl('rvaCopy'); if (cp) cp.title = rvaT('copyTtl');
+  var ps = rvaEl('rvaPaste'); if (ps) ps.title = rvaT('pasteTtl');
+  // Review control bar under the board
+  var bp = rvaEl('rvaPrev'); if (bp) bp.title = rvaT('prev');
+  var bn = rvaEl('rvaNext'); if (bn) bn.title = rvaT('next');
+  var br = rvaEl('rvaRot'); if (br) br.title = rvaT('rotTtl');
+  var bm = rvaEl('rvaMirror'); if (bm) bm.title = rvaT('mirrorTtl');
+  var bs = rvaEl('rvaShift'); if (bs) bs.title = rvaT('shiftBtnTtl');
+  var mt = rvaEl('rvaMirrorTtl'); if (mt) mt.textContent = rvaT('mirrorTtl');
+  var st = rvaEl('rvaShiftTtl'); if (st) st.textContent = rvaT('shiftTtl');
+  var fv = rvaEl('rvaMvFv'); if (fv) { fv.textContent = rvaT('mvFv'); fv.title = rvaT('mvFvT'); }
+  var fh = rvaEl('rvaMvFh'); if (fh) { fh.textContent = rvaT('mvFh'); fh.title = rvaT('mvFhT'); }
+  var d1 = rvaEl('rvaMvD1'); if (d1) { d1.textContent = rvaT('mvD1'); d1.title = rvaT('mvD1T'); }
+  var d2 = rvaEl('rvaMvD2'); if (d2) { d2.textContent = rvaT('mvD2'); d2.title = rvaT('mvD2T'); }
+  var mc = rvaEl('rvaMvClose'); if (mc) mc.title = rvaT('closeTtl');
+  var sc = rvaEl('rvaShiftClose'); if (sc) sc.title = rvaT('closeTtl');
+  var ex = rvaEl('rvaExport');
+  if (ex) { ex.textContent = rvaT('export'); ex.title = rvaT('exportTtl'); }
+  var ml = rvaEl('rvaMvLeft'); if (ml) ml.title = rvaT('mvLeftT');
+  var mu = rvaEl('rvaMvUp'); if (mu) mu.title = rvaT('mvUpT');
+  var md = rvaEl('rvaMvDown'); if (md) md.title = rvaT('mvDownT');
+  var mr = rvaEl('rvaMvRight'); if (mr) mr.title = rvaT('mvRightT');
+  var det = rvaEl('rvaDetach');
+  if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
+  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.52）'; } catch (e1) {}
+  var ib2 = rvaEl('bpIndep');
+  if (ib2) ib2.textContent = RVA.indep ? rvaT('indepCancel') : rvaT('indep');
+  var htitle = rvaEl('rvaHistTitle');
+  if (htitle) htitle.textContent = rvaT('histTitle');
+  var bbtn = rvaEl('rvaBatchBtn');
+  if (bbtn) bbtn.textContent = BATCH.open ? rvaT('batchCancel') : rvaT('batch');
+  rvaSyncPane();
+  if (!RVA.hover) {
+    rvaStatus(RVA.run ? rvaT('statusRunning')
+      : (RVA.anaOpen ? rvaT('statusAnaOpen')
+      : (RVA.lastCompleted ? rvaT('statusUpToDate') : rvaT('statusInit'))));
+  }
+  try { if (typeof rtRender === 'function') rtRender(); } catch (eRT) {}
+  if (RVA.chartWin && HOST) { try { tellHost({ type: 'chartTitle', lang: en ? 'en' : 'zh' }); } catch (eCT) {} }
+  RVA.uiLang = S.lang;
+}
+var RVA_PANE_HTML =
+  '<section class="card rva-card" id="rvaPane">' +
+    '<div class="card-h rva-hd">' +
+      '<span class="ttl" data-rva="title">复盘分析</span>' +
+      '<span class="rva-hd-count" id="rvaCount">手数（黑 0 子　白 0 子）</span>' +
+      '<button type="button" id="rvaMore" class="btn rva-more" data-rva="more">其他设置</button></div>' +
+    '<div class="card-b">' +
+      '<div class="row" id="rvaModeRow"><label data-rva="mode">分析对象</label>' +
+        '<div class="seg s3" id="rvaMode">' +
+          '<button type="button" data-rvam="both" data-rva="both" class="on">黑白</button>' +
+          '<button type="button" data-rvam="black" data-rva="black">只黑</button>' +
+          '<button type="button" data-rvam="white" data-rva="white">只白</button>' +
+        '</div></div>' +
+      '<div class="row"><label data-rva="rule">规则</label>' +
+        '<div class="seg s3" id="rvaRule">' +
+          '<button type="button" data-rvar="0" data-rva="ruleFree" class="on">无禁手</button>' +
+          '<button type="button" data-rvar="1" data-rva="ruleLong">长连不赢</button>' +
+          '<button type="button" data-rvar="2" data-rva="ruleRenju">有禁手</button>' +
+        '</div></div>' +
+      '<div class="row" id="rvaChartRow"><label data-rva="chart">图表</label>' +
+        '<div class="seg s2" id="rvaChartMode">' +
+          '<button type="button" data-rvac="bar" data-rva="bar" class="on">柱状图</button>' +
+          '<button type="button" data-rvac="line" data-rva="line">曲线</button>' +
+        '</div></div>' +
+      '<div class="row rva-row-2">' +
+        '<span class="rva-half"><label data-rva="secs">分析时长</label>' +
+          '<span class="numbox"><input id="rvaSecs" type="number" min="0.2" max="100" step="0.1" value="5" title="每步棋分析时长 0.2~100 秒（支持一位小数）"><span class="unit" data-rva="secsUnit">s</span></span></span>' +
+        '<span class="rva-half"><label data-rva="from">起始手数</label>' +
+          '<span class="numbox"><input id="rvaFrom" type="number" min="1" max="225" step="1" value="1" title="从第几手开始分析（跳过定式）"><span class="unit" data-rva="fromUnit">手</span></span></span></div>' +
+      '<div class="row rva-row-2">' +
+        '<span class="rva-half"><label data-rva="showNum">显示手数</label>' +
+          '<button type="button" id="rvaShowNum" class="tglbtn on" aria-pressed="true" title="开：手数在上半圆、胜率/分数在下半圆；关：只显示胜率和分数"><span class="tgl"><i></i></span></button></span>' +
+        '<span class="rva-half"><label data-rva="labels">棋子标注</label>' +
+          '<button type="button" id="rvaLabelSw" class="tglbtn on" aria-pressed="true"><span class="tgl"><i></i></span></button></span></div>' +
+      '<div class="row" id="rvaShowRow"><label data-rva="show">显示</label>' +
+        '<div class="seg s2" id="rvaShow">' +
+          '<button type="button" data-rvas="win" data-rva="win" class="on">胜率</button>' +
+          '<button type="button" data-rvas="eval" data-rva="eval">评估</button>' +
+        '</div></div>' +
+      '<div class="rva-actions">' +
+        '<button type="button" id="rvaRun" class="btn" data-rva="run">开始分析</button>' +
+        '<button type="button" id="rvaAnaBtn" class="btn" data-rva="calc">计算评估</button>' +
+        '<button type="button" id="rvaClear" class="btn" data-rva="clear">重来</button>' +
+      '</div>' +
+      '<div class="rva-anahost" id="rvaAnaHost"></div>' +
+      '<div class="rva-chartwrap"><canvas id="rvaChart"></canvas></div>' +
+      '<div class="rva-chartfoot">' +
+        '<div class="rva-legend"><span class="lg"><i style="background:#7a5af8"></i><span data-rva="lgBlack">黑</span></span>' +
+          '<span class="lg"><i style="background:#a4d7f5"></i><span data-rva="lgWhite">白</span></span></div>' +
+        '<div class="rva-foot-mid"><span class="rva-batchbox" id="rvaBatchBox">' +
+          '<button type="button" id="rvaBatchBtn" class="btn rva-more">历史与批量</button>' +
+          '<button type="button" id="rvaBatchStart" class="btn rva-more" style="display:none" disabled>开始分析</button>' +
+        '</span></div>' +
+        '<button type="button" id="rvaDetach" class="btn rva-more">独立窗口</button></div>' +
+      '<div class="rva-batchp" id="rvaBatchP" style="display:none"></div>' +
+      '<div class="rva-logbox" id="rvaLogBox">' +
+        '<div class="rva-log-h"><span data-rva="log">引擎日志</span><span class="grow"></span></div>' +
+        '<div class="rva-status rva-status-inline" id="rvaStatus">' +
+          '<div class="st-l1" id="rvaSt1"></div>' +
+          '<div class="st-l2" id="rvaSt2"></div></div>' +
+        '<div class="rva-log" id="rvaLog"></div>' +
+      '</div>' +
+      '<div class="rva-code" id="rvaCodeBox">' +
+        '<div class="rva-code-h"><label data-rva="code">局面代码</label><span class="grow"></span>' +
+          '<button type="button" id="rvaCopy" class="btn sq2 sym" title="复制局面代码 (Ctrl+C)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.4" y="5.4" width="8.2" height="8.2" rx="1.5"/><path d="M10.6 5.4V3.8a1.5 1.5 0 0 0-1.5-1.5H3.8a1.5 1.5 0 0 0-1.5 1.5v5.3a1.5 1.5 0 0 0 1.5 1.5h1.6"/></svg></button>' +
+          '<button type="button" id="rvaPaste" class="btn sq2 sym" title="粘贴并载入 (Ctrl+V)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.2" y="3.4" width="9.6" height="10.8" rx="1.6"/><path d="M6.1 3.4V2.7c0-.6.5-1.1 1.1-1.1h1.6c.6 0 1.1.5 1.1 1.1v.7"/></svg></button>' +
+        '</div>' +
+        '<textarea id="rvaCode" rows="2" spellcheck="false" placeholder="h8h9g7…" title="局面代码：小写列字母 + 行号，逐手拼接"></textarea>' +
+      '</div>' +
+    '</div>' +
+  '</section>';
+
+function rvaEl(id) { return document.getElementById(id); }
+
+function rvaLoadPrefs() {
+  try {
+    var o = JSON.parse(localStorage.getItem(RVA_PREF_KEY) || 'null') || {};
+    if (o.mode === 'both' || o.mode === 'black' || o.mode === 'white') RVA.mode = o.mode;
+    if (o.chart === 'bar' || o.chart === 'line') RVA.chart = o.chart;
+    if (o.show === 'win' || o.show === 'eval') RVA.show = o.show;
+    if (typeof o.label === 'boolean') RVA.label = o.label;
+    if (typeof o.showNum === 'boolean') RVA.showNum = o.showNum;
+    if (o.secs >= 0.2 && o.secs <= 100) RVA.secs = Math.round(o.secs * 10) / 10;
+    if (o.from >= 1 && o.from <= 225) RVA.from = Math.round(o.from);
+  } catch (e) {}
+}
+function rvaSavePrefs() {
+  try {
+    localStorage.setItem(RVA_PREF_KEY, JSON.stringify({
+      mode: RVA.mode, chart: RVA.chart, show: RVA.show, label: RVA.label,
+      showNum: RVA.showNum, secs: RVA.secs, from: RVA.from }));
+  } catch (e) {}
+}
+
+// ---- Review app persistence: renju rule + board moves + analysis results (like the trainer, resume after restart) ----
+var RVA_GAME_KEY = 'gbcalc.rva.game.v1';
+var __rvaGameTimer = 0;
+function rvaSaveGameNow() {
+  if (!RVA_MODE) return;
+  try {
+    var o = { ts: Date.now(), rule: (+S.rule || 0), lastCompleted: !!RVA.lastCompleted,
+              moves: [], res: {} };
+    for (var i = 0; i < G.moves.length; i++) {
+      var m = G.moves[i];
+      o.moves.push([m.x, m.y, m.c]);
+    }
+    for (var k in RVA.res) { if (RVA.res[k]) o.res[k] = RVA.res[k]; }
+    localStorage.setItem(RVA_GAME_KEY, JSON.stringify(o));
+  } catch (e) {}
+}
+function rvaSaveGameSoon() {
+  if (!RVA_MODE) return;
+  if (__rvaGameTimer) clearTimeout(__rvaGameTimer);
+  __rvaGameTimer = setTimeout(function () { __rvaGameTimer = 0; rvaSaveGameNow(); try { batchBoardHistory(false); } catch (eBH) {} }, 120);
+}
+function rvaSaveRuleSetting(r) {
+  S.rule = r;
+  try {
+    var st = JSON.parse(localStorage.getItem('gbcalc.settings.v1') || '{}') || {};
+    st.rule = r;
+    localStorage.setItem('gbcalc.settings.v1', JSON.stringify(st));
+  } catch (e) {}
+  try { saveRuleGlobal(r); } catch (e2) {}
+  rvaSaveGameSoon();
+}
+function rvaRestoreGame() {
+  if (!RVA_MODE) return false;
+  var o = null;
+  try { o = JSON.parse(localStorage.getItem(RVA_GAME_KEY) || 'null'); } catch (e) { o = null; }
+  if (!o || !o.moves || !o.moves.length) return false;
+  var mv = [];
+  for (var i = 0; i < o.moves.length && i < 225; i++) {
+    var a = o.moves[i];
+    if (!a) return false;
+    var x = +a[0], y = +a[1], c = +a[2];
+    if (!(x >= 0 && x < N && y >= 0 && y < N && (c === 1 || c === 2))) return false;
+    mv.push({ x: x, y: y, c: c });
+  }
+  if (!mv.length) return false;
+  if (o.rule === 0 || o.rule === 1 || o.rule === 2) S.rule = o.rule;
+  G.board = newBoard();
+  G.moves = mv; G.redo = []; G.curve = []; G.heat = []; G.nums = [];
+  G.review = null; G.missRings = []; G.navMark = null;
+  for (var j = 0; j < mv.length; j++) G.board[mv[j].y][mv[j].x] = mv[j].c;
+  G.over = recomputeOver();
+  RVA.res = {}; RVA.pos = {};
+  if (o.res && typeof o.res === 'object') {
+    for (var k in o.res) {
+      var idx = +k;
+      if (idx >= 1 && idx <= mv.length && o.res[k]) RVA.res[idx] = o.res[k];
+    }
+  }
+  RVA.lastCompleted = !!o.lastCompleted && Object.keys(RVA.res).length > 0;
+  RVA.everRan = RVA.lastCompleted;
+  RVA.hover = 0; RVA.hoverText = ''; RVA.hoverPart = ''; RVA.hoverSeries = ''; RVA._hoverKey = '';
+  RVA.vA = 0; RVA.vB = 0; RVA.rangeN = 0; RVA.rangeUser = false;
+  return true;
+}
+
+function rvaClampSecs(v) {
+  v = parseFloat(v);
+  if (!(v >= 0.2)) v = 0.2;
+  if (v > 100) v = 100;
+  return Math.round(v * 10) / 10;   // One decimal place
+}
+function rvaClampFrom(v) {
+  v = parseInt(v, 10);
+  if (!(v >= 1)) v = 1;
+  var n = Math.max(1, G.moves.length);
+  if (v > n) v = n;
+  if (v > 225) v = 225;
+  return v;
+}
+
+function rvaSyncPane() {
+  var n = G.moves.length;
+  var nb = 0;
+  for (var bi = 0; bi < n; bi++) if (G.moves[bi].c === 1) nb++;
+  var cnt = rvaEl('rvaCount');
+  if (cnt) cnt.textContent = rvaT('count', { b: nb, w: n - nb });
+  [].forEach.call(document.querySelectorAll('#rvaMode button'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-rvam') === RVA.mode);
+  });
+  [].forEach.call(document.querySelectorAll('#rvaChartMode button'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-rvac') === RVA.chart);
+  });
+  [].forEach.call(document.querySelectorAll('#rvaShow button'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-rvas') === RVA.show);
+  });
+  [].forEach.call(document.querySelectorAll('#rvaRule button'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-rvar') === String(+S.rule || 0));
+  });
+  try { rvaOpeningLogSync(); } catch (eOp) {}
+  syncTgl(rvaEl('rvaShowNum'), !!RVA.showNum);
+  syncTgl(rvaEl('rvaLabelSw'), !!RVA.label);
+  S.rvNum = !!RVA.showNum;
+  var sec = rvaEl('rvaSecs');
+  if (sec && document.activeElement !== sec) sec.value = String(RVA.secs);
+  var from = rvaEl('rvaFrom');
+  if (from && document.activeElement !== from) from.value = String(Math.min(RVA.from, Math.max(1, n)));
+  if (from) { from.max = String(Math.max(1, n)); }
+  var runTxt = RVA.run ? (RVA.stop ? rvaT('stopping') : rvaT('stop'))
+                       : (RVA.lastCompleted ? rvaT('resume') : rvaT('run'));
+  var run = rvaEl('rvaRun');
+  if (run) {
+    run.textContent = runTxt;
+    run.classList.toggle('accent', !!RVA.run);
+    run.disabled = !!RVA.anaOpen;
+    run.title = RVA.anaOpen ? rvaT('statusAnaOpenPause') : '';
+  }
+  var brun = rvaEl('rvaBoardRun');
+  if (brun) {
+    brun.textContent = runTxt;
+    brun.classList.toggle('accent', !!RVA.run);
+    brun.disabled = !!RVA.anaOpen;
+    brun.title = RVA.anaOpen ? rvaT('statusAnaOpenPause') : '';
+  }
+  var prev = rvaEl('rvaPrev');
+  if (prev) prev.disabled = !!RVA.run || !n;
+  var next = rvaEl('rvaNext');
+  if (next) next.disabled = !!RVA.run || !(G.redo && G.redo.length);
+  var rst = rvaEl('rvaRestart');
+  if (rst) rst.textContent = rvaT('restart');
+}
+
+function syncTgl(el, on) {
+  if (!el) return;
+  el.classList.toggle('on', !!on);
+  el.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+function rvaFmtDur(ms) {
+  ms = Math.max(0, Math.round(+ms || 0));
+  var s = Math.floor(ms / 1000), m = Math.floor(s / 60);
+  s %= 60;
+  if (m >= 60) return Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2) + ':' + ('0' + s).slice(-2);
+  return m + ':' + ('0' + s).slice(-2);
+}
+function rvaAnalyzedTo() {
+  var n = rvaAllMoves().length, k = 0;
+  for (var i = 1; i <= n; i++) if (RVA.res[i]) k = i;
+  return k;
+}
+// Fixed info bar at the top of the chart: line 1 = hovered-move info (or last analyzed move when not hovering),
+// line 2 shows only 'Analysis complete / Analyzing' status; no more open-window / timer hints.
+function rvaInfoTextFor(i) {
+  var d = RVA.res[i];
+  var mv = rvaAllMoves()[i - 1];
+  if (!d || !mv || !rvaWanted(mv)) return '';
+  var wr = (typeof d.wr === 'number' && isFinite(d.wr)) ? Math.round(d.wr * 100) : null;
+  var ev = (typeof d.ev === 'number' && isFinite(d.ev)) ? scoreTxt(d.ev) : '-';
+  var txt = rvaT('hover', {
+    i: i, c: rvaT(mv.c === 1 ? 'blackWord' : 'whiteWord'),
+    b: (wr == null ? '-' : wr + '%'),
+    w: (wr == null ? '-' : (100 - wr) + '%'),
+    ev: ev
+  });
+  if (d.quality && d.quality !== 'best' && d.quality !== 'good')
+    txt += ' · ' + rvaQualityText(d.quality);
+  return txt;
+}
+function rvaDefaultInfoText() {
+  var k = rvaAnalyzedTo();
+  return k ? rvaInfoTextFor(k) : '';
+}
+function rvaStatusRender() {
+  var running = !!RVA.run;
+  var n = rvaAllMoves().length;
+  var done = !running && n > 0 && !!RVA.lastCompleted;
+  var info = RVA.hoverText || rvaDefaultInfoText();
+  var st = running ? rvaT('statusRunLine') : (done ? rvaT('statusDoneLine') : '');
+  // Hovered / last analyzed move: Black stone violet, White stone sky blue (matching the chart colours)
+  // When hovering a curve, the point belongs to one series; prefer that series' black/white colour.
+  var hi = (RVA.hover && RVA.hoverText) ? RVA.hover : rvaAnalyzedTo();
+  var hmv = hi ? rvaAllMoves()[hi - 1] : null;
+  var hser = '';
+  if (info) {
+    if (RVA.hover && RVA.hoverText && (RVA.hoverSeries === 'b' || RVA.hoverSeries === 'w')) hser = RVA.hoverSeries;
+    else if (hmv) hser = (hmv.c === 1) ? 'b' : 'w';
+  }
+  var icol = (hser === 'b') ? '#a08bff' : (hser === 'w' ? '#7fd0f7' : '');
+  var box = rvaEl('rvaStatus');
+  if (box) {
+    box.classList.toggle('st-run', running);
+    box.classList.toggle('st-done', done);
+    box.classList.toggle('st-idle', !running && !done);
+  }
+  var l1 = rvaEl('rvaSt1');
+  if (l1) { l1.textContent = info; l1.style.color = info ? icol : ''; }
+  var l2 = rvaEl('rvaSt2');
+  if (l2) l2.textContent = st;
+  // Long info box at the top of the detached chart window (width follows text length)
+  var ib = rvaEl('rvcInfo');
+  if (ib) {
+    ib.textContent = info; ib.title = info;
+    ib.style.color = info ? icol : '';
+    ib.classList.toggle('on', !!info);
+  }
+  try { rvaBroadcastSoon(); } catch (eBc) {}
+}
+function rvaStatus(txt) {
+  RVA.statusText = String(txt == null ? '' : txt);
+  rvaStatusRender();
+}
+function rvaStatusTickStart() {
+  if (RVA.statusTimer) return;
+  RVA.statusTimer = setInterval(function () {
+    if (!RVA.run) { clearInterval(RVA.statusTimer); RVA.statusTimer = 0; }
+    rvaStatusRender();
+  }, 500);
+}
+
+// ---- Chart visible range: the slider is drawn inside the chart, showing the last 12 moves by default; detached chart up to 225 ----
+var RVA_RANGE_MAX = 225;
+var RVA_RANGE_DEF = 12;
+// Review navigation: G.moves are the 'current placed moves', G.redo holds the backed-out moves.
+// The 'whole game' in the chart / status must include redo so stepping back and forth still shows all analyzed data.
+function rvaAllMoves() {
+  if (!RVA_MODE) return G.moves;
+  var out = G.moves.slice();
+  for (var gi = G.redo.length - 1; gi >= 0; gi--) {
+    var ch = G.redo[gi];
+    if (!ch) continue;
+    for (var cj = 0; cj < ch.length; cj++) if (ch[cj]) out.push(ch[cj]);
+  }
+  return out;
+}
+function rvaRangeMinSpan(n) { return Math.min(5, n); }
+function rvaRangeClamp() {
+  var n = rvaAllMoves().length;
+  if (!n) { RVA.vA = 0; RVA.vB = 0; return; }
+  if (RVA.vB > n) RVA.vB = n;
+  if (RVA.vA < 1) RVA.vA = 1;
+  if (RVA.vA > RVA.vB) RVA.vA = RVA.vB;
+  var minSpan = rvaRangeMinSpan(n);
+  if (RVA.vB - RVA.vA + 1 < minSpan) {
+    RVA.vB = Math.min(n, RVA.vA + minSpan - 1);
+    RVA.vA = Math.max(1, RVA.vB - minSpan + 1);
+  }
+  if (RVA.vB - RVA.vA + 1 > RVA_RANGE_MAX) RVA.vA = RVA.vB - RVA_RANGE_MAX + 1;
+}
+function rvaRangeEnsure(force) {
+  var n = rvaAllMoves().length;
+  if (!n) { RVA.vA = 0; RVA.vB = 0; RVA.rangeN = 0; return; }
+  if (force || !(RVA.vA >= 1 && RVA.vB >= RVA.vA && RVA.vB <= n)) {
+    // First / invalid: show the last 12 moves by default (all if fewer than 12)
+    var span0 = Math.min(n, RVA_RANGE_DEF);
+    RVA.vB = n;
+    RVA.vA = n - span0 + 1;
+    RVA.rangeUser = false;
+  } else if (RVA.rangeN && n > RVA.rangeN && RVA.vB === RVA.rangeN) {
+    // Originally pinned to the last move: keep following the tail as stones are added.
+    // If the user has not dragged the slider, always keep the default 12 moves (so a game that started with few stones does not stay at 1 move forever).
+    var keep = RVA.rangeUser ? (RVA.vB - RVA.vA + 1) : Math.min(n, RVA_RANGE_DEF);
+    RVA.vB = n;
+    RVA.vA = Math.max(1, n - keep + 1);
+  }
+  rvaRangeClamp();
+  RVA.rangeN = n;
+}
+function rvaRangeSet(a, b, fromDrag) {
+  var n = rvaAllMoves().length;
+  if (!n) { RVA.vA = 0; RVA.vB = 0; return; }
+  a = Math.round(a); b = Math.round(b);
+  if (b - a + 1 > RVA_RANGE_MAX) {
+    if (fromDrag === 'a') b = a + RVA_RANGE_MAX - 1;
+    else a = b - RVA_RANGE_MAX + 1;
+  }
+  var minSpan = rvaRangeMinSpan(n);
+  if (b - a + 1 < minSpan) {
+    if (fromDrag === 'a') b = a + minSpan - 1;
+    else a = b - minSpan + 1;
+  }
+  if (a < 1) { b += 1 - a; a = 1; }
+  if (b > n) { a -= b - n; b = n; }
+  if (a < 1) a = 1;
+  if (b < a) b = a;
+  RVA.vA = a; RVA.vB = b;
+  RVA.rangeUser = true;
+  if (RVC_MODE && !RVA._applyingSnap && fromDrag) rvcSendCmd({ a: a, b: b });
+  else if (!RVC_MODE) rvaBroadcastSoon();
+}
+function rvaRangeSyncUI() {}
+// In-chart slider: two sky-blue dots; dragging either end changes the number of moves shown, dragging the middle pans.
+function rvaBindChart() {
+  var cv = rvaEl('rvaChart');
+  if (!cv) return;
+  var drag = null;
+  cv.addEventListener('mousemove', function (ev) {
+    if (drag) return;
+    var i = rvaHoverFromEvent(ev);
+    rvaSetHover(i, RVA.hoverPart, RVA.hoverSeries);
+  });
+  cv.addEventListener('mouseleave', function () { if (!drag) rvaSetHover(0); });
+  function posX(g, i) {
+    var n = rvaAllMoves().length;
+    return g.slider.x0 + (g.slider.x1 - g.slider.x0) * (n <= 1 ? 0.5 : (i - 1) / (n - 1));
+  }
+  cv.addEventListener('pointerdown', function (ev) {
+    var g = RVA.geo;
+    if (!g || !g.slider) return;
+    var r = cv.getBoundingClientRect();
+    var x = ev.clientX - r.left, y = ev.clientY - r.top;
+    if (Math.abs(y - g.slider.y) > 12) return;
+    var n = rvaAllMoves().length;
+    if (!n) return;
+    var xa = posX(g, RVA.vA), xb = posX(g, RVA.vB);
+    if (Math.abs(x - xa) <= 9) drag = 'a';
+    else if (Math.abs(x - xb) <= 9) drag = 'b';
+    else if (x > Math.min(xa, xb) && x < Math.max(xa, xb))
+      drag = { panX: x, panA: RVA.vA, panB: RVA.vB };
+    else return;
+    RVA._chartDrag = true;
+    try { cv.setPointerCapture(ev.pointerId); } catch (ePC) {}
+    try { rvaSetHover(0); } catch (eH) {}
+    ev.preventDefault();
+  });
+  cv.addEventListener('pointermove', function (ev) {
+    if (!drag) return;
+    var g = RVA.geo;
+    if (!g || !g.slider) return;
+    var n = rvaAllMoves().length;
+    if (!n) return;
+    var r = cv.getBoundingClientRect();
+    var x = ev.clientX - r.left;
+    var w = Math.max(1, g.slider.x1 - g.slider.x0);
+    var t = Math.max(0, Math.min(1, (x - g.slider.x0) / w));
+    var i = Math.round(1 + t * (n - 1));
+    if (drag === 'a') rvaRangeSet(Math.min(i, RVA.vB), RVA.vB, 'a');
+    else if (drag === 'b') rvaRangeSet(RVA.vA, Math.max(i, RVA.vA), 'b');
+    else {
+      var span = drag.panB - drag.panA;
+      var i0 = Math.round(1 + Math.max(0, Math.min(1, (drag.panX - g.slider.x0) / w)) * (n - 1));
+      var a = drag.panA + (i - i0);
+      if (a < 1) a = 1;
+      if (a + span > n) a = n - span;
+      rvaRangeSet(a, a + span, 'pan');
+    }
+    rvaDrawChart();
+    ev.preventDefault();
+  });
+  function up(ev) {
+    drag = null;
+    RVA._chartDrag = false;
+    try { cv.releasePointerCapture(ev.pointerId); } catch (eRC) {}
+  }
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+}
+
+// ---- Display options (move numbers / board coordinates / preview box; log and position code always shown) ----
+function rvaApplyShowOptions() {
+  S.rvNum = !!RVA.showNum;
+  rvaRangeEnsure();
+  try { paint(); } catch (eP) {}
+}
+function rvaPersistShow() {
+  S.showNum = !!RVA.showNum;
+  S.coordOn = RVA.coordOn !== false;
+  try {
+    var st = JSON.parse(localStorage.getItem('gbcalc.settings.v1') || '{}') || {};
+    st.showNum = S.showNum; st.coordOn = S.coordOn;
+    localStorage.setItem('gbcalc.settings.v1', JSON.stringify(st));
+  } catch (eS) {}
+}
+
+// ---- Detached chart window: the main window only broadcasts snapshots, the chart window only displays / sends control commands back ----
+var RVA_CHART_KEY = 'gbcalc.rva.chartwin';
+function rvaSnapshot() {
+  var allM = rvaAllMoves();
+  var n = allM.length;
+  var res = {};
+  for (var i = 1; i <= n; i++) {
+    var d = RVA.res[i];
+    if (!d) continue;
+    res[i] = { wr: d.wr, ev: d.ev, quality: d.quality || '', lossWr: d.lossWr };
+  }
+  var log = [];
+  var box = rvaEl('rvaLog');
+  if (box) {
+    var kids = box.children;
+    var start = Math.max(0, kids.length - 90);
+    for (var l = start; l < kids.length; l++) log.push(kids[l].textContent || '');
+  }
+  var s1 = rvaEl('rvaSt1'), s2 = rvaEl('rvaSt2'), s3 = rvaEl('rvaSt3');
+  return {
+    moves: allM.map(function (m) { return [m.x, m.y, m.c]; }),
+    res: res, mode: RVA.mode, chart: RVA.chart, show: RVA.show,
+    label: !!RVA.label, showNum: !!RVA.showNum, run: !!RVA.run,
+    done: !!RVA.lastCompleted, secs: RVA.secs, from: RVA.from,
+    a: RVA.vA, b: RVA.vB, n: n,
+    st1: s1 ? s1.textContent : '', st2: s2 ? s2.textContent : '', st3: s3 ? s3.textContent : '',
+    lang: (typeof S !== 'undefined' && S.lang === 'en') ? 'en' : 'zh',
+    log: log
+  };
+}
+function rvaBroadcast() {
+  if (RVC_MODE || !RVA.chartWin) return;
+  var snap = rvaSnapshot();
+  if (HOST) { try { tellHost({ type: 'chartSync', snap: snap }); } catch (eB) {} }
+  else { try { localStorage.setItem('gbcalc.rva.snap.v1', JSON.stringify(snap)); } catch (eL) {} }
+}
+var RVA_BC_TIMER = 0;
+function rvaBroadcastSoon() {
+  if (RVC_MODE || !RVA.chartWin) return;
+  if (RVA_BC_TIMER) clearTimeout(RVA_BC_TIMER);
+  RVA_BC_TIMER = setTimeout(function () { RVA_BC_TIMER = 0; rvaBroadcast(); }, 70);
+}
+function rvaSetChartWin(on, quiet) {
+  on = !!on;
+  RVA.chartWin = on;
+  if (on && HOST) { try { tellHost({ type: 'chartTitle', lang: (S.lang === 'en') ? 'en' : 'zh' }); } catch (eT2) {} }
+  document.body.classList.toggle('chartdet', on);
+  try { localStorage.setItem(RVA_CHART_KEY, on ? '1' : '0'); } catch (eS) {}
+  if (on) rvaBroadcast();
+  else rvaDrawChart();
+}
+function rvaOpenDetached() {
+  if (RVC_MODE) return;
+  if (!HOST) return;
+  try { tellHost({ type: 'chartTitle' }); } catch (eT) {}
+  try { tellHost({ type: 'openChart' }); } catch (eO) {}
+}
+function rvaChartCmdApply(cmd) {
+  if (!cmd) return;
+  var ch = false;
+  if (cmd.mode === 'both' || cmd.mode === 'black' || cmd.mode === 'white') {
+    if (RVA.mode !== cmd.mode) { RVA.mode = cmd.mode; ch = true; }
+  }
+  if (cmd.chart === 'bar' || cmd.chart === 'line') {
+    if (RVA.chart !== cmd.chart) { RVA.chart = cmd.chart; ch = true; }
+  }
+  if (cmd.show === 'win' || cmd.show === 'eval') {
+    if (RVA.show !== cmd.show) { RVA.show = cmd.show; ch = true; }
+  }
+  if (+cmd.a >= 1 && +cmd.b >= +cmd.a) {
+    if (RVA.vA !== +cmd.a || RVA.vB !== +cmd.b) {
+      RVA.vA = +cmd.a; RVA.vB = +cmd.b; RVA.rangeUser = true; ch = true;
+      rvaRangeClamp();
+    }
+  }
+  if (!ch) return;
+  rvaRangeSyncUI();
+  rvaSavePrefs(); rvaSyncPane(); paint(); rvaDrawChart(); rvaBroadcast();
+}
+
+
+function rvaInvalidateFrom(n) {
+  for (var k in RVA.res) if (+k >= n) delete RVA.res[k];
+  // The position after move n changes; move n-1's 'before the move' position is still valid
+  for (var p in RVA.pos) if (+p >= n) delete RVA.pos[p];
+}
+
+// ---- Engine log: problem moves (sky blue) + engine thinking ----
+function rvaLog(text, bad) {
+  var box = rvaEl('rvaLog');
+  if (!box) return;
+  var div = document.createElement('div');
+  div.className = 'rva-log-line' +
+    (typeof bad === 'string' ? ' ' + bad : (bad ? ' bad' : ''));
+  div.textContent = text;
+  box.appendChild(div);
+  while (box.children.length > 200) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+function rvaLogClear() {
+  var box = rvaEl('rvaLog');
+  if (box) box.innerHTML = '';
+}
+function rvaFmtNodes(n) {
+  n = +n || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'G';
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+  return String(n);
+}
+
+// ---- Position code: copy / paste (Ctrl+C / Ctrl+V) ----
+function rvaCodeValue() {
+  try { return movesToCode(G.moves); } catch (e) { return ''; }
+}
+function rvaSyncCode() {
+  var ta = rvaEl('rvaCode');
+  if (ta && document.activeElement !== ta) ta.value = rvaCodeValue();
+}
+function rvaCopyCode() {
+  var code = rvaCodeValue();
+  if (!code) { rvaStatus(rvaT('statusCopyEmpty')); return; }
+  var ta = rvaEl('rvaCode');
+  if (ta) ta.value = code;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(code).catch(function () {});
+  } catch (eC) {}
+  if (HOST) { try { tellHost({ type: 'copy', text: code }); } catch (eH) {} }
+  rvaStatus(rvaT('statusCopied', { code: code }));
+}
+function rvaApplyCodeText(text) {
+  if (RVA.run) { rvaStatus(rvaT('statusPasteRun')); return false; }
+  var mv = [];
+  try { mv = parseCode(String(text || '').trim()) || []; } catch (e) { mv = []; }
+  if (!mv.length) {
+    rvaStatus(rvaT('statusCodeInvalid', { text: String(text || '').slice(0, 48) }));
+    return false;
+  }
+  rvaCancelAuto();
+  RVA.res = {};
+  RVA.pos = {};
+  RVA.everRan = false;
+  RVA.lastCompleted = false;
+  RVA.anaMs = 0; RVA.runStart = 0;
+  RVA.vA = 0; RVA.vB = 0;
+  RVA.scrollN = 0;
+  RVA._hoverKey = ''; RVA.hover = 0; RVA.hoverPart = ''; RVA.hoverSeries = '';
+  G.board = newBoard();
+  G.moves = []; G.redo = []; G.curve = []; G.heat = []; G.nums = [];
+  G.over = false; G.review = null; G.missRings = []; G.navMark = null;
+  for (var i = 0; i < mv.length; i++) {
+    var x = mv[i][0], y = mv[i][1], c = mv[i][2];
+    if (!(x >= 0 && x < N && y >= 0 && y < N)) continue;
+    G.board[y][x] = c;
+    G.moves.push({ x: x, y: y, c: c });
+  }
+  var ta = rvaEl('rvaCode');
+  if (ta) ta.value = rvaCodeValue();
+  rvaLogClear();
+  rvaLog(rvaT('logLoaded', { n: G.moves.length }));
+  rvaSyncPane();
+  paint();
+  rvaDrawChart();
+  rvaSaveGameSoon();
+  rvaStatus(rvaT('statusLoaded', { n: G.moves.length }));
+  return true;
+}
+function rvaPasteCode() {
+  if (HOST) {
+    rvaStatus(rvaT('statusReadingClip'));
+    try { tellHost({ type: 'paste' }); } catch (e) {}
+    return;
+  }
+  try {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then(function (t) {
+        if (!rvaApplyCodeText(t)) rvaStatus(rvaT('statusClipInvalid'));
+      }).catch(function () { rvaStatus(rvaT('statusClipFail')); });
+    } else rvaStatus(rvaT('statusClipFail'));
+  } catch (e) { rvaStatus(rvaT('statusClipFail')); }
+}
+
+// ---- Incremental analysis: place a new stone after finishing, only compute the new stone ----
+function rvaMissingIndex() {
+  var from = Math.max(1, Math.min(G.moves.length || 1, RVA.from | 0));
+  for (var i = from; i <= G.moves.length; i++) {
+    var m = G.moves[i - 1];
+    if (rvaWanted(m) && !RVA.res[i]) return i;
+  }
+  return 0;
+}
+// After placing stones only prompt, do not auto-analyze: prompt 'Continue' only if there are gaps, otherwise say already up to date.
+function rvaStatusPlaced() {
+  var n = G.moves.length;
+  if (RVA.lastCompleted && rvaMissingIndex()) rvaStatus(rvaT('statusPlacedResume', { n: n }));
+  else if (RVA.lastCompleted) rvaStatus(rvaT('statusUpToDate'));
+  else rvaStatus(rvaT('statusPlaced', { n: n }));
+}
+function rvaCancelAuto() {
+  if (RVA.autoTimer) { clearTimeout(RVA.autoTimer); RVA.autoTimer = 0; }
+}
+
+function rvaWanted(m) {
+  if (RVA.mode === 'black') return m && m.c === 1;
+  if (RVA.mode === 'white') return m && m.c === 2;
+  return !!m;
+}
+
+function rvaColorFor(wr) {
+  // 50% yellow; higher is greener; lower is redder (hue 0=red 60=yellow 120=green)
+  var t = (typeof wr === 'number' && isFinite(wr)) ? Math.max(0, Math.min(1, wr)) : 0.5;
+  return 'hsl(' + (t * 120).toFixed(0) + ',92%,55%)';
+}
+
+// On stones: the win rate / eval below the move number (win rate 50% yellow, greener higher, redder lower).
+// With Move # off, do not draw the number; place the win rate / score in a solid rectangle at the stone's centre (no text stroke).
+function drawRvaStoneLabels(ctx, pad, gap, r) {
+  if (!RVA.label || !G.moves.length) return;
+  var center = !RVA.showNum;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  // Digits must be crisp: turn off any shadow / translucency residue, and stroke a thin dark outline around white-stone digits
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'rgba(0,0,0,0)';
+  ctx.globalAlpha = 1;
+  for (var i = 1; i <= G.moves.length; i++) {
+    var d = RVA.res[i];
+    if (!d) continue;
+    var m = G.moves[i - 1];
+    if (!rvaWanted(m)) continue;
+    // The number on a stone = that mover's own win rate / score (black and white are complementary: White 35% means Black 65%)
+    var wrB = (typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
+    var wr = (wrB == null) ? null : (m.c === 1 ? wrB : 1 - wrB);
+    var evB = (typeof d.ev === 'number' && isFinite(d.ev)) ? d.ev : NaN;
+    var evM = isFinite(evB) ? (m.c === 1 ? evB : -evB) : NaN;
+    var txt;
+    if (RVA.show === 'eval') {
+      txt = isFinite(evM) ? scoreTxt(evM) : '-';
+      if (wr == null && isFinite(evM)) wr = scoreWin(evM);
+    } else {
+      txt = (wr == null) ? '-' : (Math.round(wr * 100) + '%');
+    }
+    var px = pad + m.x * gap;
+    var cy = pad + m.y * gap;
+    // No text outline; pick the largest font size that still fits inside the stone.
+    var fs = center ? Math.max(8, r * 0.72) : Math.max(7, r * 0.55);
+    var maxW = r * 1.60;
+    ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
+    while (fs > 5.0 && ctx.measureText(txt).width > maxW) {
+      fs -= 0.25;
+      ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
+    }
+    var ty = center ? (cy + 0.5) : (cy + r * 0.40);
+    if (m.c === 2) {
+      ctx.strokeStyle = 'rgba(0,0,0,.88)';
+      ctx.lineWidth = Math.max(0.75, fs * 0.06);
+      ctx.strokeText(txt, px, ty);
+    }
+    ctx.fillStyle = rvaColorFor(wr);
+    ctx.fillText(txt, px, ty);
+  }
+  ctx.restore();
+}
+
+// ======================= Export analysis (PNG + DOCX) =======================
+// Generated entirely in the front end: 1000x1000 board render (stones / move numbers / win rate or score below the number) + WordprocessingML,
+// packaged as a stored ZIP (Word fully accepts uncompressed entries). The host only shows the save dialog and writes the file.
+function rvaRepT(zh, en) { return (typeof S !== 'undefined' && S.lang === 'en') ? en : zh; }
+
+function rvaExportBoardPng() {
+  var SZ = 1000;
+  var cv = document.createElement('canvas');
+  cv.width = SZ; cv.height = SZ;
+  var ctx = cv.getContext('2d');
+  var wood = ctx.createLinearGradient(0, 0, SZ, SZ);
+  wood.addColorStop(0, '#f0d5a6');
+  wood.addColorStop(0.55, '#e8c88e');
+  wood.addColorStop(1, '#ddb877');
+  ctx.fillStyle = wood;
+  ctx.fillRect(0, 0, SZ, SZ);
+
+  var axis = 58, pad = axis + 10, gap = (SZ - pad * 2) / (N - 1);
+  ctx.strokeStyle = '#6b4a26';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  for (var i = 0; i < N; i++) {
+    var p = pad + i * gap;
+    ctx.moveTo(pad, p); ctx.lineTo(SZ - pad, p);
+    ctx.moveTo(p, pad); ctx.lineTo(p, SZ - pad);
+  }
+  ctx.stroke();
+  ctx.lineWidth = 3.2;
+  ctx.strokeRect(pad, pad, gap * (N - 1), gap * (N - 1));
+
+  ctx.fillStyle = '#4a3418';
+  [[3, 3], [11, 3], [7, 7], [3, 11], [11, 11]].forEach(function (s) {
+    ctx.beginPath();
+    ctx.arc(pad + s[0] * gap, pad + s[1] * gap, Math.max(3, gap * 0.085), 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#5c4326';
+  ctx.font = '600 22px "Segoe UI",system-ui,sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  var mid = pad * 0.5;
+  for (var ci = 0; ci < N; ci++) {
+    var cx = pad + ci * gap;
+    ctx.fillText(String.fromCharCode(65 + ci), cx, mid);
+    ctx.fillText(String.fromCharCode(65 + ci), cx, SZ - mid);
+    ctx.fillText(String(N - ci), mid, cx);
+    ctx.fillText(String(N - ci), SZ - mid, cx);
+  }
+
+  var r = gap * 0.48;
+  G.moves.forEach(function (m) {
+    var sx = pad + m.x * gap, sy = pad + m.y * gap;
+    var grd = ctx.createRadialGradient(sx - r * 0.34, sy - r * 0.40, r * 0.08,
+                                       sx, sy, r * 1.03);
+    if (m.c === 1) {
+      grd.addColorStop(0, '#5c5852');
+      grd.addColorStop(0.45, '#26221f');
+      grd.addColorStop(1, '#050505');
+    } else {
+      grd.addColorStop(0, '#ffffff');
+      grd.addColorStop(0.60, '#f7f2e6');
+      grd.addColorStop(1, '#d5cdb9');
+    }
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fillStyle = grd;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = (m.c === 1) ? 'rgba(0,0,0,.88)' : 'rgba(118,108,90,.82)';
+    ctx.stroke();
+  });
+
+  var showNum = true;   // Export images always carry move numbers
+  var showVal = true;   // Export images always carry win rate / score
+  var lastIdx = G.moves.length;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  G.moves.forEach(function (m, idx) {
+    var i = idx + 1;
+    var sx = pad + m.x * gap, sy = pad + m.y * gap;
+    var d = RVA.res[i];
+    var vw = null, vt = '-';
+    if (d) {
+      var wrB = (typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
+      var evB = (typeof d.ev === 'number' && isFinite(d.ev)) ? d.ev : null;
+      var wrM = (wrB == null) ? null : (m.c === 1 ? wrB : 1 - wrB);
+      var evM = (evB == null) ? null : (m.c === 1 ? evB : -evB);
+      vw = wrM;
+      vt = (RVA.show === 'eval')
+        ? (evM == null ? '-' : scoreTxt(evM))
+        : (wrM == null ? '-' : (Math.round(wrM * 100) + '%'));
+      if (RVA.show !== 'eval' && wrM == null && evM != null) vw = scoreWin(evM);
+      if (RVA.show === 'eval' && wrM == null && evM != null) vw = scoreWin(evM);
+    }
+    if (showNum) {
+      var nTxt = String(i);
+      var fs = Math.max(10, gap * 0.42);
+      ctx.font = '700 ' + fs.toFixed(1) + 'px ' + NUM_FONT;
+      while (fs > 8 && ctx.measureText(nTxt).width > r * 1.5) {
+        fs -= 0.5;
+        ctx.font = '700 ' + fs.toFixed(1) + 'px ' + NUM_FONT;
+      }
+      ctx.fillStyle = (i === lastIdx) ? '#ffd24a' : ((m.c === 1) ? '#ffffff' : '#1a1a1a');
+      ctx.fillText(nTxt, sx, sy - r * 0.42);
+    }
+    if (showVal && d) {
+      var vf = showNum ? Math.max(9, gap * 0.30) : Math.max(10, gap * 0.42);
+      ctx.font = '700 ' + vf.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
+      while (vf > 7 && ctx.measureText(vt).width > r * 1.62) {
+        vf -= 0.5;
+        ctx.font = '700 ' + vf.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
+      }
+      ctx.fillStyle = (vw == null) ? '#8a8a8a' : rvaColorFor(vw);
+      ctx.fillText(vt, sx, showNum ? (sy + r * 0.42) : sy);
+    }
+  });
+  return cv.toDataURL('image/png');
+}
+
+function rvaDocxEsc(s) {
+  return String(s == null ? '' : s)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+function rvaDocxRun(text, o) {
+  o = o || {};
+  var font = o.font || 'Calibri';
+  var rPr = '<w:rPr>' +
+    '<w:rFonts w:ascii="' + font + '" w:hAnsi="' + font + '" w:eastAsia="Microsoft YaHei"/>' +
+    (o.bold ? '<w:b/>' : '') + (o.italic ? '<w:i/>' : '') +
+    (o.color ? '<w:color w:val="' + o.color + '"/>' : '') +
+    (o.size ? '<w:sz w:val="' + o.size + '"/><w:szCs w:val="' + o.size + '"/>' : '') +
+    '</w:rPr>';
+  return '<w:r>' + rPr + '<w:t xml:space="preserve">' + rvaDocxEsc(text) + '</w:t></w:r>';
+}
+function rvaDocxPara(runs, o) {
+  o = o || {};
+  var pPr = '<w:pPr>' +
+    (o.align ? '<w:jc w:val="' + o.align + '"/>' : '') +
+    '<w:spacing w:before="' + (o.spaceBefore == null ? 0 : o.spaceBefore) + '" w:after="' +
+      (o.spaceAfter == null ? 80 : o.spaceAfter) + '" w:line="276" w:lineRule="auto"/>' +
+    '</w:pPr>';
+  var body = (typeof runs === 'string') ? rvaDocxRun(runs, o) : (runs || []).join('');
+  return '<w:p>' + pPr + body + '</w:p>';
+}
+function rvaDocxCell(runs, w, o) {
+  o = o || {};
+  var tcPr = '<w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' +
+    (o.shade ? '<w:shd w:val="clear" w:color="auto" w:fill="' + o.shade + '"/>' : '') +
+    '<w:vAlign w:val="center"/></w:tcPr>';
+  var body;
+  if (typeof runs === 'string') {
+    body = rvaDocxPara([rvaDocxRun(runs, { bold: o.bold, color: o.color, size: o.size || 18 })],
+                       { align: o.align || 'left', spaceAfter: 0 });
+  } else {
+    body = rvaDocxPara(runs, { align: o.align || 'left', spaceAfter: 0 });
+  }
+  return '<w:tc>' + tcPr + body + '</w:tc>';
+}
+function rvaDocxRow(cells) { return '<w:tr>' + cells.join('') + '</w:tr>'; }
+function rvaDocxImage(relId, emu) {
+  return '<w:p><w:pPr><w:jc w:val="center"/>' +
+    '<w:spacing w:before="60" w:after="120"/></w:pPr><w:r><w:drawing>' +
+    '<wp:inline distT="0" distB="0" distL="0" distR="0">' +
+    '<wp:extent cx="' + emu + '" cy="' + emu + '"/>' +
+    '<wp:docPr id="1" name="Board"/>' +
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="board.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    '<pic:blipFill><a:blip r:embed="' + relId + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+    '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + emu + '" cy="' + emu + '"/></a:xfrm>' +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>' +
+    '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+}
+function rvaDocxImage2(relId, cx, cy, name, id) {
+  return '<w:p><w:pPr><w:jc w:val="center"/>' +
+    '<w:spacing w:before="40" w:after="80"/></w:pPr><w:r><w:drawing>' +
+    '<wp:inline distT="0" distB="0" distL="0" distR="0">' +
+    '<wp:extent cx="' + cx + '" cy="' + cy + '"/>' +
+    '<wp:docPr id="' + id + '" name="' + name + '"/>' +
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<pic:pic><pic:nvPicPr><pic:cNvPr id="' + id + '" name="' + name + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    '<pic:blipFill><a:blip r:embed="' + relId + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+    '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm>' +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>' +
+    '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+}
+function rvaDocxSectionPortrait() {
+  return '<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+    '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" ' +
+    'w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:pPr></w:p>';
+}
+function rvaDocxPageBreak() {
+  return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+}
+
+function rvaCrc32(u8) {
+  if (!rvaCrc32.tbl) {
+    var t = new Uint32Array(256);
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    rvaCrc32.tbl = t;
+  }
+  var crc = 0xFFFFFFFF;
+  for (var i = 0; i < u8.length; i++) crc = rvaCrc32.tbl[(crc ^ u8[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function rvaZipStore(files) {
+  var enc = new TextEncoder();
+  var now = new Date();
+  var dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xFFFF;
+  var dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+  var parts = [], central = [], offset = 0;
+  files.forEach(function (f) {
+    var name = enc.encode(f.name);
+    var data = f.data;
+    var crc = rvaCrc32(data);
+    var lh = new Uint8Array(30 + name.length);
+    var dv = new DataView(lh.buffer);
+    dv.setUint32(0, 0x04034b50, true);
+    dv.setUint16(4, 20, true);
+    dv.setUint16(6, 0x0800, true);
+    dv.setUint16(8, 0, true);
+    dv.setUint16(10, dosTime, true);
+    dv.setUint16(12, dosDate, true);
+    dv.setUint32(14, crc, true);
+    dv.setUint32(18, data.length, true);
+    dv.setUint32(22, data.length, true);
+    dv.setUint16(26, name.length, true);
+    dv.setUint16(28, 0, true);
+    lh.set(name, 30);
+    parts.push(lh, data);
+
+    var ch = new Uint8Array(46 + name.length);
+    var cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, data.length, true);
+    cv.setUint16(28, name.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    ch.set(name, 46);
+    central.push(ch);
+    offset += lh.length + data.length;
+  });
+  var cdSize = central.reduce(function (a, b) { return a + b.length; }, 0);
+  var eocd = new Uint8Array(22);
+  var ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  var all = parts.concat(central, [eocd]);
+  var total = all.reduce(function (a, b) { return a + b.length; }, 0);
+  var out = new Uint8Array(total), ptr = 0;
+  all.forEach(function (p) { out.set(p, ptr); ptr += p.length; });
+  return out;
+}
+function rvaU8FromDataUrl(url) {
+  var p = String(url || '').indexOf('base64,');
+  if (p < 0) return new Uint8Array(0);
+  var bin = atob(String(url).slice(p + 7));
+  var u = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i) & 0xFF;
+  return u;
+}
+function rvaB64FromU8(u8) {
+  var CH = 8192, out = '';
+  for (var i = 0; i < u8.length; i += CH) {
+    out += String.fromCharCode.apply(null, u8.subarray(i, Math.min(u8.length, i + CH)));
+  }
+  return btoa(out);
+}
+
+function rvaMoverVal(d, m) {
+  if (!d || !m) return { wr: null, ev: null };
+  var wrB = (typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
+  var evB = (typeof d.ev === 'number' && isFinite(d.ev)) ? d.ev : null;
+  return { wr: (wrB == null) ? null : (m.c === 1 ? wrB : 1 - wrB),
+           ev: (evB == null) ? null : (m.c === 1 ? evB : -evB) };
+}
+function rvaPrevSameIdx(i, c) {
+  for (var j = i - 1; j >= 1; j--) if (G.moves[j - 1] && G.moves[j - 1].c === c) return j;
+  return 0;
+}
+function rvaWinTxt(wr) { return (wr == null) ? '-' : (Math.round(wr * 1000) / 10).toFixed(1) + '%'; }
+
+// ---- Official Renju 26 openings (Black 1 as origin, y positive upward; consistent with the built-in opening book Jiutian Guide v5-1.db) ----
+var RENJU_OPENINGS = [
+  { id: 'D1',  zh: '寒星', en: 'Kansei',   dir: 0, v2: [0, 1], v3: [0, 2] },
+  { id: 'D2',  zh: '溪月', en: 'Keigetsu', dir: 0, v2: [0, 1], v3: [1, 2] },
+  { id: 'D3',  zh: '疏星', en: 'Sosei',    dir: 0, v2: [0, 1], v3: [2, 2] },
+  { id: 'D4',  zh: '花月', en: 'Kagetsu',  dir: 0, v2: [0, 1], v3: [1, 1] },
+  { id: 'D5',  zh: '残月', en: 'Zangetsu', dir: 0, v2: [0, 1], v3: [2, 1] },
+  { id: 'D6',  zh: '雨月', en: 'Ugetsu',   dir: 0, v2: [0, 1], v3: [1, 0] },
+  { id: 'D7',  zh: '金星', en: 'Kinsei',   dir: 0, v2: [0, 1], v3: [2, 0] },
+  { id: 'D8',  zh: '松月', en: 'Shogetsu', dir: 0, v2: [0, 1], v3: [0, -1] },
+  { id: 'D9',  zh: '丘月', en: 'Kyugetsu', dir: 0, v2: [0, 1], v3: [1, -1] },
+  { id: 'D10', zh: '新月', en: 'Shingetsu',dir: 0, v2: [0, 1], v3: [2, -1] },
+  { id: 'D11', zh: '瑞星', en: 'Zuisei',   dir: 0, v2: [0, 1], v3: [0, -2] },
+  { id: 'D12', zh: '山月', en: 'Sangetsu', dir: 0, v2: [0, 1], v3: [1, -2] },
+  { id: 'D13', zh: '游星', en: 'Yusei',    dir: 0, v2: [0, 1], v3: [2, -2] },
+  { id: 'I1',  zh: '长星', en: 'Chosei',   dir: 1, v2: [1, 1], v3: [2, 2] },
+  { id: 'I2',  zh: '峡月', en: 'Kyogetsu', dir: 1, v2: [1, 1], v3: [2, 1] },
+  { id: 'I3',  zh: '恒星', en: 'Kousei',   dir: 1, v2: [1, 1], v3: [2, 0] },
+  { id: 'I4',  zh: '水月', en: 'Suigetsu', dir: 1, v2: [1, 1], v3: [2, -1] },
+  { id: 'I5',  zh: '流星', en: 'Ryusei',   dir: 1, v2: [1, 1], v3: [2, -2] },
+  { id: 'I6',  zh: '云月', en: 'Ungetsu',  dir: 1, v2: [1, 1], v3: [1, 0] },
+  { id: 'I7',  zh: '浦月', en: 'Uragetsu', dir: 1, v2: [1, 1], v3: [1, -1] },
+  { id: 'I8',  zh: '岚月', en: 'Rangetsu', dir: 1, v2: [1, 1], v3: [1, -2] },
+  { id: 'I9',  zh: '银月', en: 'Gingetsu', dir: 1, v2: [1, 1], v3: [0, -1] },
+  { id: 'I10', zh: '明星', en: 'Myojo',    dir: 1, v2: [1, 1], v3: [0, -2] },
+  { id: 'I11', zh: '斜月', en: 'Shagetsu', dir: 1, v2: [1, 1], v3: [-1, -1] },
+  { id: 'I12', zh: '名月', en: 'Meigetsu', dir: 1, v2: [1, 1], v3: [-1, -2] },
+  { id: 'I13', zh: '彗星', en: 'Suisei',   dir: 1, v2: [1, 1], v3: [-2, -2] }
+];
+// A distinct name colour for each of the 26 openings (hue; avoid the yellowish 35-80 degrees, brightened automatically in dark themes)
+var RVA_OPEN_HUES = [0,12,24, 86,96,106,116,126,136,146,156,166,176,186,196,206,216,226,236,246,256,266,276, 290,310,330];
+// 8 rotations / mirrors (column-major 2x2): recognised in any orientation
+var RENJU_TF = [[1,0,0,1],[0,-1,1,0],[-1,0,0,-1],[0,1,-1,0],
+                [-1,0,0,1],[1,0,0,-1],[0,1,1,0],[0,-1,-1,0]];
+function rvaOpeningInfo(moves) {
+  if (!moves || moves.length < 3) return null;
+  var b1 = moves[0], w2 = moves[1], b3 = moves[2];
+  if (!b1 || !w2 || !b3 || b1.c !== 1 || w2.c !== 2 || b3.c !== 1) return null;
+  var u2 = w2.x - b1.x, t2 = b1.y - w2.y;   // Board y grows downward -> Renju coordinate y grows upward
+  var u3 = b3.x - b1.x, t3 = b1.y - b3.y;
+  for (var i = 0; i < RENJU_OPENINGS.length; i++) {
+    var o = RENJU_OPENINGS[i];
+    for (var k = 0; k < RENJU_TF.length; k++) {
+      var mtx = RENJU_TF[k];
+      if (mtx[0] * o.v2[0] + mtx[1] * o.v2[1] === u2 &&
+          mtx[2] * o.v2[0] + mtx[3] * o.v2[1] === t2 &&
+          mtx[0] * o.v3[0] + mtx[1] * o.v3[1] === u3 &&
+          mtx[2] * o.v3[0] + mtx[3] * o.v3[1] === t3) return o;
+    }
+  }
+  return null;
+}
+function rvaOpeningText(en) {
+  if (!G.moves || G.moves.length < 3) {
+    return en ? 'Opening: fewer than 3 moves, cannot identify an official 26 opening.'
+              : '开局判定：不足 3 手，无法判定是否官方 26 开局。';
+  }
+  var o = rvaOpeningInfo(G.moves);
+  if (!o) {
+    return en ? 'Opening: the first 3 moves are not an official 26 opening.'
+              : '开局判定：前 3 手不是官方26开局。';
+  }
+  return en
+    ? 'Opening: the first 3 moves form the official 26 opening "' + o.en + '" (' +
+      (o.dir ? 'Indirect ' : 'Direct ') + o.id + ').'
+    : '开局判定：前 3 手构成官方 26 开局「' + o.zh + '」（' + (o.dir ? '斜止 ' : '直止 ') + o.id + '）。';
+}
+// Opening-detection line: only opening names like 'Hoshi' / 'Oku' use that opening's dedicated colour, other text stays default
+function rvaLogOpening(en) {
+  var box = rvaEl('rvaLog');
+  if (!box) return;
+  var div = document.createElement('div');
+  div.className = 'rva-log-line open';
+  var o = rvaOpeningInfo(G.moves);
+  var lead = null, l2 = null;
+  if (o) {
+    var pre, rest, close, tail;
+    if (en) {
+      pre = 'Opening: ';
+      rest = 'the first 3 moves form the official 26 opening "';
+      close = '"';
+      tail = '(' + (o.dir ? 'Indirect ' : 'Direct ') + o.id + ').';
+    } else {
+      pre = '开局判定：';
+      rest = '前 3 手构成官方 26 开局「';
+      close = '」';
+      tail = '（' + (o.dir ? '斜止 ' : '直止 ') + o.id + '）。';
+    }
+    // 'Opening detection:' as its own paragraph, so bracketed info can be aligned to the start of the text after it
+    lead = document.createElement('span');
+    lead.className = 'rva-open-lead';
+    lead.textContent = pre;
+    div.appendChild(lead);
+    div.appendChild(document.createTextNode(rest));
+    var sp = document.createElement('span');
+    sp.className = 'rva-open-name';
+    var idx = RENJU_OPENINGS.indexOf(o);
+    var hue = (idx >= 0 && typeof RVA_OPEN_HUES[idx] === 'number') ? RVA_OPEN_HUES[idx] : 220;
+    sp.style.setProperty('--oph', String(hue));
+    sp.textContent = en ? o.en : o.zh;
+    div.appendChild(sp);
+    div.appendChild(document.createTextNode(close));
+    // Bracketed content on its own line (aligned to the start of 'pre' / 'the')
+    l2 = document.createElement('span');
+    l2.className = 'rva-open-l2';
+    l2.textContent = tail;
+    div.appendChild(l2);
+  } else {
+    div.textContent = rvaOpeningText(en);
+  }
+  box.appendChild(div);
+  // Precisely align by actual glyph width (works for full-width Chinese and proportional English alike)
+  if (lead && l2) {
+    try {
+      var lw = lead.getBoundingClientRect().width;
+      if (lw > 0) l2.style.paddingLeft = Math.round(lw) + 'px';
+    } catch (eAl) {}
+  }
+  while (box.children.length > 200) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+// Explain the first 3 board variations once in the engine log (do not spam repeatedly)
+function rvaOpeningLogSync() {
+  var key = '';
+  if (G.moves && G.moves.length >= 3) {
+    key = G.moves.slice(0, 3).map(function (m) { return m.x + ',' + m.y + ',' + m.c; }).join('|');
+  }
+  if (key === RVA._openKey) return;
+  RVA._openKey = key;
+  if (!key) return;
+  try { rvaLogOpening(S.lang === 'en'); } catch (e) {}
+}
+
+/* ==================== Batch analysis ==================== */
+var BATCH_KEY = 'gbcalc.rva.batch.v1';
+var BATCH = {
+  open: false, hist: false, items: [], sel: {}, anchor: '',
+  running: false, pause: false, paused: false,
+  cur: null, curHist: null,
+  histItems: [], histSel: {}, histExportQueue: [], histFilter: 'all',
+  exportQueue: null, _init: false, sessName: '', sessDate: '', _boardT: 0
+};
+
+function batchEsc(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function batchPad(n) { return (n < 10 ? '0' : '') + n; }
+function batchDate(d) {
+  d = d || new Date();
+  return d.getFullYear() + '-' + batchPad(d.getMonth() + 1) + '-' + batchPad(d.getDate());
+}
+function batchNowName() {
+  var d = new Date();
+  return String(d.getFullYear()) + '-' + batchPad(d.getMonth() + 1) + '-' + batchPad(d.getDate()) + '_' +
+    batchPad(d.getHours()) + batchPad(d.getMinutes());
+}
+// Auto-name a new game: current date/time; append (1) / (2) ... on duplicates
+function batchAutoName() {
+  var base = batchNowName(), name = base, i = 1;
+  function taken(x) {
+    for (var k = 0; k < BATCH.items.length; k++) if (BATCH.items[k].name === x) return true;
+    for (var h = 0; h < BATCH.histItems.length; h++) {
+      if (String(BATCH.histItems[h].name || '').replace(/\.tsv$/i, '') === x) return true;
+    }
+    return false;
+  }
+  while (taken(name)) { name = base + '(' + i + ')'; i++; }
+  return name;
+}
+// Status badge on a history or batch entry: analysing / analysed / not analysed.
+function batchStatusChip(it) {
+  var st = (it && it.running) ? 'run' : ((it && it.analyzed) ? 'an' : 'un');
+  var txt = st === 'run' ? (S.lang === 'en' ? 'Analyzing' : '分析中')
+    : (st === 'an' ? (S.lang === 'en' ? 'Analyzed' : '已分析')
+                   : (S.lang === 'en' ? 'Pending' : '未分析'));
+  return '<span class="bp-chip ' + st + '">' + txt + '</span>';
+}
+function batchLimitName(s) {
+  s = String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').trim();
+  var cjk = (s.match(/[\u3400-\u9fff]/g) || []).length;
+  var max = cjk > 0 ? 30 : 35;
+  if (s.length > max) s = s.slice(0, max);
+  if (cjk > 20) {
+    var seen = 0, cut = s.length;
+    for (var i = 0; i < s.length; i++) {
+      if (/[\u3400-\u9fff]/.test(s.charAt(i)) && ++seen > 20) { cut = i; break; }
+    }
+    s = s.slice(0, cut);
+  }
+  return s.trim() || batchNowName();
+}
+function batchNewId() { return 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function batchUniqueName(nm) {
+  var base = String(nm || '').replace(/-\d+$/, '');
+  var name = nm, i = 2;
+  function taken(x) {
+    for (var k = 0; k < BATCH.items.length; k++) if (BATCH.items[k].name === x) return true;
+    return false;
+  }
+  while (taken(name)) { name = batchLimitName(base + '-' + i); i++; }
+  return name;
+}
+function batchNewBlock(txt) {
+  var b = document.createElement('div');
+  b.className = 'bp-cb';
+  b.setAttribute('contenteditable', 'true');
+  b.textContent = txt || '';
+  return b;
+}
+function batchMoves(it) {
+  if (it && it._mv) return it._mv;
+  var mv = [];
+  try { mv = parseCode(it && it.code ? it.code : '') || []; } catch (e) {}
+  if (it) it._mv = mv;
+  return mv;
+}
+function batchMovesObj(it) {
+  return batchMoves(it).map(function (m) {
+    return { x: m[0], y: m[1], c: m[2] };
+  });
+}
+function batchCoordParse(s) {
+  var m = /^([a-oA-O])\s*(\d{1,2})$/.exec(String(s || '').trim());
+  if (!m) return null;
+  var x = m[1].toLowerCase().charCodeAt(0) - 97;
+  var y = N - parseInt(m[2], 10);
+  if (x < 0 || x >= N || y < 0 || y >= N) return null;
+  return [x, y];
+}
+function batchCodeOf(it) { return (it && it.code) || ''; }
+function batchFileBase(it) {
+  return String(it.name || 'position').replace(/[\\\/:*?"<>|]+/g, '_').slice(0, 90) || 'position';
+}
+function batchRuleVal(it) {
+  var r = (it && typeof it === 'object') ? it.rule : it;
+  return (r === 0 || r === 1 || r === 2) ? (r | 0) : null;
+}
+function batchRuleName(rule) {
+  var r = batchRuleVal(rule);
+  var n = I18N[S.lang] || {};
+  if (r === 1) return n.ruleLong || '长连不赢';
+  if (r === 2) return n.ruleRenju || '有禁手';
+  return n.ruleFree || '无禁手';
+}
+function batchRuleFromText(s) {
+  var t = String(s == null ? '' : s).toLowerCase();
+  if (/有禁手|renju/.test(t)) return 2;
+  if (/长连|overline/.test(t)) return 1;
+  if (/无禁手|free/.test(t)) return 0;
+  var n = parseInt(t, 10);
+  return (n === 0 || n === 1 || n === 2) ? n : null;
+}
+function batchRuleClass(r) {
+  r = batchRuleVal(r);
+  return r === 1 ? 'long' : (r === 2 ? 'renju' : 'free');
+}
+function batchRuleText(it) {
+  var r = batchRuleVal(it);
+  if (r == null) r = batchRuleVal(+S.rule);
+  return batchRuleName(r == null ? 0 : r);
+}
+function batchOpeningText(it) {
+  var o = null;
+  try { o = rvaOpeningInfo(batchMovesObj(it)); } catch (e) {}
+  if (!o) return '-';
+  var nm = S.lang === 'en' ? o.en : o.zh;
+  return nm + (S.lang === 'en' ? ' (' : '（') +
+    (o.dir ? (S.lang === 'en' ? 'Indirect ' : '斜止 ') : (S.lang === 'en' ? 'Direct ' : '直止 ')) +
+    o.id + (S.lang === 'en' ? ')' : '）');
+}
+function batchSave() {
+  try {
+    var arr = BATCH.items.slice(0, 500).map(function (it) {
+      return { id: it.id, name: it.name, code: it.code, res: it.res || null,
+               analyzed: !!it.analyzed, rule: batchRuleVal(it),
+               created: it.created || Date.now(), date: it.date || '' };
+    });
+    localStorage.setItem(BATCH_KEY, JSON.stringify(arr));
+  } catch (e) {}
+}
+function batchLoadPref() {
+  try {
+    var arr = JSON.parse(localStorage.getItem(BATCH_KEY) || '[]');
+    if (!Array.isArray(arr)) return;
+    arr.slice(0, 500).forEach(function (o) {
+      if (!o || !o.code) return;
+      var mv = [];
+      try { mv = parseCode(o.code) || []; } catch (e) {}
+      if (!mv.length) return;
+      var rr = (o.rule === 0 || o.rule === 1 || o.rule === 2) ? o.rule
+        : ((+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0);
+      BATCH.items.push({ id: o.id || batchNewId(), name: batchLimitName(o.name || batchNowName()),
+        code: o.code, _mv: mv, res: o.res || null, analyzed: !!o.analyzed, rule: rr,
+        created: +o.created || Date.now(), date: o.date || '' });
+    });
+  } catch (e) {}
+}
+// CSV cell: quote it when it holds a comma, a quote or a newline, and double the inner quotes (RFC 4180).
+function batchCsvCell(v) {
+  var s = String(v == null ? '' : v);
+  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+function batchSepLine(cells, sep) {
+  return sep === '\t' ? cells.join('\t') : cells.map(batchCsvCell).join(',');
+}
+function batchTable(it) {
+  var en = S.lang === 'en';
+  var mv = batchMoves(it);
+  var n = mv.length;
+  var rows = [];
+  // First row: tabular position info (game name / opening / move count / rule / status)
+  rows.push([
+    en ? 'Name' : '局名', String(it.name || '').replace(/[\t\r\n]+/g, ' '),
+    en ? 'Opening' : '开局', batchOpeningText(it),
+    en ? 'Moves' : '手数', n,
+    en ? 'Rule' : '规则', batchRuleText(it),
+    en ? 'Status' : '状态', it.analyzed ? (en ? 'Analyzed' : '已分析') : (en ? 'Pending' : '未分析')
+  ]);
+  // Second row: per-move header, consistent with 'Analysis log.tsv'
+  rows.push(en ? ['No.', 'Side', 'Move', 'Win %', 'Eval', 'Change', 'Analysis']
+               : ['手数', '颜色', '坐标', '胜率', '分数', '动态变化', '详细分析']);
+  var prev = {};
+  for (var i = 0; i < n; i++) {
+    var m = mv[i], c = m[2], d = it.res && it.res[i + 1];
+    var wr = null, ev = null, depth = 0, nodes = 0, pv = '';
+    if (d) {
+      if (typeof d.wr === 'number' && isFinite(d.wr)) wr = (c === 1 ? d.wr : 1 - d.wr);
+      if (typeof d.ev === 'number' && isFinite(d.ev)) ev = (c === 1 ? d.ev : -d.ev);
+      depth = +d.depth || 0; nodes = +d.nodes || 0; pv = d.pv || '';
+    }
+    var chg = '—';
+    if (wr != null && prev[c] && prev[c].wr != null) {
+      var dwr = wr - prev[c].wr;
+      var dev = (ev != null && prev[c].ev != null) ? (ev - prev[c].ev) : null;
+      var tag = dwr >= 0.05 ? (en ? 'Good' : '好棋')
+        : dwr <= -0.15 ? (en ? 'Blunder' : '失误')
+        : dwr <= -0.05 ? (en ? 'Inaccuracy' : '疑问手')
+        : (en ? 'Steady' : '平稳');
+      var bits = [(en ? 'Win ' : '胜率 ') + (dwr >= 0 ? '+' : '') + (dwr * 100).toFixed(1) + '%'];
+      if (dev != null) bits.push((en ? 'Eval ' : '分数 ') + (dev >= 0 ? '+' : '') + Math.round(dev));
+      bits.push(tag);
+      chg = bits.join(' · ');
+    }
+    if (wr != null) prev[c] = { wr: wr, ev: ev };
+    var ana;
+    if (!d) ana = en ? 'Not analyzed' : '未分析';
+    else {
+      var ab = [];
+      if (depth) ab.push('d' + depth);
+      if (nodes) ab.push(rvaFmtNodes(nodes));
+      if (pv) ab.push(pv);
+      ana = ab.length ? ab.join(' · ') : (en ? 'Analyzed' : '已分析');
+    }
+    var wrTxt = (wr == null) ? '-' : (Math.round(wr * 10000) / 100).toFixed(2) + '%';
+    var evTxt = (ev == null) ? '-' : scoreTxt(ev).replace(/^\+/, '');
+    rows.push([i + 1, c === 1 ? (en ? 'B' : '黑') : (en ? 'W' : '白'),
+      coordName(m[0], m[1]).toUpperCase(), wrTxt, evTxt, chg, ana]);
+  }
+  return rows;
+}
+function batchTsv(it) {
+  return batchTable(it).map(function (r) { return batchSepLine(r, '\t'); }).join('\n') + '\n';
+}
+function batchCsv(it) {
+  return batchTable(it).map(function (r) { return batchSepLine(r, ','); }).join('\n') + '\n';
+}
+// Parse a single CSV line (quoted fields and "" escapes supported).
+function batchSplitCsvLine(line) {
+  var out = [], cur = '', q = false;
+  for (var i = 0; i < line.length; i++) {
+    var ch = line.charAt(i);
+    if (q) {
+      if (ch === '"') {
+        if (line.charAt(i + 1) === '"') { cur += '"'; i++; }
+        else q = false;
+      } else cur += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',') { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+function batchParseTsv(text, fallbackName) {
+  var raw = String(text || '').replace(/^\uFEFF/, '');
+  // Delimiter: a tab means TSV, otherwise a comma means CSV (covers the newly exported .csv files).
+  var sep = raw.indexOf('\t') >= 0 ? '\t' : (raw.indexOf(',') >= 0 ? ',' : '\t');
+  var lines = raw.split(/\r?\n/);
+  var rows = lines.map(function (l) {
+    return sep === ',' ? batchSplitCsvLine(l) : l.split('\t');
+  });
+  var meta = { name: '', status: '', code: '', res: null, rule: null };
+  var headerAt = -1, cols = {};
+  function tKey(x) { return String(x || '').trim().toLowerCase(); }
+  for (var i = 0; i < rows.length; i++) {
+    if (!rows[i].join('').trim()) continue;
+    var p = rows[i];
+    // Metadata rows (key/value pairs, compatible with legacy Name/Code/Result behaviour)
+    for (var k = 0; k + 1 < p.length; k += 2) {
+      var key = (p[k] || '').trim(), val = (p[k + 1] || '').trim();
+      if (/^(局名|name)$/i.test(key)) meta.name = val;
+      else if (/^(状态|status)$/i.test(key)) meta.status = val;
+      else if (/^(代码|code)$/i.test(key)) meta.code = val;
+      else if (/^(规则|rule)$/i.test(key)) meta.rule = batchRuleFromText(val);
+      else if (/^(结果|result)$/i.test(key)) {
+        try { meta.res = JSON.parse(p.slice(k + 1).join(sep)); } catch (e) {}
+      }
+    }
+    var cells = p.map(function (x) { return String(x || '').trim(); });
+    var lower = cells.map(tKey);
+    var hasIdx = cells.some(function (x) { return /^(手数|no\.?|#$)/i.test(x); });
+    var hasWr = cells.some(function (x) { return /^(胜率|win\s*%?|winrate)$/i.test(x); });
+    var hasCoord = cells.some(function (x) { return /^(坐标|coord|move)$/i.test(x); });
+    // Legacy English header was Move / Coord / Winrate ... (first column is the move number)
+    if (!hasIdx && lower[0] === 'move' && /^(coord|坐标)$/.test(lower[1] || '')) {
+      hasIdx = true; hasCoord = true;
+    }
+    if (hasIdx && hasWr && hasCoord) {
+      headerAt = i; cols = {};
+      cells.forEach(function (x, ci) {
+        var t = tKey(x);
+        if (/^(手数|no\.?|#$)/.test(t)) cols.idx = ci;
+        else if (/^(颜色|走子|side)$/.test(t)) cols.side = ci;
+        else if (/^(坐标|coord|move)$/.test(t)) {
+          if (cols.coord == null && !(ci === 0 && t === 'move')) cols.coord = ci;
+        }
+        else if (/^(胜率|win\s*%?|winrate)$/.test(t)) cols.wr = ci;
+        else if (/^(分数|eval)/.test(t)) cols.ev = ci;
+        else if (/^(动态变化|动态|change)/.test(t)) cols.chg = ci;
+        else if (/^(详细分析|详细|analysis)/.test(t)) cols.ana = ci;
+        else if (/^(深度|depth)/.test(t)) cols.depth = ci;
+        else if (/^(节点|nodes)/.test(t)) cols.nodes = ci;
+        else if (/^(最佳着|最佳|best|pv)/.test(t)) cols.pv = ci;
+      });
+      if (cols.idx == null) cols.idx = 0;
+      if (cols.coord == null) cols.coord = 1;
+      if (cols.wr == null) cols.wr = 2;
+      break;
+    }
+  }
+  function num(v) {
+    var m = /([\d.]+)\s*([KMG]?)/i.exec(String(v || ''));
+    if (!m) return 0;
+    var n = parseFloat(m[1]);
+    if (!isFinite(n)) return 0;
+    var u = (m[2] || '').toUpperCase();
+    return Math.round(n * ({ K: 1e3, M: 1e6, G: 1e9 }[u] || 1));
+  }
+  var moves = [], res = meta.res && typeof meta.res === 'object' ? meta.res : {};
+  if (headerAt >= 0) {
+    for (var r = headerAt + 1; r < rows.length; r++) {
+      if (!rows[r].join('').trim()) continue;
+      var q = rows[r];
+      var idx = parseInt(String(q[cols.idx] || '').trim(), 10);
+      if (!(idx > 0)) continue;
+      var sideTxt = (cols.side != null ? String(q[cols.side] || '') : '').trim();
+      var c = /白|white|^w$/i.test(sideTxt) ? 2 : (/黑|black|^b$/i.test(sideTxt) ? 1 : (idx % 2 ? 1 : 2));
+      var xy = batchCoordParse(cols.coord != null ? q[cols.coord] : '');
+      if (xy) moves.push({ x: xy[0], y: xy[1], c: c });
+      var wrS = String(cols.wr != null ? (q[cols.wr] || '') : '').replace('%', '').trim();
+      var wr = parseFloat(wrS);
+      if (!isFinite(wr)) continue;
+      var evS = cols.ev != null ? String(q[cols.ev] || '').trim() : '';
+      var ev = parseFloat(evS.replace(/[^0-9+\-.]/g, ''));
+      var dep = cols.depth != null ? (parseInt(q[cols.depth], 10) || 0) : 0;
+      var nod = cols.nodes != null ? num(q[cols.nodes]) : 0;
+      var pv = cols.pv != null ? String(q[cols.pv] || '').trim() : '';
+      if (cols.ana != null) {
+        var ana = String(q[cols.ana] || '').trim();
+        var am = /d\s*(\d+)/i.exec(ana);
+        if (am) dep = parseInt(am[1], 10) || dep;
+        var nm = /(\d+(?:\.\d+)?)\s*([KMG])\b/i.exec(ana);
+        if (nm) nod = num(nm[0]);
+        var segs = ana.split(/\s*·\s*/);
+        if (segs.length >= 3) pv = segs.slice(2).join(' · ');
+        else if (segs.length === 2 && !/^d/i.test(segs[1])) pv = segs[1];
+      }
+      var chg = cols.chg != null ? String(q[cols.chg] || '') : '';
+      var quality = '';
+      if (/好棋|good|best/i.test(chg)) quality = 'best';
+      else if (/失误|blunder/i.test(chg)) quality = 'blunder';
+      else if (/疑问|inacc/i.test(chg)) quality = 'inacc';
+      else if (/平稳|steady|fine/i.test(chg)) quality = 'good';
+      res[idx] = { i: idx, wr: wr / 100, ev: isFinite(ev) ? ev : 0, evTxt: evS || '-',
+        depth: dep, nodes: nod, pv: pv, quality: quality };
+    }
+  }
+  if (!Object.keys(res).length) res = null;
+  var code = meta.code;
+  var mv = [];
+  if (code) { try { mv = parseCode(code) || []; } catch (e2) {} }
+  if (!mv.length && moves.length) {
+    try { code = movesToCode(moves); } catch (e3) {}
+    try { mv = parseCode(code) || []; } catch (e4) {}
+  }
+  if (!mv.length) return null;
+  var analyzed = !!res || /已分析|analyzed/i.test(meta.status);
+  return { name: batchLimitName(meta.name || fallbackName || batchNowName()), code: code,
+    _mv: mv, res: res, analyzed: analyzed, rule: meta.rule,
+    created: Date.now(), date: batchDate() };
+}
+function batchCodesFromTxt(text) {
+  var out = [];
+  String(text || '').replace(/^\uFEFF/, '').split(/\s+/).forEach(function (seg) {
+    seg = batchSanitizeCode(seg, false);
+    if (!seg) return;
+    var mv = [];
+    try { mv = parseCode(seg) || []; } catch (e) {}
+    // File import: chunks with fewer than 5 moves are skipped; duplicate coordinates are already truncated by batchSanitizeCode.
+    if (mv.length >= 5) out.push(seg);
+  });
+  return out;
+}
+function batchParseJson(text, fallbackName) {
+  var data = null;
+  try { data = JSON.parse(String(text || '').replace(/^\uFEFF/, '')); } catch (e) { return []; }
+  var arr = [];
+  if (Array.isArray(data)) arr = data;
+  else if (data && Array.isArray(data.items)) arr = data.items;
+  else if (data && Array.isArray(data.games)) arr = data.games;
+  else if (data && Array.isArray(data.records)) arr = data.records;
+  else if (data && (data.code || data.position || data.moves)) arr = [data];
+  var ruleNow = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+  var out = [];
+  arr.forEach(function (o, i) {
+    if (typeof o === 'string') o = { code: o };
+    if (!o || typeof o !== 'object') return;
+    var code = String(o.code || o.position || '');
+    if (!code && Array.isArray(o.moves)) {
+      try {
+        code = movesToCode(o.moves.map(function (m) {
+          if (Array.isArray(m)) return { x: m[0], y: m[1], c: m[2] };
+          return { x: +m.x, y: +m.y, c: +m.c };
+        }));
+      } catch (eMv) {}
+    }
+    if (!code) return;
+    code = batchSanitizeCode(code, false);
+    var mv = [];
+    try { mv = parseCode(code) || []; } catch (eP) {}
+    if (mv.length < 5) return;
+    var rr = batchRuleVal(o.rule);
+    if (rr == null) rr = ruleNow;
+    var res = (o.res && typeof o.res === 'object') ? o.res : null;
+    out.push({ name: batchLimitName(o.name || (arr.length > 1 ? fallbackName + '（' + (i + 1) + '）' : fallbackName)),
+      code: code, _mv: mv, res: res, analyzed: !!o.analyzed || !!res, rule: rr,
+      created: Date.now(), date: batchDate() });
+  });
+  return out;
+}
+function batchImportFiles(files) {
+  var list = [].slice.call(files || []);
+  if (!list.length) return;
+  var tasks = list.map(function (f) {
+    if (f.size > 50 * 1024) return Promise.resolve({ bad: true, items: [] });
+    return f.text().then(function (txt) {
+      var base = String(f.name || '').replace(/\.[^.]+$/, '') || batchNowName();
+      var items = [];
+      // JSON: a bare array, an object with items / games / records, or a single {code|position|moves} object.
+      if (/\.json$/i.test(f.name) || /^\s*[\[{]/.test(txt.replace(/^\uFEFF/, ''))) {
+        items = batchParseJson(txt, base);
+      }
+      // TSV and CSV share the same table parser, whether the fields are tab- or comma-separated.
+      if (!items.length &&
+          (/\.(tsv|csv)$/i.test(f.name) || txt.indexOf('\t') >= 0 || /^\s*[^,\n]+,[^,\n]+/.test(txt))) {
+        var one = batchParseTsv(txt, base);
+        if (one) {
+          if (one.rule == null) one.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+          items.push(one);
+        }
+      }
+      if (!items.length) {
+        var codes = batchCodesFromTxt(txt);
+        codes.forEach(function (code, i) {
+          items.push({ name: batchLimitName(codes.length > 1 ? base + '（' + (i + 1) + '）' : base),
+            code: code, _mv: parseCode(code), res: null, analyzed: false,
+            rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
+            created: Date.now(), date: batchDate() });
+        });
+      }
+      return { bad: !items.length, items: items };
+    }).catch(function () { return { bad: true, items: [] }; });
+  });
+  Promise.all(tasks).then(function (all) {
+    var add = [], bad = 0;
+    all.forEach(function (r) { if (r.bad) bad++; add = add.concat(r.items || []); });
+    if (!add.length) { batchMsg('导入失败：格式有误'); return; }
+    if (BATCH.items.length + add.length > 500) {
+      batchMsg('局面代码数量过多，单次最多 500 个，不能导入');
+      return;
+    }
+    add.forEach(function (it) { it.id = batchNewId(); it.name = batchUniqueName(it.name); BATCH.items.push(it); batchHistWrite(it); });
+    BATCH.hist = false; batchSave(); batchRender(); batchStartBtn();
+    batchMsg('已导入 ' + add.length + ' 个局面' + (bad ? '；' + bad + ' 个文件格式有误' : ''));
+  });
+}
+function batchMsg(txt) {
+  var m = rvaEl('bpMsg');
+  if (m) m.textContent = txt || '';
+}
+function batchStartBtn() {
+  var b = rvaEl('rvaBatchStart');
+  if (!b) return;
+  var can = BATCH.items.length > 0;
+  b.style.display = BATCH.open ? '' : 'none';
+  b.disabled = !can && !BATCH.running;
+  b.classList.toggle('ready', can || BATCH.running);
+  b.textContent = BATCH.running ? (BATCH.pause ? '继续分析' : '暂停分析')
+    : (BATCH.paused ? '继续分析' : '开始分析');
+}
+function batchToggle(force) {
+  BATCH.open = (force == null) ? !BATCH.open : !!force;
+  var p = rvaEl('rvaBatchP'), b = rvaEl('rvaBatchBtn');
+  if (p) p.style.display = BATCH.open ? 'flex' : 'none';
+  if (b) b.textContent = BATCH.open ? rvaT('batchCancel') : rvaT('batch');
+  if (!BATCH.open && BATCH.running) {
+    BATCH.pause = true; BATCH.paused = true;
+    try { RVA.stop = true; LocalAI.stopLane('main'); } catch (e) {}
+  }
+  if (!BATCH.open && BATCH.hist) batchHistShow(false);
+  if (!BATCH.open) {
+    try { batchCodeShow(false); } catch (eC) {}
+    batchStartBtn();
+    return;
+  }
+  // Reopening the pane falls back to "Start analysis"; "Resume analysis" appears only after the user clicks.
+  BATCH.paused = false;
+  batchRender(); batchStartBtn();
+}
+
+// ==================== Standalone panes: review analysis and history/batch analysis are draggable ====================
+var __rvaIndepDrag = null;
+function rvaIndepInitDrag() {
+  ['rvaPane', 'rvaHistPane'].forEach(function (id) {
+    var p = rvaEl(id);
+    if (!p || p._rvaIndepDrag) return;
+    p._rvaIndepDrag = true;
+    var h = p.querySelector('.card-h');
+    if (h) h.addEventListener('mousedown', function (e) { rvaIndepDown(e, p); });
+  });
+}
+function rvaIndepDown(e, panel) {
+  if (!RVA.indep || e.button !== 0) return;
+  if (e.target && e.target.closest && e.target.closest('button,input,select,textarea,a')) return;
+  var r = panel.getBoundingClientRect();
+  if (!r.width) return;
+  var ph = document.createElement('div');
+  ph.className = 'rva-ph';
+  ph.style.height = r.height + 'px';
+  panel.parentNode.insertBefore(ph, panel);
+  panel.classList.add('rva-floating');
+  panel.style.position = 'fixed';
+  panel.style.left = r.left + 'px';
+  panel.style.top = r.top + 'px';
+  panel.style.width = r.width + 'px';
+  panel.style.height = r.height + 'px';
+  panel.style.zIndex = 70;
+  panel.style.pointerEvents = 'none';
+  document.body.classList.add('rva-dragging');
+  __rvaIndepDrag = { panel: panel, ph: ph, dx: e.clientX - r.left, dy: e.clientY - r.top, side: '' };
+  document.addEventListener('mousemove', rvaIndepMove);
+  document.addEventListener('mouseup', rvaIndepUp);
+  e.preventDefault();
+}
+function rvaIndepSide(x) {
+  var br = els.boardWrap.getBoundingClientRect();
+  var narrow = (window.innerWidth || document.documentElement.clientWidth || 0) < 1180;
+  if (narrow) {
+    var rp = rvaEl('rvaPane');
+    return (rp && rp.parentNode === els.dockR) ? 'R' : 'L';
+  }
+  return x < (br.left + br.right) / 2 ? 'L' : 'R';
+}
+function rvaIndepMove(e) {
+  if (!__rvaIndepDrag) return;
+  var d = __rvaIndepDrag;
+  d.panel.style.left = (e.clientX - d.dx) + 'px';
+  d.panel.style.top = (e.clientY - d.dy) + 'px';
+  var side = rvaIndepSide(e.clientX);
+  d.side = side;
+  var dock = (side === 'R') ? els.dockR : els.dockL;
+  if (!dock) return;
+  if (!dock.classList.contains('has')) {
+    dock.classList.add('has');
+    dock.style.setProperty('--dock-w', '324px');
+  }
+  var kids = [].filter.call(dock.children, function (c) {
+    return c.classList.contains('card') || c === d.ph;
+  });
+  var ref = null;
+  for (var i = 0; i < kids.length; i++) {
+    var rr = kids[i].getBoundingClientRect();
+    if (e.clientY < (rr.top + rr.bottom) / 2) { ref = kids[i]; break; }
+  }
+  if (ref === d.ph) return;
+  dock.insertBefore(d.ph, ref);
+}
+function rvaIndepUp() {
+  if (!__rvaIndepDrag) return;
+  var d = __rvaIndepDrag;
+  __rvaIndepDrag = null;
+  document.removeEventListener('mousemove', rvaIndepMove);
+  document.removeEventListener('mouseup', rvaIndepUp);
+  document.body.classList.remove('rva-dragging');
+  d.panel.classList.remove('rva-floating');
+  d.panel.style.position = ''; d.panel.style.left = ''; d.panel.style.top = '';
+  d.panel.style.width = ''; d.panel.style.height = ''; d.panel.style.zIndex = '';
+  d.panel.style.pointerEvents = '';
+  var dock = d.ph.parentNode;
+  if (dock) { dock.insertBefore(d.panel, d.ph); d.ph.parentNode.removeChild(d.ph); }
+  RVA.indepAuto = false;
+  rvaIndepSyncDocks();
+  try { layoutBoard(); } catch (e1) {}
+  rvaIndepLayout();
+}
+function rvaIndepSyncDocks() {
+  [els.dockL, els.dockR].forEach(function (d) {
+    if (!d) return;
+    var has = !!d.querySelector('#rvaPane, #rvaHistPane');
+    d.classList.toggle('has', has);
+    if (has) d.style.setProperty('--dock-w', '324px');
+  });
+}
+function rvaIndepLayout() {
+  if (!RVA.indep) return;
+  var hist = rvaEl('rvaHistPane'), rev = rvaEl('rvaPane');
+  if (!hist) return;
+  hist.style.height = '';
+  var hd = hist.parentNode;
+  if (!hd) return;
+  if (rev && rev.parentNode === hd) {
+    // Both panes on one side: the history pane keeps its taller default height and the column scrolls as a whole.
+    hist.style.height = 'calc(100vh - 1.2rem)';
+  } else {
+    // Alone on one side: the pane follows the window height.
+    hist.style.height = Math.max(320, hd.clientHeight) + 'px';
+  }
+}
+// 2026-12-02 (user): when the window narrows, merge both panes onto one side automatically; widen it again and they return to one pane per side.
+function rvaIndepAutoFit() {
+  if (!RVA.indep) return;
+  var rev = rvaEl('rvaPane'), hist = rvaEl('rvaHistPane');
+  if (!rev || !hist) return;
+  if (window.innerWidth < 1180) {
+    if (hist.parentNode !== rev.parentNode) {
+      var d = rev.parentNode;
+      if (!d) return;
+      d.appendChild(hist);
+      RVA.indepAuto = true;
+      rvaIndepSyncDocks();
+      try { layoutBoard(); } catch (e0) {}
+      rvaIndepLayout();
+    }
+  } else if (RVA.indepAuto) {
+    var other = (rev.parentNode === els.dockL) ? els.dockR : els.dockL;
+    if (other && hist.parentNode !== other) {
+      other.appendChild(hist);
+      RVA.indepAuto = false;
+      rvaIndepSyncDocks();
+      try { layoutBoard(); } catch (e1) {}
+      rvaIndepLayout();
+    }
+  }
+}
+function rvaIndepBuild() {
+  var rev = rvaEl('rvaPane'), bp = rvaEl('rvaBatchP');
+  if (!rev || !bp || !els.dockL || !els.dockR || rvaEl('rvaHistPane')) return;
+  var hist = document.createElement('section');
+  hist.className = 'card rva-card';
+  hist.id = 'rvaHistPane';
+  hist.innerHTML =
+    '<div class="card-h rva-hd">' +
+      '<span class="ttl" id="rvaHistTitle">' + rvaT('histTitle') + '</span>' +
+      '<span class="grow"></span>' +
+      '<span id="rvaHistStartSlot"></span>' +
+    '</div>' +
+    '<div class="card-b rva-histbody" id="rvaHistBody"></div>';
+  document.body.classList.add('rvaIndep');
+  var start = rvaEl('rvaBatchStart');
+  if (start) hist.querySelector('#rvaHistStartSlot').appendChild(start);
+  hist.querySelector('#rvaHistBody').appendChild(bp);
+  bp.style.display = 'flex';
+  els.dockR.classList.add('has');
+  els.dockR.style.setProperty('--dock-w', '324px');
+  els.dockR.appendChild(hist);
+  var ob = rvaEl('rvaBatchBtn');
+  if (ob) ob.style.display = 'none';
+  try { batchToggle(true); } catch (e0) {}
+  try { batchStartBtn(); batchRender(); } catch (e1) {}
+  rvaIndepInitDrag();
+  rvaIndepLayout();
+  try { layoutBoard(); } catch (e2) {}
+}
+function rvaIndepTeardown() {
+  var hist = rvaEl('rvaHistPane'), rev = rvaEl('rvaPane'), bp = rvaEl('rvaBatchP');
+  var start = rvaEl('rvaBatchStart'), box = rvaEl('rvaBatchBox');
+  RVA.indepAuto = false;
+  document.body.classList.remove('rvaIndep');
+  if (BATCH.hist) { try { batchHistShow(false); } catch (eH) {} }
+  try { batchToggle(false); } catch (eT) {}
+  if (bp && rev) {
+    var cb = rev.querySelector('.card-b'), log = rvaEl('rvaLogBox');
+    if (cb) cb.insertBefore(bp, log || null);
+  }
+  if (start && box) { box.appendChild(start); start.style.display = 'none'; }
+  if (hist && hist.parentNode) hist.parentNode.removeChild(hist);
+  var ob = rvaEl('rvaBatchBtn');
+  if (ob) ob.style.display = '';
+  if (rev && els.dockL) {
+    els.dockL.classList.add('has');
+    els.dockL.style.setProperty('--dock-w', '324px');
+    els.dockL.appendChild(rev);
+  }
+  rvaIndepSyncDocks();
+  try { layoutBoard(); } catch (eL) {}
+  try { rvaDrawChart(); } catch (eC) {}
+}
+function rvaIndepToggle() {
+  RVA.indep = !RVA.indep;
+  if (RVA.indep) rvaIndepBuild(); else rvaIndepTeardown();
+  var b = rvaEl('bpIndep');
+  if (b) b.textContent = RVA.indep ? rvaT('indepCancel') : rvaT('indep');
+  if (RVA.indep) { try { rvaIndepAutoFit(); } catch (e0) {} }
+  try { if (RVA.indep) rvaIndepLayout(); } catch (e1) {}
+  try { layoutBoard(); } catch (e2) {}
+  try { rvaDrawChart(); } catch (e3) {}
+}
+function batchRender() {
+  var list = rvaEl('bpList');
+  if (!list) return;
+  var stick = list.scrollTop;
+  if (BATCH.hist) { batchRenderHist(); return; }
+  var html = '';
+  BATCH.items.forEach(function (it) {
+    var an = !!it.analyzed;
+    var rr = batchRuleVal(it);
+    var ruleTag = rr == null ? '' : '<span class="bp-rule ' + batchRuleClass(rr) + '">' +
+      batchEsc(batchRuleName(rr)) + '</span>';
+    html += '<div class="bp-item" data-id="' + batchEsc(it.id) + '">' +
+      '<div class="bp-nm" title="双击重命名">' + batchEsc(it.name) + '</div>' +
+      '<div class="bp-meta"><span>' + batchMoves(it).length + ' 手</span>' +
+      batchStatusChip(it) +
+      ruleTag + '<span class="grow"></span>' +
+      (an ? '<button type="button" class="bp-exp" data-exp="1">导出</button>' : '') +
+      '<span class="bp-date">' + batchEsc(it.date || '') + '</span></div></div>';
+  });
+  list.innerHTML = html || '<div class="bp-msg">还没有局面：用「文件」导入 txt/tsv/csv/json，或点「代码」输入。</div>';
+  list.scrollTop = stick;
+  batchPaintSel();
+  batchStartBtn();
+}
+function batchHistDates() {
+  var seen = {}, out = [];
+  BATCH.histItems.forEach(function (it) {
+    if (it.date && !seen[it.date]) { seen[it.date] = 1; out.push(it.date); }
+  });
+  out.sort(function (a, b) { return a < b ? 1 : (a > b ? -1 : 0); });
+  return out;
+}
+function batchHistFilterText(f) {
+  f = f || BATCH.histFilter || 'all';
+  var en = S.lang === 'en';
+  if (f === 'all') return en ? 'All' : '全部';
+  if (f === 'month') return en ? 'Last month' : '近1个月';
+  if (f === 'week') return en ? 'Last week' : '近一周';
+  return f;
+}
+function batchHistFiltered() {
+  var f = BATCH.histFilter || 'all', arr = BATCH.histItems.slice();
+  if (f === 'month' || f === 'week') {
+    var d = new Date();
+    d.setHours(0, 0, 0, 0);
+    if (f === 'week') d.setDate(d.getDate() - 6); else d.setDate(d.getDate() - 29);
+    var lim = batchDate(d);
+    arr = arr.filter(function (it) { return it.date >= lim; });
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(f)) {
+    if (batchHistDates().indexOf(f) < 0) { BATCH.histFilter = 'all'; return BATCH.histItems.slice(); }
+    arr = arr.filter(function (it) { return it.date === f; });
+  }
+  arr.sort(function (a, b) { return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); });
+  return arr;
+}
+function batchDatePopRender() {
+  var pop = rvaEl('bpDatePop');
+  if (!pop) return;
+  var f = BATCH.histFilter || 'all', en = S.lang === 'en';
+  function opt(v, t) {
+    return '<button type="button" class="bp-dopt' + (f === v ? ' on' : '') +
+      '" data-dv="' + batchEsc(v) + '">' + batchEsc(t) + '</button>';
+  }
+  var h = opt('all', en ? 'All' : '全部') + opt('month', en ? 'Last month' : '近1个月') +
+    opt('week', en ? 'Last week' : '近一周') + '<div class="bp-dsplit"></div>';
+  batchHistDates().forEach(function (d) { h += opt(d, d); });
+  pop.innerHTML = h;
+  var txt = rvaEl('bpDateTxt');
+  if (txt) txt.textContent = batchHistFilterText(f);
+}
+function batchDateClose() {
+  var p = rvaEl('bpDatePop');
+  if (p) p.hidden = true;
+}
+function batchDatePick(v) {
+  BATCH.histFilter = v || 'all';
+  BATCH.histSel = {};
+  batchDateClose();
+  batchRenderHist();
+}
+function batchRenderHist() {
+  var list = rvaEl('bpList');
+  if (!list) return;
+  var arr = batchHistFiltered();
+  batchDatePopRender();
+  var html = '', last = '';
+  arr.forEach(function (it) {
+    var id = it.date + '/' + it.name;
+    if (it.date !== last) {
+      html += '<div class="bp-datesep">' + batchEsc(it.date) + '</div>';
+      last = it.date;
+    }
+    var rr = batchRuleVal(it);
+    var ruleTag = rr == null ? '' : '<span class="bp-rule ' + batchRuleClass(rr) + '">' +
+      batchEsc(batchRuleName(rr)) + '</span>';
+    html += '<div class="bp-item" data-hid="' + batchEsc(id) + '" data-date="' + batchEsc(it.date) +
+      '" data-name="' + batchEsc(it.name) + '">' +
+      '<div class="bp-nm">' + batchEsc(it.name.replace(/\.tsv$/i, '')) + '</div>' +
+      '<div class="bp-meta">' + ruleTag + '<span class="grow"></span>' +
+      '<span class="bp-date">历史</span>' + batchStatusChip(it) + '</div></div>';
+  });
+  if (!html) {
+    html = '<div class="bp-msg">' + (BATCH.histItems.length
+      ? (S.lang === 'en' ? 'No games in the selected date range.' : '当前日期范围内没有局面。')
+      : (S.lang === 'en' ? 'Analyze history is empty.' : 'Analyze history 文件夹还是空的。')) + '</div>';
+  }
+  list.innerHTML = html;
+  batchPaintSel();
+}
+function batchPaintSel() {
+  var list = rvaEl('bpList');
+  if (!list) return;
+  var map = BATCH.hist ? BATCH.histSel : BATCH.sel;
+  [].forEach.call(list.querySelectorAll('.bp-item'), function (el) {
+    var id = el.getAttribute('data-id') || el.getAttribute('data-hid');
+    el.classList.toggle('sel', !!map[id]);
+  });
+}
+function batchFind(id) {
+  for (var i = 0; i < BATCH.items.length; i++) if (BATCH.items[i].id === id) return BATCH.items[i];
+  return null;
+}
+function batchSelectOnly(id) {
+  BATCH.sel = {}; if (id) BATCH.sel[id] = 1; BATCH.anchor = id || '';
+  batchPaintSel();
+}
+function batchLoadBoard(it) {
+  if (!it) return;
+  BATCH.cur = it;
+  BATCH.curHist = it._histFile ? { date: it._histDate || it.date, name: it._histFile } : null;
+  // Each entry records its own evaluation rule; loading syncs the rule buttons to avoid miscomputing another rule's result under the current rule.
+  var rr = batchRuleVal(it);
+  if (rr == null) rr = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+  it.rule = rr;
+  if (+S.rule !== rr) {
+    S.rule = rr;
+    try { rvaSaveRuleSetting(rr); } catch (eR) {}
+  }
+  try {
+    if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e0) {} }
+    if (RVA.anaOpen) { try { rvaToggleAna(); } catch (e1) {} }
+    var mv = batchMoves(it).map(function (m) { return { x: m[0], y: m[1], c: m[2] }; });
+    G.moves = mv; G.board = newBoard(); G.redo = [];
+    // Switching games must clear the previous game's undo ring / navigation ring / review and endgame state, or it leaks into the new board.
+    G.missRings = []; G.navMark = null; G.review = null; G.over = false;
+    G.hover = null; G.lastStat = null;
+    G.curve = []; G.heat = []; G.nums = []; G.coach = [];
+    mv.forEach(function (m) { G.board[m.y][m.x] = m.c; });
+    RVA.res = (it.analyzed && it.res) ? JSON.parse(JSON.stringify(it.res)) : {};
+    RVA.pos = {}; RVA.run = false; RVA.stop = false; RVA.lastCompleted = !!it.analyzed;
+    RVA.everRan = !!it.analyzed; RVA._openKey = '';
+    RVA.hover = 0; RVA.hoverPart = ''; RVA.hoverSeries = ''; RVA.hoverText = '';
+    RVA.vA = 0; RVA.vB = 0; RVA.rangeN = 0; RVA.rangeUser = false;
+    try { layoutBoard(); } catch (e2) {}
+    try { paint(); } catch (e3) {}
+    try { rvaSyncCode(); } catch (e4) {}
+    try { rvaRangeEnsure(true); } catch (e5) {}
+    try { rvaDrawChart(); } catch (e6) {}
+    try { rvaSyncPane(); } catch (e7) {}
+    try { rvaStatusRender(); } catch (e8) {}
+  } catch (e) {}
+}
+function batchHistWrite(it) {
+  if (!HOST || !it) return;
+  it.date = it.date || batchDate();
+  try { tellHost({ type: 'batchHistSave', name: it._histFile || batchFileBase(it), date: it.date, data: batchTsv(it) }); } catch (e) {}
+}
+// Whether the current board still matches the selected entry in the list
+function batchCurMatches() {
+  if (!BATCH.cur) return false;
+  var code = '';
+  try { code = movesToCode(G.moves) || ''; } catch (e) { return false; }
+  return !!code && !!BATCH.cur.code && code === BATCH.cur.code;
+}
+function batchNameKey(s) { return String(s || '').replace(/\.tsv$/i, '').trim(); }
+function batchSameGame(a, b) {
+  if (!a || !b) return false;
+  var ca = '', cb = '';
+  try { ca = movesToCode(batchMoves(a)) || ''; cb = movesToCode(batchMoves(b)) || ''; } catch (e) {}
+  return !!ca && ca === cb;
+}
+// Same position + same rule counts as the same evaluation; legacy entries with unknown rule do not overwrite across rules.
+function batchSameEval(a, b) {
+  if (!batchSameGame(a, b)) return false;
+  var ra = batchRuleVal(a), rb = batchRuleVal(b);
+  return ra != null && rb != null && ra === rb;
+}
+// After analysis completes, mark all batch / history entries with the same position and rule as analyzed
+function batchMarkGameAnalyzed(src) {
+  if (!src || !src.analyzed) return;
+  var res = src.res ? JSON.parse(JSON.stringify(src.res)) : null;
+  function apply(x) {
+    if (!x || x === src || !batchSameEval(x, src)) return;
+    x.analyzed = true;
+    if (res) x.res = JSON.parse(JSON.stringify(res));
+  }
+  BATCH.items.forEach(apply);
+  BATCH.histItems.forEach(apply);
+}
+// Reconcile batch list with history list state (when switching back to the default list, history's analyzed entries must override 'Not analyzed')
+function batchReconcileLists() {
+  var changed = false;
+  // When a history entry has only a filename / date, fill in the rule marker from a same-named batch entry.
+  BATCH.histItems.forEach(function (h) {
+    if (h.rule != null) return;
+    for (var i = 0; i < BATCH.items.length; i++) {
+      var x = BATCH.items[i];
+      if (x.rule == null) continue;
+      if (batchNameKey(x.name) === batchNameKey(h.name) || batchSameGame(x, h)) {
+        h.rule = x.rule; changed = true; break;
+      }
+    }
+  });
+  BATCH.items.forEach(function (it) {
+    if (it.analyzed) return;
+    for (var i = 0; i < BATCH.histItems.length; i++) {
+      var h = BATCH.histItems[i];
+      if (!h.analyzed) continue;
+      var ri = batchRuleVal(it), rh = batchRuleVal(h);
+      if (ri != null && rh != null) { if (ri !== rh) continue; }
+      else if (batchNameKey(it.name) !== batchNameKey(h.name)) continue;
+      if (batchSameGame(it, h) || batchNameKey(it.name) === batchNameKey(h.name)) {
+        it.analyzed = true;
+        if (it.rule == null && h.rule != null) it.rule = h.rule;
+        if (h.res && !it.res) it.res = JSON.parse(JSON.stringify(h.res));
+        changed = true; break;
+      }
+    }
+  });
+  BATCH.histItems.forEach(function (h) {
+    if (h.analyzed) return;
+    for (var i = 0; i < BATCH.items.length; i++) {
+      var it = BATCH.items[i];
+      if (!it.analyzed) continue;
+      var ri = batchRuleVal(it), rh = batchRuleVal(h);
+      if (ri != null && rh != null) { if (ri !== rh) continue; }
+      else if (batchNameKey(it.name) !== batchNameKey(h.name)) continue;
+      if (batchSameGame(it, h) || batchNameKey(it.name) === batchNameKey(h.name)) {
+        h.analyzed = true;
+        if (h.rule == null && it.rule != null) h.rule = it.rule;
+        if (it.res && !h.res) h.res = JSON.parse(JSON.stringify(it.res));
+        changed = true; break;
+      }
+    }
+  });
+  if (changed) batchSave();
+}
+// After 'Analyze' from the under-board / left dock completes, write results back to the batch or history entry
+function batchSyncSelected() {
+  if (!BATCH.cur) return false;
+  if (!RVA.lastCompleted || !RVA.res || !Object.keys(RVA.res).length) return false;
+  if (!batchCurMatches()) { BATCH.cur = null; BATCH.curHist = null; return false; }
+  var it = BATCH.cur;
+  it._mv = G.moves.map(function (m) { return [m.x, m.y, m.c]; });
+  try { it.code = movesToCode(G.moves) || it.code; } catch (e0) {}
+  it.res = JSON.parse(JSON.stringify(RVA.res));
+  it.analyzed = true;
+  it.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : (batchRuleVal(it) == null ? 0 : it.rule);
+  if (BATCH.curHist) { it.date = BATCH.curHist.date; it._histFile = BATCH.curHist.name; }
+  else it.date = it.date || batchDate();
+  batchMarkGameAnalyzed(it);
+  batchSave();
+  batchHistWrite(it);
+  var base = String(it._histFile || batchFileBase(it)).replace(/\.tsv$/i, '');
+  for (var i = 0; i < BATCH.histItems.length; i++) {
+    var h = BATCH.histItems[i];
+    if (h.date === it.date && String(h.name || '').replace(/\.tsv$/i, '') === base) {
+      h.analyzed = true;
+      h.rule = it.rule;
+      h.code = it.code;
+      h._mv = it._mv;
+      if (it.res) h.res = JSON.parse(JSON.stringify(it.res));
+    }
+  }
+  if (BATCH.hist) batchRenderHist(); else batchRender();
+  batchStartBtn();
+  return true;
+}
+// Games played directly on the board also enter Analyze history (same game uses the same timestamp name, overwritten on update)
+function batchBoardHistory(force) {
+  if (!HOST || !G.moves || !G.moves.length) return;
+  // The selected batch / history entry is written back by batchSyncSelected, avoiding a duplicate history record
+  if (BATCH.cur && batchCurMatches()) return;
+  var now = Date.now();
+  if (!force && now - BATCH._boardT < 2500) return;
+  BATCH._boardT = now;
+  if (!BATCH.sessName) { BATCH.sessName = batchNowName(); BATCH.sessDate = batchDate(); }
+  var code = '';
+  try { code = movesToCode(G.moves) || ''; } catch (e) { return; }
+  if (!code) return;
+  var res = (RVA.lastCompleted && RVA.res && Object.keys(RVA.res).length)
+    ? JSON.parse(JSON.stringify(RVA.res)) : null;
+  var it = { name: BATCH.sessName, date: BATCH.sessDate, code: code,
+    _mv: G.moves.map(function (m) { return [m.x, m.y, m.c]; }),
+    res: res, analyzed: !!res,
+    rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0 };
+  try { tellHost({ type: 'batchHistSave', name: batchFileBase(it), date: it.date, data: batchTsv(it) }); } catch (e2) {}
+}
+function batchExportData(it) {
+  return it.analyzed ? batchCsv(it)
+    : batchSepLine([S.lang === 'en' ? 'Code' : '代码', batchCodeOf(it)], ',') + '\n';
+}
+function batchSaveCsv(name, data) {
+  if (HOST) { try { tellHost({ type: 'saveTsv', name: name, data: data }); } catch (e) {} return; }
+  try {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\uFEFF' + data], { type: 'text/csv;charset=utf-8' }));
+    a.download = name; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  } catch (e2) {}
+}
+function batchExportOne(it) {
+  if (!it) return;
+  batchSaveCsv(batchFileBase(it) + '.csv', batchExportData(it));
+}
+// Merge several entries into one CSV (the host only accepts a .tsv extension for its own writer, so CSV goes through the save-file dialog).
+function batchExportMany(arr) {
+  if (!arr || !arr.length) return;
+  var data = arr.map(batchExportData).join('\r\n');
+  var base = (S.lang === 'en' ? 'batch-export' : '全部导出') + '_' + batchNowName();
+  batchSaveCsv(base + '.csv', data);
+  batchMsg((S.lang === 'en' ? 'Exporting ' : '正在导出 ') + arr.length +
+    (S.lang === 'en' ? ' games…' : ' 个已分析局面…'));
+}
+function batchExportSelected() {
+  var arr = BATCH.items.filter(function (it) { return BATCH.sel[it.id]; });
+  if (!arr.length) { batchMsg('请先选中要导出的条目'); return; }
+  if (arr.length === 1) { batchExportOne(arr[0]); return; }
+  batchExportMany(arr);
+}
+function batchDeleteSelected() {
+  var ids = Object.keys(BATCH.sel).filter(function (id) { return BATCH.sel[id]; });
+  if (!ids.length) { batchMsg('请先选中要删除的条目'); return; }
+  ids.forEach(function (id) {
+    var it = batchFind(id);
+    if (!it) return;
+    if (HOST) try { tellHost({ type: 'batchHistDelete', date: it.date || batchDate(), name: batchFileBase(it) + '.tsv' }); } catch (e) {}
+  });
+  BATCH.items = BATCH.items.filter(function (it) { return !BATCH.sel[it.id]; });
+  BATCH.sel = {}; batchSave(); batchRender(); batchStartBtn();
+  batchMsg('已删除 ' + ids.length + ' 个条目');
+}
+function batchCopySelected() {
+  var arr = BATCH.items.filter(function (it) { return BATCH.sel[it.id]; });
+  if (!arr.length) return;
+  var txt = arr.map(function (it) { return batchExportData(it); }).join('\n');
+  try { if (navigator.clipboard) navigator.clipboard.writeText(txt); } catch (e) {}
+  if (HOST) try { tellHost({ type: 'copy', text: txt }); } catch (e2) {}
+  batchMsg('已复制 ' + arr.length + ' 个条目');
+}
+function batchRenameInline(id) {
+  var list = rvaEl('bpList');
+  var el = list && list.querySelector('.bp-item[data-id="' + id + '"] .bp-nm');
+  var it = batchFind(id);
+  if (!el || !it) return;
+  el.innerHTML = '<input class="bp-ren" type="text" maxlength="35">';
+  var inp = el.firstChild;
+  inp.value = it.name; inp.focus(); inp.select();
+  var done = false;
+  function commit(ok) {
+    if (done) return; done = true;
+    if (ok) {
+      it.name = batchLimitName(inp.value);
+      batchSave(); batchHistWrite(it); batchRender();
+    } else batchRender();
+  }
+  inp.onblur = function () { commit(true); };
+  inp.onkeydown = function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+  };
+}
+function batchContextMenu(ev, id) {
+  var menu = rvaEl('bpMenu');
+  if (!menu) return;
+  if (!BATCH.sel[id]) batchSelectOnly(id);
+  menu.innerHTML =
+    '<button type="button" data-act="rename">重命名</button>' +
+    '<button type="button" data-act="export">导出</button>' +
+    '<button type="button" data-act="report">导出分析报告</button>' +
+    '<button type="button" data-act="del">删除</button>' +
+    '<button type="button" data-act="copy">复制 (Ctrl+C)</button>';
+  menu.style.left = Math.min(ev.clientX, window.innerWidth - 180) + 'px';
+  menu.style.top = Math.min(ev.clientY, window.innerHeight - 180) + 'px';
+  menu.classList.add('on');
+  menu.onclick = function (e) {
+    var b = e.target.closest('button[data-act]');
+    if (!b) return;
+    var act = b.getAttribute('data-act');
+    menu.classList.remove('on');
+    if (act === 'rename') batchRenameInline(id);
+    else if (act === 'export') batchExportSelected();
+    else if (act === 'del') batchDeleteSelected();
+    else if (act === 'copy') batchCopySelected();
+    else if (act === 'report') {
+      var it = batchFind(id);
+      if (it) { batchLoadBoard(it); setTimeout(function () { try { rvaExportAnalysis(); } catch (e) {} }, 60); }
+    }
+  };
+}
+function batchHistShow(on) {
+  BATCH.hist = !!on;
+  var ttl = rvaEl('bpTtl'), acts = rvaEl('bpActs'), norm = rvaEl('bpNormActs'),
+      histB = rvaEl('bpHistBtn'), foot = rvaEl('bpFoot'), dateBar = rvaEl('bpDateBar');
+  if (ttl) ttl.textContent = on ? '历史' : '导入';
+  if (acts) acts.hidden = !on;
+  if (norm) norm.hidden = on;
+  if (histB) histB.textContent = on ? '返回' : '历史';
+  if (foot) foot.hidden = on;
+  if (dateBar) dateBar.hidden = !on;
+  batchDateClose();
+  if (on) {
+    try { batchCodeShow(false); } catch (eC) {}
+    try { batchBoardHistory(true); } catch (eBH) {}
+    if (HOST) setTimeout(function () { try { tellHost({ type: 'batchHistList' }); } catch (e) {} }, 280);
+    batchReconcileLists();
+    batchRenderHist();
+  } else {
+    BATCH.histFilter = 'all';
+    batchReconcileLists();
+    batchRender();
+  }
+}
+function batchSelectAll() {
+  if (BATCH.hist) {
+    BATCH.histSel = {};
+    batchHistFiltered().forEach(function (it) { BATCH.histSel[it.date + '/' + it.name] = 1; });
+  } else {
+    BATCH.sel = {};
+    BATCH.items.forEach(function (it) { BATCH.sel[it.id] = 1; });
+  }
+  batchPaintSel();
+}
+function batchClear() {
+  if (!BATCH.items.length) return;
+  BATCH.items = []; BATCH.sel = {}; batchSave(); batchRender(); batchStartBtn();
+  batchMsg('已清除列表');
+}
+function batchSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function batchSelectFirstUnanalyzed() {
+  for (var i = 0; i < BATCH.items.length; i++) if (!BATCH.items[i].analyzed) return BATCH.items[i];
+  return null;
+}
+async function batchRun() {
+  if (BATCH.running) return;
+  if (!BATCH.items.length) { batchMsg('列表为空'); return; }
+  BATCH.running = true; BATCH.pause = false; BATCH.paused = false;
+  BATCH.items.forEach(function (x) { x.running = false; });
+  batchStartBtn(); batchRender();
+  while (!BATCH.pause) {
+    var it = batchSelectFirstUnanalyzed();
+    if (!it) break;
+    it.running = true;
+    batchSelectOnly(it.id);
+    batchLoadBoard(it);
+    batchRender();
+    batchMsg('正在分析：' + it.name);
+    try {
+      if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e0) {} }
+      if (RVA.anaOpen) { try { rvaToggleAna(); } catch (e1) {} }
+      await rvaAnalyzeAll(true);
+      for (var w = 0; w < 600 && RVA.run; w++) await batchSleep(100);
+      if (RVA.lastCompleted && RVA.res && Object.keys(RVA.res).length) {
+        it.res = JSON.parse(JSON.stringify(RVA.res));
+        it.analyzed = true;
+        it.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : it.rule;
+        it.date = it.date || batchDate();
+        batchMarkGameAnalyzed(it);
+        batchSave(); batchHistWrite(it);
+      }
+    } catch (e2) {}
+    it.running = false;
+    batchRender();
+  }
+  BATCH.items.forEach(function (x) { x.running = false; });
+  BATCH.running = false; batchStartBtn(); batchRender();
+  batchMsg(BATCH.pause ? '已暂停，可继续分析' : '批量分析完成');
+}
+function batchToggleRun() {
+  if (BATCH.running) {
+    BATCH.pause = true; BATCH.paused = true;
+    try { RVA.stop = true; LocalAI.stopLane('main'); } catch (e) {}
+    batchStartBtn(); batchMsg('正在暂停…'); return;
+  }
+  BATCH.paused = false;
+  batchRun();
+}
+function batchHistLoad(date, name) {
+  if (HOST) { try { tellHost({ type: 'batchHistRead', date: date, name: name }); } catch (e) {} }
+  batchMsg('正在读取历史：' + name);
+}
+function batchHistDeleteSel() {
+  var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
+  if (!ids.length) return;
+  ids.forEach(function (id) {
+    var it = BATCH.histItems.filter(function (x) { return x.date + '/' + x.name === id; })[0];
+    if (!it || !HOST) return;
+    try { tellHost({ type: 'batchHistDelete', date: it.date, name: it.name }); } catch (e) {}
+  });
+  batchMsg('已请求删除 ' + ids.length + ' 个历史文件');
+}
+function batchHistExportSel() {
+  var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
+  if (!ids.length) { batchMsg('请先选择历史条目'); return; }
+  BATCH.histExportQueue = ids.map(function (id) {
+    var it = BATCH.histItems.filter(function (x) { return x.date + '/' + x.name === id; })[0];
+    return it ? { date: it.date, name: it.name } : null;
+  }).filter(Boolean);
+  var q = BATCH.histExportQueue;
+  if (q.length) batchHistLoad(q[0].date, q[0].name);
+}
+function batchOnHost(d) {
+  if (!d || !d.type) return;
+  if (d.type === 'batchHistList') {
+    BATCH.histItems = Array.isArray(d.items) ? d.items : [];
+    // When a history list has no rule field, first try to recognise it from suffixes in the filename such as '(Renju)'.
+    BATCH.histItems.forEach(function (h) {
+      if (h.rule == null) h.rule = batchRuleFromText(h.name || '');
+    });
+    batchReconcileLists();
+    if (BATCH.hist) batchRenderHist();
+  } else if (d.type === 'batchHistText') {
+    var it = batchParseTsv(d.text, String(d.name || '').replace(/\.tsv$/i, ''));
+    if (BATCH.histExportQueue && BATCH.histExportQueue.length &&
+        BATCH.histExportQueue[0].date === d.date && BATCH.histExportQueue[0].name === d.name) {
+      var q = BATCH.histExportQueue.shift();
+      if (it) batchExportOne(it);
+      if (BATCH.histExportQueue.length) {
+        var nx = BATCH.histExportQueue[0];
+        batchHistLoad(nx.date, nx.name);
+      }
+      return;
+    }
+    if (it) {
+      it.id = 'h:' + d.date + ':' + d.name;
+      it.name = String(d.name || '').replace(/\.tsv$/i, '') || it.name;
+      it.date = d.date;
+      it._histFile = d.name;
+      it._histDate = d.date;
+      if (it.rule == null) it.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+      var hi = null;
+      for (var z = 0; z < BATCH.histItems.length; z++) {
+        var hz = BATCH.histItems[z];
+        if (hz.date === d.date && hz.name === d.name) { hi = hz; break; }
+      }
+      if (hi) {
+        hi.analyzed = it.analyzed;
+        hi.rule = it.rule;
+        hi.code = it.code;
+        hi._mv = it._mv;
+        hi.res = it.res ? JSON.parse(JSON.stringify(it.res)) : null;
+      }
+      batchReconcileLists();
+      batchLoadBoard(it);
+      if (BATCH.hist) batchRenderHist();
+      batchMsg('已载入历史：' + d.name);
+    } else batchMsg('历史文件格式有误：' + d.name);
+  } else if (d.type === 'batchHistDeleted') {
+    if (d.ok) {
+      BATCH.histItems = BATCH.histItems.filter(function (x) { return !(x.date === d.date && x.name === d.name); });
+      delete BATCH.histSel[d.date + '/' + d.name];
+      if (BATCH.hist) batchRenderHist();
+      batchMsg('已删除历史文件');
+    }
+  } else if (d.type === 'batchFolderPicked') {
+    if (!d.path || !BATCH.exportQueue) { BATCH.exportQueue = null; return; }
+    var q2 = BATCH.exportQueue; BATCH.exportQueue = null;
+    q2.forEach(function (it) {
+      try { tellHost({ type: 'batchWriteToFolder', path: d.path, name: batchFileBase(it) + '.csv', data: batchExportData(it) }); } catch (e) {}
+    });
+    batchMsg('正在导出 ' + q2.length + ' 个已分析局面…');
+  } else if (d.type === 'batchFileSaved') {
+    if (d.ok) batchMsg('已导出：' + (d.name || ''));
+  } else if (d.type === 'batchHistSaved') {
+    if (!d.ok) batchMsg('历史保存失败：' + (d.name || ''));
+  } else if (d.type === 'batchClip') {
+    if (BATCH.open) batchInsertCodeText(d.text || '');
+  } else if (d.type === 'tsvSaved') {
+    if (d.ok) batchMsg('CSV 已保存');
+  }
+}
+function batchCodeShow(on) {
+  var w = rvaEl('bpCodeWrap');
+  if (!w) return;
+  w.classList.toggle('on', !!on);
+  var b = rvaEl('bpCodeBtn');
+  if (b) b.textContent = on ? '关闭代码' : '代码';
+  var l = rvaEl('bpCodeLoad');
+  if (l) l.style.display = on ? '' : 'none';
+  if (on) {
+    var c = rvaEl('bpCodeIn');
+    if (c) {
+      var blk = c.lastElementChild;
+      if (!blk) { blk = batchNewBlock(''); c.appendChild(blk); }
+      blk.focus();
+    }
+  }
+}
+function batchReadClipboard() {
+  // navigator.clipboard.readText() throws NotAllowedError when the WebView loses focus;
+  // the desktop edition reads the system clipboard through the host instead, so Ctrl+V always works.
+  if (HOST) {
+    try { tellHost({ type: 'batchClipRead' }); return; } catch (e0) {}
+  }
+  if (navigator.clipboard && navigator.clipboard.readText) {
+    navigator.clipboard.readText().then(function (t) {
+      batchInsertCodeText(t);
+    }).catch(function () { batchMsg('无法读取剪贴板，请重试'); });
+  } else batchMsg('当前环境不支持剪贴板读取');
+}
+function batchCodeNewAfter(cb) {
+  var codeIn = rvaEl('bpCodeIn');
+  if (!codeIn) return null;
+  var nb = batchNewBlock('');
+  if (cb && cb.nextSibling) codeIn.insertBefore(nb, cb.nextSibling);
+  else codeIn.appendChild(nb);
+  try { nb.focus(); } catch (e) {}
+  return nb;
+}
+function batchSanitizeCode(raw, keepPartial) {
+  // Keep only coordinate characters a-o / 0-9; on a repeated coordinate truncate from the repetition, keeping the earlier unique prefix.
+  // Do not strip invalid characters before parsing: that would turn h8x7 into h87; invalid characters must act as coordinate boundaries.
+  var s = String(raw == null ? '' : raw).toLowerCase();
+  var out = '', seen = {}, i = 0;
+  while (i < s.length) {
+    var ch = s.charAt(i);
+    if (ch < 'a' || ch > 'o') { i++; continue; }
+    var j = i + 1, digits = '';
+    while (j < s.length) {
+      var d = s.charAt(j);
+      if (d < '0' || d > '9') break;
+      digits += d; j++;
+    }
+    if (!digits) {
+      // A half-typed coordinate (letter only) is kept while the user continues typing digits
+      if (keepPartial && j === s.length) out += ch;
+      i = j; continue;
+    }
+    var val = parseInt(digits, 10);
+    var valid = digits.length <= 2 && digits.charAt(0) !== '0' && val >= 1 && val <= 15;
+    if (!valid) { i = j; continue; }
+    var key = (ch.charCodeAt(0) - 97) + ',' + (15 - val);
+    if (seen[key]) break;
+    seen[key] = 1;
+    out += ch + String(val);
+    i = j;
+  }
+  return out;
+}
+function batchInsertCodeText(txt) {
+  var codeIn = rvaEl('bpCodeIn');
+  if (!codeIn) return;
+  var parts = String(txt || '').split(/\s+/).filter(Boolean);
+  parts = parts.map(function (p) { return batchSanitizeCode(p, false); }).filter(Boolean);
+  if (!parts.length) { batchMsg('局面代码无效'); return; }
+  var cb = null;
+  try {
+    cb = (document.activeElement && document.activeElement.closest)
+      ? document.activeElement.closest('.bp-cb') : null;
+  } catch (e0) {}
+  if (!cb) cb = codeIn.lastElementChild;
+  if (!cb) { cb = batchNewBlock(''); codeIn.appendChild(cb); }
+  cb.textContent = parts.shift() || '';
+  var ref = cb;
+  parts.forEach(function (p2) {
+    var nb = batchNewBlock(p2);
+    if (ref.nextSibling) codeIn.insertBefore(nb, ref.nextSibling); else codeIn.appendChild(nb);
+    ref = nb;
+  });
+  // After pasting, automatically open the next empty chunk (previous chunk gets a sky-blue dashed outline), cursor left in the empty chunk
+  batchCodeNewAfter(ref);
+  batchMsg('已按空格/换行分成 ' + (parts.length + 1) + ' 块，按「加载」加入列表');
+}
+function rvaBatchInit() {
+  var p = rvaEl('rvaBatchP');
+  if (!p || BATCH._init) return;
+  BATCH._init = true;
+  p.innerHTML =
+    '<div class="bp-top">' +
+      '<div class="bp-src">' +
+        '<div class="bp-src-h"><span class="bp-ttl" id="bpTtl">导入</span>' +
+          '<span class="bp-src-btns" id="bpNormActs">' +
+            '<button type="button" class="bp-btn bp-blue" id="bpFileBtn">文件</button>' +
+            '<button type="button" class="bp-btn bp-blue" id="bpCodeBtn">代码</button>' +
+            '<button type="button" class="bp-btn bp-blue" id="bpCodeLoad" style="display:none">加载</button>' +
+          '</span>' +
+          '<span class="bp-src-btns" id="bpActs" hidden>' +
+            '<button type="button" class="bp-btn bp-blue" id="bpSelAllH">全选</button>' +
+            '<button type="button" class="bp-btn bp-blue" id="bpExpH">导出</button>' +
+            '<button type="button" class="bp-btn bp-blue" id="bpDelH">删除</button>' +
+          '</span>' +
+          '<div class="bp-datebar" id="bpDateBar" hidden>' +
+            '<div class="bp-datewrap" id="bpDateWrap">' +
+              '<button type="button" class="bp-datebtn" id="bpDateBtn">' +
+                '<span id="bpDateTxt">全部</span><span class="bp-caret">▾</span></button>' +
+              '<div class="bp-datepop" id="bpDatePop" hidden></div>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<button type="button" class="bp-hist bp-btn bp-blue" id="bpHistBtn">历史</button>' +
+    '</div>' +
+    '<div class="bp-code" id="bpCodeWrap"><div class="bp-code-in" id="bpCodeIn" contenteditable="true" spellcheck="false"></div></div>' +
+    '<div class="bp-list" id="bpList" tabindex="0"></div>' +
+    '<div class="bp-msg" id="bpMsg"></div>' +
+    '<div class="bp-foot" id="bpFoot">' +
+      '<button type="button" class="bp-btn bp-blue" id="bpExpAll">全部导出</button><span class="grow"></span>' +
+      '<button type="button" class="bp-btn bp-blue" id="bpIndep">独立板块</button><span class="grow"></span>' +
+      '<button type="button" class="bp-btn bp-blue" id="bpSelAll">全选</button>' +
+      '<button type="button" class="bp-btn bp-blue" id="bpClear">清除</button></div>' +
+    '<input type="file" id="bpFileInput" multiple accept=".txt,.tsv,.csv,.json,text/plain,text/csv,application/json" style="display:none">' +
+    '<div class="bp-menu" id="bpMenu"></div>';
+  var codeIn = rvaEl('bpCodeIn');
+  if (codeIn) {
+    codeIn.appendChild(batchNewBlock(''));
+    codeIn.addEventListener('keydown', function (e) {
+      // While entering codes, isolate global board shortcuts (space still handled locally for chunking) to avoid triggering analysis / navigation / deletion.
+      if (e.key !== 'Escape') e.stopPropagation();
+      var cb = e.target.closest ? e.target.closest('.bp-cb') : null;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')) {
+        e.preventDefault();
+        batchReadClipboard();
+        return;
+      }
+      if (!cb) return;
+      if (e.key === 'Enter' && !e.ctrlKey) {
+        e.preventDefault();
+        var c1 = batchSanitizeCode(cb.textContent, false);
+        cb.textContent = c1;
+        if (!c1) return;
+        batchCodeNewAfter(cb);
+      } else if ((e.key === 'Enter' && e.ctrlKey) || e.key === ' ') {
+        e.preventDefault();
+        var c2 = batchSanitizeCode(cb.textContent, false);
+        cb.textContent = c2;
+        if (!c2) return;
+        batchCodeNewAfter(cb);
+      } else if (e.key === 'Backspace' && !cb.textContent) {
+        var prev = cb.previousElementSibling;
+        if (prev) { e.preventDefault(); cb.remove(); prev.focus(); }
+      }
+    });
+    codeIn.addEventListener('paste', function (e) {
+      e.stopPropagation();
+      var txt = '';
+      try { txt = (e.clipboardData || window.clipboardData).getData('text'); } catch (eP) {}
+      e.preventDefault();
+      if (!txt) return;
+      batchInsertCodeText(txt);
+    });
+    // Fallback: when the browser's native paste has already put text into a chunk (possibly with spaces/newlines), split into chunks automatically
+    codeIn.addEventListener('input', function (e) {
+      var cb = e.target && e.target.closest ? e.target.closest('.bp-cb') : null;
+      if (!cb) return;
+      var raw = cb.innerText || cb.textContent || '';
+      if (/\s/.test(raw)) { batchInsertCodeText(raw); return; }
+      var clean = batchSanitizeCode(raw, true);
+      if (clean !== raw) {
+        cb.textContent = clean;
+        try {
+          var rg = document.createRange();
+          rg.selectNodeContents(cb);
+          rg.collapse(false);
+          var sel = window.getSelection();
+          sel.removeAllRanges(); sel.addRange(rg);
+        } catch (eCaret) {}
+      }
+    });
+  }
+  var list = rvaEl('bpList');
+  if (list) {
+    list.addEventListener('click', function (e) {
+      var el = e.target.closest('.bp-item');
+      if (!el) return;
+      if (e.target.closest('.bp-exp')) {
+        var it0 = batchFind(el.getAttribute('data-id'));
+        if (it0) batchExportOne(it0);
+        return;
+      }
+      if (BATCH.hist) {
+        var id = el.getAttribute('data-hid');
+        if (e.ctrlKey || e.metaKey) BATCH.histSel[id] = !BATCH.histSel[id];
+        else if (e.shiftKey && BATCH.anchor) {
+          var a = batchHistIndex(BATCH.anchor), b = batchHistIndex(id);
+          if (a >= 0 && b >= 0) {
+            BATCH.histSel = {};
+            for (var i = Math.min(a, b); i <= Math.max(a, b); i++) {
+              var hi = BATCH.histItems[i]; BATCH.histSel[hi.date + '/' + hi.name] = 1;
+            }
+          }
+        } else { BATCH.histSel = {}; BATCH.histSel[id] = 1; }
+        BATCH.anchor = id; batchPaintSel();
+        batchHistLoad(el.getAttribute('data-date'), el.getAttribute('data-name'));
+        return;
+      }
+      var id2 = el.getAttribute('data-id');
+      if (e.shiftKey && BATCH.anchor) {
+        var ia = batchIndex(BATCH.anchor), ib = batchIndex(id2);
+        if (ia >= 0 && ib >= 0) {
+          BATCH.sel = {};
+          for (var j = Math.min(ia, ib); j <= Math.max(ia, ib); j++) BATCH.sel[BATCH.items[j].id] = 1;
+        }
+      } else if (e.ctrlKey || e.metaKey) {
+        BATCH.sel[id2] = !BATCH.sel[id2]; BATCH.anchor = id2;
+      } else {
+        BATCH.sel = {}; BATCH.sel[id2] = 1; BATCH.anchor = id2;
+      }
+      batchPaintSel();
+      var it = batchFind(id2);
+      if (it) batchLoadBoard(it);
+    });
+    list.addEventListener('dblclick', function (e) {
+      if (BATCH.hist) return;
+      var nm = e.target.closest('.bp-nm');
+      var el = e.target.closest('.bp-item');
+      if (nm && el) { e.preventDefault(); batchRenameInline(el.getAttribute('data-id')); }
+    });
+    list.addEventListener('contextmenu', function (e) {
+      if (BATCH.hist) return;
+      var el = e.target.closest('.bp-item');
+      if (!el) return;
+      e.preventDefault();
+      batchContextMenu(e, el.getAttribute('data-id'));
+    });
+    list.addEventListener('dragover', function (e) { e.preventDefault(); list.classList.add('drop'); });
+    list.addEventListener('dragleave', function () { list.classList.remove('drop'); });
+    list.addEventListener('drop', function (e) {
+      e.preventDefault(); list.classList.remove('drop');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length)
+        batchImportFiles(e.dataTransfer.files);
+    });
+    list.addEventListener('paste', function (e) {
+      if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length) {
+        e.preventDefault(); batchImportFiles(e.clipboardData.files); return;
+      }
+      var t = (e.clipboardData || window.clipboardData).getData('text');
+      if (t) { e.preventDefault(); batchAddCode(t); }
+    });
+    list.addEventListener('mousedown', function (e) {
+      if (e.button !== 0 || BATCH.hist) return;
+      if (e.target.closest('.bp-item') || e.target.closest('button')) return;
+      var r = list.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, box = null, moved = false;
+      var baseSel = e.ctrlKey ? JSON.parse(JSON.stringify(BATCH.sel)) : {};
+      function move(ev) {
+        if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
+        moved = true;
+        if (!box) { box = document.createElement('div'); box.className = 'bp-dragbox'; list.appendChild(box); }
+        var x0 = Math.min(sx, ev.clientX) - r.left + list.scrollLeft,
+            y0 = Math.min(sy, ev.clientY) - r.top + list.scrollTop,
+            x1 = Math.max(sx, ev.clientX) - r.left + list.scrollLeft,
+            y1 = Math.max(sy, ev.clientY) - r.top + list.scrollTop;
+        box.style.left = x0 + 'px'; box.style.top = y0 + 'px';
+        box.style.width = Math.max(1, x1 - x0) + 'px'; box.style.height = Math.max(1, y1 - y0) + 'px';
+        BATCH.sel = JSON.parse(JSON.stringify(baseSel));
+        [].forEach.call(list.querySelectorAll('.bp-item'), function (itEl) {
+          var rr = itEl.getBoundingClientRect();
+          var ix0 = rr.left - r.left + list.scrollLeft, iy0 = rr.top - r.top + list.scrollTop;
+          if (ix0 < x1 && ix0 + rr.width > x0 && iy0 < y1 && iy0 + rr.height > y0)
+            BATCH.sel[itEl.getAttribute('data-id')] = 1;
+        });
+        batchPaintSel();
+      }
+      function up() {
+        document.removeEventListener('mousemove', move);
+        if (box) box.remove();
+        if (!moved) {
+          if (!e.ctrlKey) { BATCH.sel = {}; batchPaintSel(); }
+        }
+        list.focus();
+      }
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up, { once: true });
+    });
+  }
+  var onId = function (id, fn) { var b = rvaEl(id); if (b) b.onclick = fn; };
+  onId('bpFileBtn', function () { var f = rvaEl('bpFileInput'); if (f) f.click(); });
+  onId('bpCodeBtn', function () {
+    var w = rvaEl('bpCodeWrap');
+    batchCodeShow(!(w && w.classList.contains('on')));
+  });
+  onId('bpCodeLoad', batchCodeAddAll);
+  onId('bpHistBtn', function () { batchHistShow(!BATCH.hist); });
+  onId('bpDateBtn', function (e) {
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    var p = rvaEl('bpDatePop');
+    if (!p) return;
+    if (p.hidden) { batchDatePopRender(); p.hidden = false; } else p.hidden = true;
+  });
+  var dp = rvaEl('bpDatePop');
+  if (dp) dp.onclick = function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('.bp-dopt') : null;
+    if (b) batchDatePick(b.getAttribute('data-dv'));
+  };
+  document.addEventListener('click', function (e) {
+    var w = rvaEl('bpDateWrap');
+    if (w && e.target && !w.contains(e.target)) batchDateClose();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') batchDateClose(); });
+  onId('bpSelAllH', batchSelectAll);
+  onId('bpExpH', batchHistExportSel);
+  onId('bpDelH', batchHistDeleteSel);
+  onId('bpSelAll', batchSelectAll);
+  onId('bpExpAll', function () {
+    var arr = BATCH.items.filter(function (it) { return it.analyzed; });
+    if (!arr.length) { batchMsg('没有已分析的条目'); return; }
+    batchExportMany(arr);
+  });
+  onId('bpClear', batchClear);
+  onId('bpIndep', function () { rvaIndepToggle(); });
+  var fi = rvaEl('bpFileInput');
+  if (fi) fi.onchange = function () { batchImportFiles(fi.files); fi.value = ''; };
+  var startB = rvaEl('rvaBatchStart');
+  if (startB) startB.onclick = batchToggleRun;
+  var openB = rvaEl('rvaBatchBtn');
+  if (openB) openB.onclick = function () { batchToggle(); };
+  document.addEventListener('click', function (e) {
+    var m = rvaEl('bpMenu');
+    if (m && m.classList.contains('on') && !m.contains(e.target)) m.classList.remove('on');
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!BATCH.open) return;
+    var t = e.target, tag = (t && t.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || (t && t.isContentEditable)) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); batchSelectAll(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); batchCopySelected(); }
+    else if (e.key === 'Delete') { e.preventDefault(); if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected(); }
+  });
+  try {
+    window.chrome.webview.addEventListener('message', function (ev) {
+      var d = ev.data;
+      if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return; } }
+      batchOnHost(d);
+    });
+  } catch (e) {}
+  batchLoadPref();
+  batchRender();
+  batchStartBtn();
+  var ib0 = rvaEl('bpIndep');
+  if (ib0) ib0.textContent = RVA.indep ? rvaT('indepCancel') : rvaT('indep');
+  var bb0 = rvaEl('rvaBatchBtn');
+  if (bb0) bb0.textContent = BATCH.open ? rvaT('batchCancel') : rvaT('batch');
+}
+function batchIndex(id) {
+  for (var i = 0; i < BATCH.items.length; i++) if (BATCH.items[i].id === id) return i;
+  return -1;
+}
+function batchHistIndex(id) {
+  for (var i = 0; i < BATCH.histItems.length; i++)
+    if (BATCH.histItems[i].date + '/' + BATCH.histItems[i].name === id) return i;
+  return -1;
+}
+function batchAddCode(text) {
+  var codes = String(text || '').split(/\s+/).filter(Boolean);
+  var add = [];
+  codes.forEach(function (c) {
+    c = batchSanitizeCode(c, false);
+    if (!c) return;
+    var mv = [];
+    try { mv = parseCode(c) || []; } catch (e) {}
+    if (mv.length) add.push({ id: batchNewId(), name: batchLimitName(batchNowName()),
+      code: c, _mv: mv, res: null, analyzed: false,
+      rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
+      created: Date.now(), date: batchDate() });
+  });
+  if (!add.length) { batchMsg('局面代码无效'); return; }
+  if (BATCH.items.length + add.length > 500) { batchMsg('局面代码数量过多（最多 500 个）'); return; }
+  add.forEach(function (it) { it.name = batchUniqueName(it.name); BATCH.items.push(it); batchHistWrite(it); });
+  BATCH.hist = false; batchSave(); batchRender(); batchStartBtn();
+  batchMsg('已加入 ' + add.length + ' 个局面');
+}
+function batchCodeAddAll() {
+  var codeIn = rvaEl('bpCodeIn');
+  if (!codeIn) return;
+  var txt = [];
+  [].forEach.call(codeIn.querySelectorAll('.bp-cb'), function (b) {
+    var c = batchSanitizeCode(b.textContent, false);
+    if (c) txt.push(c);
+  });
+  if (!txt.length) { batchMsg('局面代码无效'); return; }
+  batchAddCode(txt.join(' '));
+  codeIn.innerHTML = '';
+  var nb = batchNewBlock('');
+  codeIn.appendChild(nb);
+  try { nb.focus(); } catch (e) {}
+}
+
+// Trend chart for export (a separate high-resolution white-background canvas, bars / curve follow the user's current choice)
+function rvaExportChartPng(en) {
+  var W = 1600, H = 620;
+  var cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  var ctx = cv.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+  var n = G.moves.length;
+  var evalMode = (RVA.show === 'eval');
+  var isBar = (RVA.chart === 'bar');
+  var mode = RVA.mode;
+  var BLACK = '#7a5af8', WHITE = '#4fb8ef';
+  var INK = '#2a2f37', MUTED = '#6b7280', GRID = '#e4e8ef';
+  var padL = 84, padR = 36, padT = 112, padB = 82;
+  var x0 = padL, x1 = W - padR, y0 = padT, y1 = H - padB;
+  var pw = x1 - x0, ph = y1 - y0;
+
+  var vals = [];
+  var maxAbs = 0;
+  for (var i = 1; i <= n; i++) {
+    var d = RVA.res[i] || null;
+    var wr = (d && typeof d.wr === 'number' && isFinite(d.wr)) ? Math.max(0, Math.min(1, d.wr)) : null;
+    var ev = (d && typeof d.ev === 'number' && isFinite(d.ev)) ? d.ev : null;
+    vals.push({ i: i, m: G.moves[i - 1], wr: wr, ev: ev,
+                prob: !!(d && (d.lossWr != null ? d.lossWr >= 0.12 : d.quality === 'bad')) });
+    if (ev != null) maxAbs = Math.max(maxAbs, Math.abs(ev));
+  }
+  var mAbs = Math.max(100, Math.ceil(maxAbs / 100) * 100);
+  function yWin(v) { return y1 - ph * Math.max(0, Math.min(1, v)); }
+  function yEval(v) { var mid = (y0 + y1) / 2; return mid - (v / mAbs) * (ph / 2); }
+  function yOf(v) { return evalMode ? yEval(v) : yWin(v); }
+  function xOf(i) { return x0 + pw * ((i - 0.5) / Math.max(1, n)); }
+
+  // Title
+  ctx.fillStyle = INK;
+  ctx.font = '700 30px "Segoe UI",system-ui,sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(en ? (isBar ? 'Bar chart' : 'Line chart') + ' · ' + (evalMode ? 'Evaluation' : 'Win rate')
+                  : ((isBar ? '柱状图' : '曲线图') + ' · ' + (evalMode ? '评估' : '胜率')), padL, 54);
+  ctx.font = '400 19px "Segoe UI",system-ui,sans-serif';
+  ctx.fillStyle = MUTED;
+  ctx.textAlign = 'right';
+  ctx.fillText(en ? ((mode === 'both' ? 'Black & White' : mode === 'black' ? 'Black only' : 'White only') +
+                     ' · moves 1-' + n)
+                  : ((mode === 'both' ? '黑白' : mode === 'black' ? '只黑' : '只白') +
+                     ' · 第 1-' + n + ' 手'), x1, 54);
+
+  // Legend
+  var lx = padL, ly = 82;
+  function legend(color, txt, x) {
+    ctx.fillStyle = color; ctx.fillRect(x, ly - 12, 16, 16);
+    ctx.fillStyle = INK; ctx.font = '600 18px "Segoe UI",system-ui,sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(txt, x + 24, ly - 4);
+    return x + 32 + ctx.measureText(txt).width;
+  }
+  lx = legend(BLACK, en ? 'Black' : '黑', lx);
+  lx = legend(WHITE, en ? 'White' : '白', lx + 24);
+  ctx.fillStyle = '#ff5a5a'; ctx.beginPath(); ctx.arc(lx + 30, ly - 4, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = INK; ctx.font = '600 18px "Segoe UI",system-ui,sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(en ? 'Problem move' : '问题手', lx + 42, ly - 4);
+
+  // Grid and Y axis
+  var ticks = evalMode ? [-mAbs, -mAbs / 2, 0, mAbs / 2, mAbs] : [0, 0.25, 0.5, 0.75, 1];
+  ticks.forEach(function (tv) {
+    var yy = yOf(tv);
+    ctx.strokeStyle = GRID; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x0, yy + .5); ctx.lineTo(x1, yy + .5); ctx.stroke();
+    ctx.fillStyle = MUTED; ctx.font = '400 16px "Segoe UI",system-ui,sans-serif';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    var lab = evalMode ? ((tv > 0 ? '+' : '') + Math.round(tv)) : (Math.round(tv * 100) + '%');
+    ctx.fillText(lab, x0 - 10, yy);
+  });
+  if (!evalMode) {
+    ctx.strokeStyle = '#9aa4b2'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(x0, y1 + .5); ctx.lineTo(x1, y1 + .5); ctx.stroke();
+  } else {
+    ctx.strokeStyle = '#9aa4b2'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(x0, yOf(0) + .5); ctx.lineTo(x1, yOf(0) + .5); ctx.stroke();
+  }
+
+  var slot = pw / Math.max(1, n);
+  var bw = Math.max(3, Math.min(26, slot * 0.62));
+
+  if (isBar) {
+    if (mode === 'both') {
+      vals.forEach(function (v) {
+        var cx = xOf(v.i);
+        if (evalMode) {
+          if (v.ev == null) return;
+          var zy = yEval(0), yb = yEval(v.ev), yw = yEval(-v.ev);
+          ctx.fillStyle = BLACK; ctx.fillRect(cx - bw / 2, Math.min(zy, yb), bw, Math.abs(yb - zy));
+          ctx.fillStyle = WHITE; ctx.fillRect(cx - bw / 2, Math.min(zy, yw), bw, Math.abs(yw - zy));
+        } else {
+          if (v.wr == null) return;
+          ctx.fillStyle = BLACK; ctx.fillRect(cx - bw / 2, y0, bw, ph * v.wr);
+          ctx.fillStyle = WHITE; ctx.fillRect(cx - bw / 2, y0 + ph * v.wr, bw, ph * (1 - v.wr));
+        }
+      });
+    } else {
+      vals.forEach(function (v) {
+        var want = (mode === 'black' && v.m.c === 1) || (mode === 'white' && v.m.c === 2);
+        if (!want) return;
+        var cx = xOf(v.i);
+        if (evalMode) {
+          if (v.ev == null) return;
+          var mv = (mode === 'white') ? -v.ev : v.ev;
+          var zy = yEval(0), yy = yEval(mv);
+          ctx.fillStyle = (mode === 'white') ? WHITE : BLACK;
+          ctx.fillRect(cx - bw / 2, Math.min(zy, yy), bw, Math.abs(yy - zy));
+        } else {
+          if (v.wr == null) return;
+          var hgt = ph * ((mode === 'white') ? (1 - v.wr) : v.wr);
+          ctx.fillStyle = (mode === 'white') ? WHITE : BLACK;
+          ctx.fillRect(cx - bw / 2, y1 - hgt, bw, hgt);
+        }
+      });
+    }
+    // Top values (sparse at a readable density)
+    var step = Math.max(1, Math.ceil(unitsStep(n, pw)));
+    ctx.font = '700 17px "Segoe UI",system-ui,sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    vals.forEach(function (v) {
+      if (((v.i - 1) % step) !== 0 && v.i !== n) return;
+      var txt = '';
+      if (evalMode) {
+        if (v.ev == null) return;
+        txt = scoreTxt((mode === 'white') ? -v.ev : v.ev);
+      } else {
+        if (v.wr == null) return;
+        txt = Math.round(((mode === 'white') ? 1 - v.wr : v.wr) * 100) + '%';
+      }
+      ctx.fillStyle = (v.m.c === 1) ? BLACK : WHITE;
+      ctx.fillText(txt, Math.max(x0 + 14, Math.min(x1 - 14, xOf(v.i))), y0 - 8);
+    });
+  } else {
+    // Curve: two series for Black / White (filtered by selection)
+    function drawCurve(getVal, color) {
+      ctx.beginPath();
+      var started = false;
+      vals.forEach(function (v) {
+        var val = getVal(v);
+        if (val == null) { started = false; return; }
+        var px = xOf(v.i), py = yOf(val);
+        if (!started) { ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+      });
+      ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.stroke();
+      vals.forEach(function (v) {
+        var val = getVal(v);
+        if (val == null) return;
+        ctx.beginPath(); ctx.arc(xOf(v.i), yOf(val), 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill();
+      });
+    }
+    if (mode !== 'white') {
+      drawCurve(function (v) {
+        if (evalMode) return v.ev;
+        return v.wr;
+      }, BLACK);
+    }
+    if (mode !== 'black') {
+      drawCurve(function (v) {
+        if (evalMode) return (v.ev == null) ? null : -v.ev;
+        return (v.wr == null) ? null : 1 - v.wr;
+      }, WHITE);
+    }
+  }
+
+  // X axis: move numbers
+  var nx = Math.max(1, Math.ceil(n / 18));
+  ctx.fillStyle = MUTED; ctx.font = '400 15px "Segoe UI",system-ui,sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (var mi = 1; mi <= n; mi++) {
+    if ((mi - 1) % nx !== 0 && mi !== n) continue;
+    if (xOf(mi) < x0 + 8 || xOf(mi) > x1 - 8) continue;
+    ctx.fillText(String(mi), xOf(mi), y1 + 10);
+  }
+
+  // Current-move marker (red dashed; explanation goes in the document caption to avoid covering the top values)
+  if (n > 0) {
+    var lastX = xOf(n);
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = '#ff5a5a'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(lastX, y0 - 4); ctx.lineTo(lastX, y1); ctx.stroke();
+    ctx.restore();
+  }
+  // Problem moves: red dots on top of bars / on the curve area, matching the legend
+  vals.forEach(function (v) {
+    if (!v.prob) return;
+    var px = xOf(v.i);
+    ctx.beginPath(); ctx.arc(px, y0 + 7, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff5a5a'; ctx.fill();
+  });
+
+  // Footer
+  ctx.fillStyle = '#9aa4b2'; ctx.font = '400 15px "Segoe UI",system-ui,sans-serif';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+  ctx.fillText('Meter Gomoku · ' + new Date().toISOString().slice(0, 10), W - padR, H - 20);
+  return cv.toDataURL('image/png');
+
+  function unitsStep(count, width) {
+    var sl = width / Math.max(1, count);
+    return Math.max(34 / sl, count / 26, 1);
+  }
+}
+
+function rvaBuildDocx() {
+  var en = (typeof S !== 'undefined' && S.lang === 'en');
+  var n = G.moves.length;
+  var nb = 0, nw = 0, analyzed = 0, depthSum = 0, depthN = 0, depthMax = 0;
+  for (var i = 1; i <= n; i++) {
+    if (G.moves[i - 1].c === 1) nb++; else nw++;
+    if (RVA.res[i]) {
+      analyzed++;
+      var dpD = +RVA.res[i].depth || 0;
+      if (dpD > 0) { depthSum += dpD; depthN++; if (dpD > depthMax) depthMax = dpD; }
+    }
+  }
+  var avgDepth = depthN ? (depthSum / depthN).toFixed(1) : '—';
+  var now = new Date();
+  function z2(v) { return (v < 10 ? '0' : '') + v; }
+  var dateTxt = now.getFullYear() + '-' + z2(now.getMonth() + 1) + '-' + z2(now.getDate()) +
+                ' ' + z2(now.getHours()) + ':' + z2(now.getMinutes());
+  var fileStamp = now.getFullYear() + z2(now.getMonth() + 1) + z2(now.getDate()) + '-' +
+                  z2(now.getHours()) + z2(now.getMinutes());
+
+  var BLACK_C = '6C3FA8';
+  var WHITE_C = '149BD7';
+  var MUTED = '666666';
+
+  // ---- Page 1: title / date / board PNG / position code ----
+  var body = [];
+  body.push(rvaDocxPara([rvaDocxRun('Meter Gomoku', { bold: true, size: 40, color: '1F3A5F' })],
+                        { align: 'center', spaceAfter: 40 }));
+  body.push(rvaDocxPara([rvaDocxRun(en ? 'Review Analysis Report' : '复盘分析报告',
+                                    { bold: true, size: 28, color: '2E5A88' })],
+                        { align: 'center', spaceAfter: 60 }));
+  body.push(rvaDocxPara([rvaDocxRun(dateTxt, { size: 20, color: MUTED })],
+                        { align: 'center', spaceAfter: 140 }));
+  body.push(rvaDocxImage('rIdImg1', 5400000));
+  body.push(rvaDocxPara([
+    rvaDocxRun(rvaRepT('局面代码：', 'Position code: '), { bold: true, size: 20, color: '333333' }),
+    rvaDocxRun(movesToCode(G.moves), { size: 20, font: 'Consolas' })
+  ], { spaceBefore: 80, spaceAfter: 100 }));
+  body.push(rvaDocxPara([
+    rvaDocxRun(rvaRepT('手数统计：', 'Moves: '), { bold: true, size: 20, color: '333333' }),
+    rvaDocxRun(rvaRepT('黑 ' + nb + ' 手 · 白 ' + nw + ' 手 · 已分析 ' + analyzed + ' 手',
+                       'Black ' + nb + ' · White ' + nw + ' · analyzed ' + analyzed),
+               { size: 20, color: '333333' })
+  ], { spaceAfter: 60 }));
+  body.push(rvaDocxPara([rvaDocxRun(rvaOpeningText(en),
+                                    { size: 20, color: '333333' })], { spaceAfter: 60 }));
+  var first3Txt = '';
+  for (var f3 = 0; f3 < Math.min(3, n); f3++) {
+    var fm3 = G.moves[f3];
+    first3Txt += (f3 ? ' · ' : '') +
+      (fm3.c === 1 ? rvaRepT('黑 ', 'B ') : rvaRepT('白 ', 'W ')) +
+      coordName(fm3.x, fm3.y).toUpperCase();
+  }
+  if (first3Txt) {
+    body.push(rvaDocxPara([
+      rvaDocxRun(rvaRepT('前三手：', 'First three: '), { bold: true, size: 20, color: '333333' }),
+      rvaDocxRun(first3Txt, { size: 20, color: '333333' })
+    ], { spaceAfter: 60 }));
+  }
+  body.push(rvaDocxPara([rvaDocxRun(
+    rvaRepT('分析引擎：Rapfi（每手 ' + RVA.secs + ' 秒）· 由 Meter Gomoku 自动生成',
+            'Engine: Rapfi (' + RVA.secs + ' s per move) · generated by Meter Gomoku'),
+    { size: 18, color: MUTED })], { spaceAfter: 0 }));
+  body.push(rvaDocxPageBreak());
+
+  // ---- From page 2: move-by-move table ----
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('逐手分析', 'Move-by-move analysis'),
+                                    { bold: true, size: 30, color: '1F3A5F' })],
+                        { spaceBefore: 0, spaceAfter: 100 }));
+  var borders = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(function (sd) {
+    return '<w:' + sd + ' w:val="single" w:sz="4" w:space="0" w:color="B9C2CC"/>';
+  }).join('') + '</w:tblBorders>';
+  var tbl = ['<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + borders +
+             '<w:tblLayout w:type="fixed"/></w:tblPr>',
+             '<w:tblGrid><w:gridCol w:w="560"/><w:gridCol w:w="600"/><w:gridCol w:w="700"/>' +
+             '<w:gridCol w:w="880"/><w:gridCol w:w="860"/><w:gridCol w:w="1400"/>' +
+             '<w:gridCol w:w="3980"/></w:tblGrid>'];
+  var head = rvaDocxRow([
+    rvaDocxCell(rvaRepT('手数', 'No.'), 560, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('走子', 'Side'), 600, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('坐标', 'Move'), 700, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('胜率', 'Win %'), 880, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('分数', 'Eval'), 860, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('动态变化', 'Change'), 1400, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('详细分析', 'Analysis'), 3980, { bold: true, align: 'center', shade: 'DCEBF7' })
+  ]);
+  tbl.push(head);
+
+  var keyRows = [];
+  var cntGood = 0, cntSteady = 0, cntInacc = 0, cntBlunder = 0;
+  for (var mi = 1; mi <= n; mi++) {
+    var m = G.moves[mi - 1];
+    var d = RVA.res[mi] || null;
+    var mv = rvaMoverVal(d, m);
+    var pj = rvaPrevSameIdx(mi, m.c);
+    var mvp = pj ? rvaMoverVal(RVA.res[pj], G.moves[pj - 1]) : null;
+    var dWr = (mv.wr != null && mvp && mvp.wr != null) ? (mv.wr - mvp.wr) : null;
+    var dEv = (mv.ev != null && mvp && mvp.ev != null) ? (mv.ev - mvp.ev) : null;
+    var chg = [];
+    if (dWr != null) chg.push(rvaRepT('胜率 ', 'Win ') + (dWr >= 0 ? '+' : '') +
+                               (dWr * 100).toFixed(1) + '%');
+    if (dEv != null) chg.push(rvaRepT('分数 ', 'Eval ') + (dEv >= 0 ? '+' : '') + Math.round(dEv));
+    var tag = '';
+    if (dWr != null) {
+      if (dWr >= 0.05) { tag = rvaRepT('好棋', 'Good'); cntGood++; }
+      else if (dWr <= -0.15) { tag = rvaRepT('失误', 'Blunder'); cntBlunder++; }
+      else if (dWr <= -0.05) { tag = rvaRepT('疑问手', 'Inaccuracy'); cntInacc++; }
+      else { tag = rvaRepT('平稳', 'Steady'); cntSteady++; }
+    }
+    var chgTxt = chg.length ? (chg.join(' · ') + (tag ? ' · ' + tag : '')) : '—';
+    var anaTxt = '—';
+    if (d) {
+      var bits = [];
+      if (d.depth) bits.push('d' + d.depth);
+      if (d.nodes) bits.push(rvaFmtNodes(d.nodes));
+      if (d.pv) bits.push(d.pv);
+      anaTxt = bits.length ? bits.join(' · ') : (rvaRepT('已分析', 'Analyzed'));
+    } else {
+      anaTxt = rvaRepT('未分析', 'Not analyzed');
+    }
+    if (chg.length || tag) {
+      keyRows.push({ i: mi, c: m.c, mv: mv, pv: mvp, dWr: dWr, dEv: dEv, tag: tag, line: d && d.pv ? d.pv : '' });
+    }
+    var sideTxt = (m.c === 1) ? rvaRepT('黑', 'Black') : rvaRepT('白', 'White');
+    var rowCol = (m.c === 1) ? BLACK_C : WHITE_C;
+    tbl.push(rvaDocxRow([
+      rvaDocxCell(String(mi), 560, { align: 'center', color: rowCol }),
+      rvaDocxCell([rvaDocxRun(sideTxt, { bold: true, size: 18, color: rowCol })],
+                  600, { align: 'center' }),
+      rvaDocxCell(coordName(m.x, m.y).toUpperCase(), 700, { align: 'center', color: rowCol }),
+      rvaDocxCell(rvaWinTxt(mv.wr), 880, { align: 'center', color: rowCol }),
+      rvaDocxCell(mv.ev == null ? '-' : scoreTxt(mv.ev), 860, { align: 'center', color: rowCol }),
+      rvaDocxCell(chgTxt, 1400, { align: 'left', size: 17, color: rowCol }),
+      rvaDocxCell(anaTxt, 3980, { align: 'left', size: 17, color: rowCol })
+    ]));
+  }
+  tbl.push('</w:tbl>');
+  body.push(tbl.join(''));
+  body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
+
+  // ---- Detailed analysis report ----
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('详细分析报告', 'Detailed report'),
+                                    { bold: true, size: 30, color: '1F3A5F' })],
+                        { spaceBefore: 160, spaceAfter: 100 }));
+
+  var lastD = null, lastI = 0;
+  for (var li = n; li >= 1; li--) {
+    if (RVA.res[li] && typeof RVA.res[li].wr === 'number' && isFinite(RVA.res[li].wr)) {
+      lastD = RVA.res[li]; lastI = li; break;
+    }
+  }
+  var finalWr = lastD ? lastD.wr : null;
+  var finalEv = lastD ? lastD.ev : null;
+  var summary = rvaRepT(
+    '本局共 ' + n + ' 手（黑 ' + nb + ' 手、白 ' + nw + ' 手），其中 ' + analyzed +
+    ' 手有引擎分析结果。每手以「落子后轮到的一方」为分析对象，再换算成黑方胜率 / 黑方分数；表格中的胜率与分数为走子方自己的数值。',
+    'The game has ' + n + ' moves (Black ' + nb + ', White ' + nw + '), ' + analyzed +
+    ' of them with engine results. Each move is analyzed for the side to play after the move, then converted to Black win rate / Black eval; the table shows the mover\'s own values.');
+  body.push(rvaDocxPara([rvaDocxRun(summary, { size: 21, color: '333333' })], { spaceAfter: 100 }));
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT(
+    '统计摘要：已分析 ' + analyzed + ' / ' + n + ' 手，平均深度 ' + avgDepth +
+    '，最大深度 ' + (depthMax || '—') + '；好棋 ' + cntGood + ' 手、平稳 ' + cntSteady +
+    ' 手、疑问手 ' + cntInacc + ' 手、失误 ' + cntBlunder + ' 手。',
+    'Summary: analyzed ' + analyzed + ' / ' + n + ' moves, average depth ' + avgDepth +
+    ', max depth ' + (depthMax || '—') + '; good ' + cntGood + ', steady ' + cntSteady +
+    ', inaccuracies ' + cntInacc + ', blunders ' + cntBlunder + '.'),
+    { size: 20, color: '333333' })], { spaceAfter: 100 }));
+
+  if (finalWr != null) {
+    var lead = rvaRepT('终局评估：黑方胜率 ', 'Final evaluation: Black win rate ');
+    var lead2 = rvaRepT('，黑方分数 ', ', Black eval ');
+    var lead3 = rvaRepT('（第 ' + lastI + ' 手后）。', ' (after move ' + lastI + ').');
+    body.push(rvaDocxPara([
+      rvaDocxRun(lead, { bold: true, size: 21, color: '333333' }),
+      rvaDocxRun(rvaWinTxt(finalWr), { bold: true, size: 21, color: finalWr >= 0.5 ? BLACK_C : WHITE_C }),
+      rvaDocxRun(lead2 + (finalEv == null ? '-' : scoreTxt(finalEv)) + lead3,
+                 { size: 21, color: '333333' })
+    ], { spaceAfter: 100 }));
+
+    var verdict;
+    if (finalWr >= 0.70) verdict = rvaRepT('黑方优势明显，白方需要在中后盘寻找反击机会。',
+                                           'Black is clearly better; White needs a comeback in the middle/late game.');
+    else if (finalWr >= 0.55) verdict = rvaRepT('黑方稍占上风，局面仍有较大变数。',
+                                                'Black is slightly better; the position remains complex.');
+    else if (finalWr >= 0.45) verdict = rvaRepT('双方基本均势，胜负取决于后续的细节处理。',
+                                                'The position is roughly balanced; details will decide the game.');
+    else if (finalWr >= 0.30) verdict = rvaRepT('白方稍占上风，黑方需要更积极的应对。',
+                                                'White is slightly better; Black needs more active play.');
+    else verdict = rvaRepT('白方优势明显，黑方需要寻找战术机会。',
+                           'White is clearly better; Black needs tactical chances.');
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('结论：', 'Conclusion: '),
+                                      { bold: true, size: 21, color: '333333' }),
+                           rvaDocxRun(verdict, { size: 21, color: '333333' })], { spaceAfter: 120 }));
+  } else {
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('尚无分析结果：先在复盘中点「开始分析」，再导出即可得到完整报告。',
+                                               'No analysis results yet: run "Analyze" in the review app, then export again.'),
+                                      { size: 21, color: MUTED })], { spaceAfter: 120 }));
+  }
+
+  keyRows.sort(function (a, b) { return Math.abs(b.dWr || 0) - Math.abs(a.dWr || 0); });
+  var keyTop = keyRows.slice(0, 8);
+  if (keyTop.length) {
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('关键手变化', 'Key move swings'),
+                                      { bold: true, size: 24, color: '1F3A5F' })],
+                          { spaceBefore: 100, spaceAfter: 80 }));
+    keyTop.forEach(function (k) {
+      var m2 = G.moves[k.i - 1];
+      var sideTxt = (m2.c === 1) ? rvaRepT('黑', 'Black') : rvaRepT('白', 'White');
+      var runs = [
+        rvaDocxRun(rvaRepT('第 ' + k.i + ' 手 ', 'Move ' + k.i + ' '), { bold: true, size: 20, color: '333333' }),
+        rvaDocxRun(sideTxt + ' ' + coordName(m2.x, m2.y).toUpperCase(),
+                   { bold: true, size: 20, color: (m2.c === 1) ? BLACK_C : WHITE_C }),
+        rvaDocxRun(en ? ': ' : '：', { size: 20, color: '333333' })
+      ];
+      if (k.pv && k.mv) {
+        runs.push(rvaDocxRun(rvaRepT('胜率 ', 'Win ') +
+                             (k.pv.wr == null ? '-' : rvaWinTxt(k.pv.wr)) + ' → ' +
+                             rvaWinTxt(k.mv.wr) + rvaRepT('，分数 ', ', eval ') +
+                             (k.pv.ev == null ? '-' : scoreTxt(k.pv.ev)) + ' → ' +
+                             (k.mv.ev == null ? '-' : scoreTxt(k.mv.ev)) + (en ? '.' : '。'),
+                             { size: 20, color: '333333' }));
+      } else if (k.mv) {
+        runs.push(rvaDocxRun(rvaRepT('胜率 ', 'Win ') + rvaWinTxt(k.mv.wr) +
+                             rvaRepT('，分数 ', ', eval ') +
+                             (k.mv.ev == null ? '-' : scoreTxt(k.mv.ev)) + (en ? '.' : '。'),
+                             { size: 20, color: '333333' }));
+      }
+      if (k.tag) runs.push(rvaDocxRun(rvaRepT('判定：', 'Verdict: ') + k.tag + (en ? '.' : '。'),
+                                      { size: 20, color: MUTED }));
+      if (k.line) runs.push(rvaDocxRun(rvaRepT(' 引擎路线：', ' Line: ') + k.line,
+                                       { size: 19, color: '555555', font: 'Consolas' }));
+      body.push(rvaDocxPara(runs, { spaceAfter: 90 }));
+    });
+  }
+
+  // ---- End of report ----
+  body.push(rvaDocxPara([rvaDocxRun(
+    rvaRepT('注：胜率为引擎在每手限定时间内的估计值，分数为黑方视角（正数黑优、负数白优）。报告由 Meter Gomoku 自动生成。',
+            'Note: win rates are engine estimates within the per-move time limit; evals are from Black\'s point of view (positive = Black better). Generated by Meter Gomoku.'),
+    { size: 18, color: MUTED })], { spaceBefore: 180, spaceAfter: 0 }));
+
+  // ---- Trend-chart page: landscape, 0.5 cm left/right margins ----
+  var hasChart = (analyzed > 0 && n > 0);
+  if (hasChart) {
+    body.push(rvaDocxSectionPortrait());
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('走势图', 'Trend chart'),
+                                      { bold: true, size: 30, color: '1F3A5F' })],
+                          { align: 'center', spaceAfter: 40 }));
+    var chartDesc = rvaRepT(
+      (RVA.chart === 'bar' ? '柱状图' : '曲线图') + ' · ' + (RVA.show === 'eval' ? '评估' : '胜率') +
+      ' · ' + (RVA.mode === 'both' ? '黑白' : RVA.mode === 'black' ? '只黑' : '只白') +
+      '（第 1-' + n + ' 手，红色虚线标记当前第 ' + n + ' 手）',
+      (RVA.chart === 'bar' ? 'Bar chart' : 'Line chart') + ' · ' + (RVA.show === 'eval' ? 'Evaluation' : 'Win rate') +
+      ' · ' + (RVA.mode === 'both' ? 'Black & White' : RVA.mode === 'black' ? 'Black only' : 'White only') +
+      ' (moves 1-' + n + ', red dashed line marks current move ' + n + ')');
+    body.push(rvaDocxPara([rvaDocxRun(chartDesc, { size: 20, color: MUTED })],
+                          { align: 'center', spaceAfter: 60 }));
+    body.push(rvaDocxImage2('rIdImg2', 10332720, 4003929, 'chart.png', 2));
+  }
+
+  var sect = hasChart
+    ? '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>' +
+      '<w:pgMar w:top="720" w:right="283" w:bottom="720" w:left="283" ' +
+      'w:header="440" w:footer="440" w:gutter="0"/></w:sectPr>'
+    : '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+      '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" ' +
+      'w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>';
+  var doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+    'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+    'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<w:body>' + body.join('') + sect + '</w:body></w:document>';
+
+  var contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Default Extension="xml" ContentType="application/xml"/>' +
+    '<Default Extension="png" ContentType="image/png"/>' +
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+    '</Types>';
+  var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+    '</Relationships>';
+  var docRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/board.png"/>' +
+    '<Relationship Id="rIdImg2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/chart.png"/>' +
+    '</Relationships>';
+
+  var pngUrl = rvaExportBoardPng();
+  var png = rvaU8FromDataUrl(pngUrl);
+  var chartPng = rvaU8FromDataUrl(rvaExportChartPng(en));
+  var zip = rvaZipStore([
+    { name: '[Content_Types].xml', data: new TextEncoder().encode(contentTypes) },
+    { name: '_rels/.rels', data: new TextEncoder().encode(rels) },
+    { name: 'word/document.xml', data: new TextEncoder().encode(doc) },
+    { name: 'word/_rels/document.xml.rels', data: new TextEncoder().encode(docRels) },
+    { name: 'word/media/board.png', data: png },
+    { name: 'word/media/chart.png', data: chartPng }
+  ]);
+  var b64 = rvaB64FromU8(zip);
+  return {
+    name: 'Meter-analysis-' + fileStamp + '.docx',
+    data: 'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,' + b64,
+    bytes: zip.length
+  };
+}
+
+function rvaExportAnalysis() {
+  if (!G.moves.length) { rvaStatus(rvaT('exportEmpty')); return; }
+  var btn = rvaEl('rvaExport');
+  if (btn) btn.disabled = true;
+  rvaStatus(rvaT('exporting'));
+  setTimeout(function () {
+    try {
+      var out = rvaBuildDocx();
+      if (HOST) {
+        tellHost({ type: 'saveDocx', name: out.name, data: out.data });
+      } else {
+        var a = document.createElement('a');
+        a.href = out.data;
+        a.download = out.name;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        rvaStatus(rvaT('exportOk', { p: out.name }));
+      }
+    } catch (e) {
+      rvaStatus(rvaT('exportFail'));
+      rvaLog(rvaRepT('导出失败：', 'Export failed: ') + (e && e.message ? e.message : e), true);
+    }
+    if (btn) btn.disabled = false;
+  }, 20);
+}
+
+function rvaChartCss(name) {
+  try { return getComputedStyle(document.body).getPropertyValue(name).trim() || '#888'; }
+  catch (e) { return '#888'; }
+}
+
+function rvaTraceSmooth(ctx, pts) {
+  if (!pts.length) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  if (pts.length === 1) { ctx.lineTo(pts[0].x + 0.1, pts[0].y); return; }
+  for (var i = 0; i < pts.length - 1; i++) {
+    var p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    ctx.bezierCurveTo(p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6,
+                      p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6,
+                      p2.x, p2.y);
+  }
+}
+
+function rvaNiceMax(v) {
+  if (!(v > 0) || !isFinite(v)) v = 100;
+  var p = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
+  var m = v / p;
+  var k = (m <= 1) ? 1 : (m <= 2) ? 2 : (m <= 2.5) ? 2.5 : (m <= 5) ? 5 : 10;
+  return k * p;
+}
+// Eval Y-axis ticks: show the score directly (large values use K), never the +M mate format
+function rvaAxisScore(v) {
+  var av = Math.abs(v);
+  if (av < 0.5) return '0';
+  var s = (av >= 1000) ? (Math.round(av / 100) / 10 + 'K') : String(Math.round(av));
+  return (v > 0 ? '+' : '-') + s;
+}
+
+function rvaDrawChart() {
+  var cv = rvaEl('rvaChart');
+  if (!cv) return;
+  var vw = (cv.parentElement ? cv.parentElement.clientWidth : 0) || cv.clientWidth || 0;
+  if (vw < 20) vw = 320;
+  var n = rvaAllMoves().length;
+  var MV = rvaAllMoves();
+  rvaRangeEnsure();
+  var lo = n ? RVA.vA : 0, hi = n ? RVA.vB : 0;
+  var units = n ? (hi - lo + 1) : 0;
+  var barBoth = (RVA.chart === 'bar' && RVA.mode === 'both');
+  // Interval window: the canvas fixed-fills the container, no horizontal scroll; up to 225 moves (detached window maximised can show all).
+  var W = Math.round(vw);
+  // Low resolution / short screens: chart scales with window height; in the detached window it fills the height directly
+  var vh = window.innerHeight || 800;
+  var H;
+  if (RVC_MODE) H = Math.max(180, (cv.parentElement ? cv.parentElement.clientHeight : 0) || (vh - 150));
+  else H = (vh < 700) ? 196 : (vh < 800 ? 236 : 276);
+  cv.style.width = W + 'px';
+  cv.style.height = H + 'px';
+  var dpr = Math.max(2, window.devicePixelRatio || 1);
+  var pixW = Math.round(W * dpr), pixH = Math.round(H * dpr);
+  if (cv.width !== pixW) cv.width = pixW;
+  if (cv.height !== pixH) cv.height = pixH;
+  var ctx = cv.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.scale(dpr, dpr);
+
+  var evalMode = (RVA.show === 'eval');
+  var barEvalOnly = (RVA.chart === 'bar' && evalMode && !barBoth);
+  var padL = (barBoth && !evalMode) ? 10 : (evalMode ? 46 : 36);
+  var padR = 12;
+  var padT = (RVA.chart === 'bar') ? (barBoth ? 24 : (evalMode ? 22 : 20)) : 26;
+  var padB = barBoth ? 46 : 44;
+  var x0 = padL, x1 = W - padR, y0 = padT, y1 = H - padB;
+  var pw = Math.max(20, x1 - x0), ph = Math.max(20, y1 - y0);
+  var sub = rvaChartCss('--sub'), border = rvaChartCss('--border');
+
+  function yPct(v) { return y1 - ph * Math.max(0, Math.min(1, v)); }
+
+  // Curve + Show 'Score': reuse the trainer dashboard's fine dynamic Y axis (niceCurveScale + mate-compression band),
+  // the top tick is the rounded max score, consistent with the trainer.
+  var evRange = 100, evStep = 20;
+  if (evalMode) {
+    var mxE = 0;
+    for (var mi = lo; mi <= hi; mi++) {
+      var md = RVA.res[mi];
+      if (!md || typeof md.ev !== 'number' || !isFinite(md.ev)) continue;
+      if (Math.abs(md.ev) > RAPFI_EVAL_MAX) continue;
+      mxE = Math.max(mxE, Math.abs(md.ev));
+    }
+    var ns = niceCurveScale(mxE || 100);
+    evRange = ns.range; evStep = ns.step;
+  }
+  function yEval(v) {
+    if (!isFinite(v)) v = 0;
+    if (Math.abs(v) > RAPFI_EVAL_MAX) {
+      var d = Math.max(0, Math.min(1,
+        (Math.abs(v) - RAPFI_EVAL_MAX) / (RAPFI_MATE - RAPFI_EVAL_MAX)));
+      var band = 0.08 * (1 - d);
+      return y0 + ph * ((v > 0) ? band : (1 - band));
+    }
+    var t = (evRange - v) / (2 * evRange);
+    return y0 + ph * Math.max(0, Math.min(1, t));
+  }
+  function yAxisVal(v) { return evalMode ? yEval(v) : yPct(v); }
+  function yZero() { return evalMode ? yEval(0) : y1; }
+
+  // Horizontal grid: win-rate 0 line thick, 50 line thin; eval 0 line thick
+  ctx.font = '9px sans-serif';
+  ctx.textBaseline = 'middle';
+  var zeroLineDrawn = false;
+  if (!evalMode) {
+    for (var gi = 0; gi <= 4; gi++) {
+      var gv = 1 - gi / 4, gy = yPct(gv);
+      var isZero = (gi === 4);
+      if (isZero) zeroLineDrawn = true;
+      ctx.strokeStyle = isZero ? sub : border;
+      ctx.globalAlpha = isZero ? 0.72 : 1;
+      ctx.lineWidth = isZero ? 1.7 : 1;
+      ctx.beginPath(); ctx.moveTo(x0, gy); ctx.lineTo(x1, gy); ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (!barBoth) {
+        ctx.fillStyle = sub;
+        ctx.textAlign = 'right';
+        ctx.fillText(Math.round(gv * 100) + '%', x0 - 6, gy);
+      }
+    }
+  } else {
+    var nt = Math.max(1, Math.round(evRange / evStep));
+    for (var gk = -nt; gk <= nt; gk++) {
+      var ge = gk * evStep;
+      if (Math.abs(ge) < 1e-9) ge = 0;
+      var gey = yEval(ge);
+      var isZ = (ge === 0);
+      if (isZ) zeroLineDrawn = true;
+      ctx.strokeStyle = isZ ? sub : border;
+      ctx.globalAlpha = isZ ? 0.72 : 1;
+      ctx.lineWidth = isZ ? 1.7 : 1;
+      ctx.beginPath(); ctx.moveTo(x0, gey); ctx.lineTo(x1, gey); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = sub;
+      ctx.textAlign = 'right';
+      ctx.fillText(rvaAxisScore(ge), x0 - 6, gey);
+    }
+  }
+
+  if (!n) {
+    ctx.fillStyle = sub;
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(rvaT('chartEmpty'), (x0 + x1) / 2, (y0 + y1) / 2);
+    RVA.geo = null;
+    rvaRangeSyncUI();
+    return;
+  }
+
+  function xBarAt(i) { return x0 + (pw / Math.max(1, units)) * (i - lo + 0.5); }
+  function xLineAt(i) { return units <= 1 ? x0 + pw / 2 : x0 + pw * ((i - lo) / (units - 1)); }
+  var step = 1;
+  [1, 2, 4, 5, 10, 20].some(function (s) { step = s; return units / s <= 10; });
+  var problems = {};
+  for (var qi = lo; qi <= hi; qi++) {
+    var qd = RVA.res[qi];
+    if (qd && qd.quality && qd.quality !== 'best' && qd.quality !== 'good') problems[qi] = 1;
+  }
+
+  ctx.font = '9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  // Black/white bar chart: move numbers are already under the bars, so do not repeat the global axis when there are few moves; use a stepped axis when dense
+  var perBarNum = barBoth && units <= 20;
+  if (!perBarNum) {
+    var usedX = [];
+    // Draw stepped move numbers first (prioritise 2/4/5 ticks so they are not squeezed out by problem moves)
+    for (var pi = lo; pi <= hi; pi++) {
+      if ((pi - lo) % step !== 0 && pi !== hi) continue;
+      var tx = (RVA.chart === 'bar') ? xBarAt(pi) : xLineAt(pi);
+      usedX.push(tx);
+      ctx.fillStyle = problems[pi] ? '#ff5a5a' : sub;
+      ctx.fillText(String(pi), tx, y1 + 7);
+      if (problems[pi]) {
+        ctx.beginPath();
+        ctx.moveTo(tx - 3, y1 + 3);
+        ctx.lineTo(tx + 3, y1 + 3);
+        ctx.lineTo(tx, y1 - 1);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // Then add problem moves; in a narrow chart keep only those that do not overlap already drawn ticks
+    for (var pj = lo; pj <= hi; pj++) {
+      if (!problems[pj] || ((pj - lo) % step === 0) || pj === hi) continue;
+      var px = (RVA.chart === 'bar') ? xBarAt(pj) : xLineAt(pj);
+      var clash = false;
+      for (var ux = 0; ux < usedX.length; ux++) if (Math.abs(px - usedX[ux]) < 13) { clash = true; break; }
+      if (clash) continue;
+      usedX.push(px);
+      ctx.fillStyle = '#ff5a5a';
+      ctx.fillText(String(pj), px, y1 + 7);
+      ctx.beginPath();
+      ctx.moveTo(px - 3, y1 + 3);
+      ctx.lineTo(px + 3, y1 + 3);
+      ctx.lineTo(px, y1 - 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  RVA.geo = { x0: x0, x1: x1, y0: y0, y1: y1, n: n, lo: lo, hi: hi, units: units,
+              pw: pw, ph: ph, pts: [], step: step };
+
+  rvaRangeSyncUI();
+
+  // In-chart slider: a rounded track + two sky-blue dots at the ends (diameter ~= track thickness).
+  // Shows the last 12 moves by default; drag the dots outward to show more moves (up to 225).
+  // The detached chart window leaves a gap at the bottom as thick as the track.
+  var trackH = 8.75;
+  var sy = RVC_MODE ? (H - trackH * 1.5) : (H - 9);
+  var sx0 = x0 + 2, sx1 = x1 - 2;
+  function sPos(i) {
+    return n <= 1 ? (sx0 + sx1) / 2 : sx0 + (sx1 - sx0) * ((i - 1) / (n - 1));
+  }
+  function rrect(x, y, w, h, r) {
+    if (w < 1) w = 1;
+    r = Math.min(r, h / 2, w / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  ctx.save();
+  rrect(sx0, sy - trackH / 2, sx1 - sx0, trackH, trackH / 2);
+  ctx.fillStyle = 'rgba(127,127,127,.42)';
+  ctx.fill();
+  var hxA = sPos(lo), hxB = sPos(hi);
+  if (hxB > hxA + 1) {
+    rrect(hxA, sy - trackH / 2, hxB - hxA, trackH, trackH / 2);
+    ctx.fillStyle = 'rgba(63,179,240,.52)';
+    ctx.fill();
+  }
+  [hxA, hxB].forEach(function (hx) {
+    ctx.beginPath();
+    ctx.arc(hx, sy, 5.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#3fb3f0';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,255,255,.92)';
+    ctx.stroke();
+  });
+  ctx.restore();
+  RVA.geo.slider = { y: sy, x0: sx0, x1: sx1, h: trackH, r: 6.3 };
+
+  if (RVA.chart === 'line') {
+    var BLK = '#7a5af8', WHT = '#7fd0f7';
+    var ptsB = [], ptsW = [], pts = [];
+    for (var i2 = lo; i2 <= hi; i2++) {
+      var d2 = RVA.res[i2];
+      if (!d2) continue;
+      var xx = xLineAt(i2);
+      var yyB, yyW;
+      if (evalMode) {
+        if (typeof d2.ev !== 'number' || !isFinite(d2.ev)) continue;
+        yyB = yEval(d2.ev); yyW = yEval(-d2.ev);
+      } else {
+        if (typeof d2.wr !== 'number' || !isFinite(d2.wr)) continue;
+        yyB = yPct(d2.wr); yyW = yPct(1 - d2.wr);
+      }
+      ptsB.push({ x: xx, y: yyB });
+      ptsW.push({ x: xx, y: yyW });
+      pts.push({ i: i2, x: xx, yB: yyB, yW: yyW });
+    }
+    RVA.geo.pts = pts;
+    var baseY = evalMode ? yEval(0) : yPct(0.5);
+    function areaFill(pts, color, alpha) {
+      if (pts.length < 2) return;
+      ctx.save();
+      rvaTraceSmooth(ctx, pts);
+      ctx.lineTo(pts[pts.length - 1].x, baseY);
+      ctx.lineTo(pts[0].x, baseY);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha;
+      ctx.fill();
+      ctx.restore();
+    }
+    if (RVA.mode !== 'white') areaFill(ptsB, 'rgba(122,90,248,.16)', 1);
+    if (RVA.mode !== 'black') areaFill(ptsW, 'rgba(127,208,247,.20)', 1);
+    function strokeLine(pts, color) {
+      if (!pts.length) return;
+      ctx.save();
+      rvaTraceSmooth(ctx, pts);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (RVA.mode !== 'white') strokeLine(ptsB, BLK);
+    if (RVA.mode !== 'black') strokeLine(ptsW, WHT);
+
+    // Every move point is labelled with win rate and score; on hover that point and its text enlarge
+    function linePointLabel(p, ser, hot) {
+      var d = RVA.res[p.i];
+      if (!d) return;
+      var wr = (typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
+      var ev = (typeof d.ev === 'number' && isFinite(d.ev)) ? d.ev : NaN;
+      var wrTxt = (wr == null) ? '-' : (Math.round((ser === 'w' ? 1 - wr : wr) * 100) + '%');
+      var evTxt = isFinite(ev) ? scoreTxt(ser === 'w' ? -ev : ev) : '-';
+      var color = (ser === 'b') ? '#a08bff' : '#7fd0f7';
+      var fs = hot ? 9.0 : 7.4;
+      var y = (ser === 'b') ? p.yB : p.yW;
+      var above = (ser === 'b');
+      if (ser === 'b' && y < y0 + 24) above = false;
+      if (ser === 'w' && y + (hot ? 26 : 18) > y1 - 2) above = true;
+      // Dense mode shows only the hovered point's values, avoiding dozens of labels smearing together
+      if (units > 22 && !hot) {
+        ctx.beginPath();
+        ctx.arc(p.x, y, 1.6, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        return;
+      }
+      ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = above ? 'bottom' : 'top';
+      ctx.fillStyle = color;
+      // Pad text with a layer of chart background colour, hiding lines / area behind the glyphs to reduce overlap
+      var halo = rvaChartCss('--chip');
+      function putLineTxt(txt, ty) {
+        ctx.strokeStyle = halo;
+        ctx.lineWidth = hot ? 3.2 : 2.6;
+        ctx.lineJoin = 'round';
+        ctx.strokeText(txt, p.x, ty);
+        ctx.fillText(txt, p.x, ty);
+      }
+      if (hot) {
+        // Hover: enlarge that point's win rate and score together
+        if (above) {
+          putLineTxt(evTxt, y - 19);
+          putLineTxt(wrTxt, y - 9);
+        } else {
+          putLineTxt(wrTxt, y + 9);
+          putLineTxt(evTxt, y + 19);
+        }
+      } else {
+        // Normally label only the currently 'displayed' selected point, avoiding the curve and enlarging the font
+        putLineTxt(evalMode ? evTxt : wrTxt, above ? (y - 8) : (y + 8));
+      }
+      ctx.beginPath();
+      ctx.arc(p.x, y, hot ? 4.2 : 1.9, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      if (hot) {
+        ctx.strokeStyle = 'rgba(255,255,255,.85)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+    var hotI = RVA.hover, hotSer = RVA.hoverSeries;
+    if (RVA.mode !== 'white') {
+      pts.forEach(function (p) { linePointLabel(p, 'b', hotI === p.i && hotSer === 'b'); });
+    }
+    if (RVA.mode !== 'black') {
+      pts.forEach(function (p) { linePointLabel(p, 'w', hotI === p.i && hotSer === 'w'); });
+    }
+    return;
+  }
+
+  // Bar chart (one column per move):
+  // Both colours = each column represents just that move: upper segment Black (violet), lower segment White (sky blue), complementary fill to 100%;
+  // above the column = that mover's own win rate / score; below the column = that move's number (Black violet / White sky blue);
+  // wrap the whole column in a thin rectangle in the mover's colour (very small gap to the column).
+  // Black only / White only = one column per move, drawing only that colour.
+  var BW = '#7a5af8', WW = '#7fd0f7';
+  var BWH = '#5a3ed8', WWH = '#4f9fd0';
+  var slot = pw / Math.max(1, units);
+  var bw = Math.max(2, Math.min(26, slot * 0.58));
+  var hovI = RVA.hover;
+
+  function barSetFont(fs) {
+    ctx.font = '800 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
+  }
+  function barFit(txts, maxW, maxFs) {
+    var fs = maxFs || 8;
+    barSetFont(fs);
+    var w = 0;
+    for (var t = 0; t < txts.length; t++) w = Math.max(w, ctx.measureText(txts[t]).width);
+    while (fs > 5.6 && w > maxW) {
+      fs -= 0.25;
+      barSetFont(fs);
+      w = 0;
+      for (var t2 = 0; t2 < txts.length; t2++) w = Math.max(w, ctx.measureText(txts[t2]).width);
+    }
+    return fs;
+  }
+  function barPut(txt, cx, ty, color, baseline, fs) {
+    if (fs) barSetFont(fs);
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = baseline || 'bottom';
+    ctx.fillText(txt, cx, ty);
+  }
+  function barVal(d, wr, white) {
+    if (!d) return '-';
+    if (evalMode) {
+      return (typeof d.ev === 'number' && isFinite(d.ev)) ? scoreTxt(white ? -d.ev : d.ev) : '-';
+    }
+    return (typeof wr === 'number' && isFinite(wr)) ? (Math.round(wr * 100) + '%') : '-';
+  }
+  // Top value row: score / win rate uniformly at the top of the Y axis (symmetric with move numbers at the bottom).
+  // Only the mouse-selected move gets a thin frame; others show text only. When columns are too close, thin out by step;
+  // once the user widens the adjustable slider (columns get wider) they automatically restore one by one.
+  var valStep = Math.max(1, Math.ceil(30 / Math.max(1, slot)));
+  function barValShown(i, hot) {
+    return hot || (((i - lo) % valStep) === 0) || i === hi;
+  }
+  function barTopChip(txt, cx, color, hot) {
+    if (!txt || txt === '-') return;
+    var maxW = hot ? 48 : Math.max(20, Math.min(48, slot * valStep - 2));
+    var fs = barFit([txt], maxW, hot ? 10.4 : 9.2);
+    barSetFont(fs);
+    var tw = ctx.measureText(txt).width;
+    var tx = Math.max(2 + tw / 2, Math.min(W - 2 - tw / 2, cx));
+    var cy = y0 - 10;
+    if (hot) {
+      var cw = tw + 3.6, chh = 11.4;
+      var bx = Math.max(1, Math.min(W - cw - 1, cx - cw / 2));
+      var by = cy - chh / 2;
+      ctx.save();
+      rrect(bx, by, cw, chh, 2.4);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.95;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(txt, tx, cy + 0.3);
+  }
+
+  if (barBoth) {
+    // One column per move; columns fill complementarily with 'Black violet on top, White sky blue on bottom'
+    var maxLW = Math.max(18, slot - 3);
+    var gap = 2;
+    for (var i4 = lo; i4 <= hi; i4++) {
+      var m4 = MV[i4 - 1];
+      var d4 = RVA.res[i4] || null;
+      var white4 = (m4.c === 2);
+      var col4 = white4 ? WW : BW;
+      var cx4 = xBarAt(i4);
+      var hot4 = (hovI === i4);
+      var wrB4 = (d4 && typeof d4.wr === 'number' && isFinite(d4.wr))
+        ? Math.max(0, Math.min(1, d4.wr)) : null;
+      // That mover's own win rate (Black / White complementary: White 35% <=> Black 65%)
+      var wrM4 = (wrB4 == null) ? null : (white4 ? 1 - wrB4 : wrB4);
+      var evB4 = (d4 && typeof d4.ev === 'number' && isFinite(d4.ev)) ? d4.ev : null;
+
+      if (evalMode) {
+        // Eval: the 0 line stays centred; Black score extends up, White score down (one above, one below from 0)
+        if (evB4 == null) {
+          ctx.fillStyle = 'rgba(127,127,127,.08)';
+          ctx.fillRect(cx4 - bw / 2, y0, bw, ph);
+        } else {
+          var zy4 = yEval(0);
+          var yb4 = yEval(evB4), yw4 = yEval(-evB4);
+          ctx.fillStyle = hot4 ? BWH : BW;
+          ctx.fillRect(cx4 - bw / 2, Math.min(zy4, yb4), bw, Math.abs(yb4 - zy4));
+          ctx.fillStyle = hot4 ? WWH : WW;
+          ctx.fillRect(cx4 - bw / 2, Math.min(zy4, yw4), bw, Math.abs(yw4 - zy4));
+        }
+      } else if (wrB4 == null) {
+        ctx.fillStyle = 'rgba(127,127,127,.08)';
+        ctx.fillRect(cx4 - bw / 2, y0, bw, ph);
+      } else {
+        ctx.fillStyle = hot4 ? BWH : BW;
+        ctx.fillRect(cx4 - bw / 2, y0, bw, ph * wrB4);
+        ctx.fillStyle = hot4 ? WWH : WW;
+        ctx.fillRect(cx4 - bw / 2, y0 + ph * wrB4, bw, ph * (1 - wrB4));
+      }
+
+      // Wrap the whole column in a thin rectangle in the mover's colour (very small gap to the column)
+      ctx.save();
+      ctx.strokeStyle = col4;
+      ctx.lineWidth = hot4 ? 1.1 : 0.8;
+      if (hot4) { ctx.shadowColor = col4; ctx.shadowBlur = 3; }
+      ctx.strokeRect(cx4 - bw / 2 - gap, y0 - gap, bw + gap * 2, ph + gap * 2);
+      ctx.restore();
+
+      // Values: win rate / score uniformly placed in a top row (thin frame), no longer attached to the column end
+      var vTxt4 = '';
+      if (d4) {
+        if (evalMode) {
+          if (evB4 != null) vTxt4 = scoreTxt(white4 ? -evB4 : evB4);
+        } else if (wrM4 != null) {
+          vTxt4 = barVal(d4, wrM4, white4);
+        }
+      }
+      if (vTxt4 && barValShown(i4, hot4)) barTopChip(vTxt4, cx4, col4, hot4);
+
+      // Below the column: move number; when dense, the global axis is already labelled every 4/5 moves, so only label the hovered column here
+      if (perBarNum || hot4) {
+        var fsN4 = barFit([String(i4)], maxLW, hot4 ? 11.4 : 10.2);
+        barPut(String(i4), cx4, y1 + gap + 3, col4, 'top', fsN4);
+      }
+      // Problem moves: a small red dot on top of the column, the move number itself keeps the Black/White side colour
+      if (problems[i4]) {
+        ctx.beginPath();
+        ctx.arc(cx4, y0 + 4, hot4 ? 2.8 : 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#ff5a5a';
+        ctx.fill();
+      }
+    }
+  } else {
+    // Black only / White only: one column per move
+    for (var i3 = lo; i3 <= hi; i3++) {
+      var m3 = MV[i3 - 1];
+      var d3 = RVA.res[i3];
+      var cx3 = xBarAt(i3);
+      var wanted = (RVA.mode === 'black' && m3.c === 1) ||
+                   (RVA.mode === 'white' && m3.c === 2);
+      if (!wanted) continue;
+      var col3 = (RVA.mode === 'white') ? WW : BW;
+      var hov3 = (hovI === i3);
+      // Black only / White only: no whole-column outer frame, no whole-column base groove - only the column body remains
+      if (hov3) {
+        ctx.save();
+        ctx.strokeStyle = col3;
+        ctx.lineWidth = 1;
+        ctx.shadowColor = col3;
+        ctx.shadowBlur = 3;
+        ctx.strokeRect(cx3 - bw / 2 - 2, y0 - 2, bw + 4, ph + 4);
+        ctx.restore();
+      }
+      if (!d3) continue;
+
+      if (evalMode) {
+        var ev3 = (typeof d3.ev === 'number' && isFinite(d3.ev)) ? d3.ev : null;
+        if (ev3 == null) continue;
+        var mv3 = (RVA.mode === 'white') ? -ev3 : ev3;
+        var ze3 = yEval(0), ye3 = yEval(mv3);
+        ctx.fillStyle = hov3 ? (RVA.mode === 'white' ? WWH : BWH) : col3;
+        ctx.fillRect(cx3 - bw / 2, Math.min(ze3, ye3), bw, Math.abs(ye3 - ze3));
+        if (barValShown(i3, hov3)) barTopChip(scoreTxt(mv3), cx3, col3, hov3);
+        continue;
+      }
+
+      if (typeof d3.wr !== 'number' || !isFinite(d3.wr)) continue;
+      var wr = Math.max(0, Math.min(1, d3.wr));
+
+      if (RVA.mode === 'black') {
+        var h1 = ph * wr;
+        ctx.fillStyle = hov3 ? BWH : BW;
+        ctx.fillRect(cx3 - bw / 2, y1 - h1, bw, h1);
+        if (barValShown(i3, hov3)) barTopChip(barVal(d3, wr, false), cx3, col3, hov3);
+      } else {
+        var h2 = ph * (1 - wr);
+        ctx.fillStyle = hov3 ? WWH : WW;
+        ctx.fillRect(cx3 - bw / 2, y1 - h2, bw, h2);
+        if (barValShown(i3, hov3)) barTopChip(barVal(d3, 1 - wr, true), cx3, col3, hov3);
+      }
+    }
+  }
+}
+
+function rvaSetHover(i, part, series) {
+  i = i | 0; part = part || ''; series = series || '';
+  var key = i + '|' + part + '|' + series;
+  if (RVA._hoverKey === key) return;
+  RVA._hoverKey = key;
+  RVA.hover = i; RVA.hoverPart = part; RVA.hoverSeries = series;
+  // Hover info is shown in line 1 of the top fixed info bar; after leaving the chart it returns to the last analyzed move's info
+  RVA.hoverText = i ? rvaInfoTextFor(i) : '';
+  rvaStatusRender();
+  // Chart highlight + dashed frame on the corresponding stone on the board
+  try { paint(); } catch (eP) {}
+  rvaDrawChart();
+}
+
+function rvaHoverFromEvent(ev) {
+  var cv = rvaEl('rvaChart'), g = RVA.geo;
+  RVA.hoverPart = ''; RVA.hoverSeries = '';
+  if (!cv || !g || g.n <= 0 || RVA._chartDrag) return 0;
+  var r = cv.getBoundingClientRect();
+  var mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  if (mx < g.x0 - 8 || mx > g.x1 + 8 || my < 0 || my > cv.clientHeight) return 0;
+  if (g.slider && my > g.slider.y - 10) return 0;
+
+  if (RVA.chart === 'bar') {
+    var units = g.units || g.n;
+    var lo = g.lo || 1;
+    var slot = g.pw / Math.max(1, units);
+    var u = Math.floor((mx - g.x0) / slot);
+    if (u < 0) u = 0;
+    if (u > units - 1) u = units - 1;
+    var i = lo + u;
+    var d = RVA.res[i];
+    if (!d || !rvaWanted(rvaAllMoves()[i - 1])) return 0;
+    RVA.hoverPart = (rvaAllMoves()[i - 1].c === 1) ? 'b' : 'w';
+    RVA.hoverSeries = RVA.hoverPart;
+    return i;
+  }
+
+  // Curve: only enlarge a point and its text when genuinely close to that move point
+  var pts = g.pts || [];
+  var bestD = 1e9, bestI = 0, bestSer = '';
+  for (var k = 0; k < pts.length; k++) {
+    var p = pts[k];
+    if (RVA.mode !== 'white') {
+      var db = Math.sqrt((mx - p.x) * (mx - p.x) + (my - p.yB) * (my - p.yB));
+      if (db < bestD) { bestD = db; bestI = p.i; bestSer = 'b'; }
+    }
+    if (RVA.mode !== 'black') {
+      var dw = Math.sqrt((mx - p.x) * (mx - p.x) + (my - p.yW) * (my - p.yW));
+      if (dw < bestD) { bestD = dw; bestI = p.i; bestSer = 'w'; }
+    }
+  }
+  if (bestI && bestD <= 14) {
+    RVA.hoverPart = bestSer;
+    RVA.hoverSeries = bestSer;
+    return bestI;
+  }
+  return 0;
+}
+
+// ===== Per-move quality: first evaluate the 'position', then compare the actual move with the best move =====
+// Analyse each position only once, to avoid the contradiction where analysing Black move i and White move i+1 separately makes both show 100%.
+function rvaMoverWr(d, m) {
+  if (!d || typeof d.wr !== 'number' || !isFinite(d.wr)) return null;
+  return (m.c === 1) ? d.wr : (1 - d.wr);
+}
+function rvaFindCand(cands, x, y) {
+  for (var i = 0; cands && i < cands.length; i++) {
+    if (cands[i].x === x && cands[i].y === y) return cands[i];
+  }
+  return null;
+}
+function rvaCandWr(c) {
+  if (!c) return null;
+  if (c.wrKnown && typeof c.winrate === 'number' && isFinite(c.winrate)) return c.winrate;
+  var e = evalNum(c.eval);
+  if (isFinite(e)) return scoreWin(e);
+  if (typeof c.winrate === 'number' && isFinite(c.winrate)) return c.winrate;
+  return null;
+}
+function rvaFiveOnBoard(b, m) {
+  if (!m) return 0;
+  var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+  for (var d = 0; d < 4; d++) {
+    var cnt = 1;
+    for (var s = -1; s <= 1; s += 2) {
+      var x = m.x + dirs[d][0] * s, y = m.y + dirs[d][1] * s;
+      while (x >= 0 && x < N && y >= 0 && y < N && b[y][x] === m.c) {
+        cnt++; x += dirs[d][0] * s; y += dirs[d][1] * s;
+      }
+    }
+    if (cnt >= 5) return m.c;
+  }
+  return 0;
+}
+function rvaQualityOf(bestEv, playedEv, lossWr) {
+  var M = RAPFI_MATE - 1000;
+  if (isFinite(bestEv) && isFinite(playedEv)) {
+    // Missing a forced win = losing move; giving away a win (turning a non-loss into a loss) = losing move (above the threshold table)
+    if (bestEv >= M && playedEv < M) return 'losing';
+    if (playedEv <= -M && bestEv > -M) return 'losing';
+    // Both sides have a forced win: count 'won too slowly' as an inaccuracy (KataGo Utility's move-efficiency term)
+    if (bestEv >= M && playedEv >= M) {
+      var dBest = RAPFI_MATE - bestEv, dPlay = RAPFI_MATE - playedEv;
+      if (dPlay > dBest + 5 && (lossWr == null || lossWr < 0.10)) return 'inacc';
+    }
+    // Both sides are lost: giving the win away faster than best is likewise marked an inaccuracy
+    if (bestEv <= -M && playedEv <= -M) {
+      var lBest = RAPFI_MATE - Math.abs(bestEv), lPlay = RAPFI_MATE - Math.abs(playedEv);
+      if (lPlay < lBest - 5 && (lossWr == null || lossWr < 0.10)) return 'inacc';
+    }
+  }
+  if (lossWr == null) return '';
+  if (lossWr >= 0.90) return 'losing';
+  if (lossWr >= 0.30) return 'severe';
+  if (lossWr >= 0.20) return 'blunder';
+  if (lossWr >= 0.10) return 'mistake';
+  if (lossWr >= 0.05) return 'inacc';
+  if (lossWr >= 0.02) return 'good';
+  return 'best';
+}
+function rvaQualityText(q) { return q ? rvaT('q_' + q) : ''; }
+
+// Organise the engine result at position k into 'Black win rate / Black score + best candidate'
+function rvaMakePos(k, r, terminal) {
+  var side = (k % 2 === 0) ? 1 : 2;
+  if (terminal) {
+    return { k: k, side: (terminal === 1) ? 2 : 1, cands: [], best: null, terminal: terminal,
+             wrBlack: (terminal === 1) ? 1 : 0,
+             evBlack: (terminal === 1) ? RAPFI_MATE : -RAPFI_MATE };
+  }
+  var cands = (r && r.candidates) ? r.candidates : [];
+  // Empty board / opening: the engine sometimes returns only a best coordinate with no PV candidates (ok=1, cands=0).
+  // Synthesise a placeholder candidate from best so move 1 can still establish the pre/post position chain.
+  if (!cands.length && r && r.best && r.best.length === 2 &&
+      r.best[0] >= 0 && r.best[1] >= 0) {
+    cands = [{ x: r.best[0], y: r.best[1], winrate: null, wrKnown: false, eval: '',
+               depth: r.depth || 0, nodes: r.nodeCount || 0, line: [] }];
+  }
+  if (!cands.length) return null;
+  cands.forEach(function (c) { if (!c.wrKnown) c.winrate = rvaCandWr(c); });
+  var best = cands[0];
+  var sideUsed = (r && (r.side === 1 || r.side === 2)) ? r.side : side;
+  var bw = rvaCandWr(best);
+  var be = evalNum(best.eval);
+  return { k: k, side: sideUsed, cands: cands, best: best, terminal: 0,
+           wrBlack: (sideUsed === 1) ? bw : (1 - bw),
+           evBlack: (sideUsed === 1) ? be : -be };
+}
+
+// Generate move i's result from 'position before the move k-1' and 'position after the move k'
+function rvaBuildMoveRes(i) {
+  var pre = RVA.pos[i - 1], post = RVA.pos[i];
+  var m = G.moves[i - 1];
+  if (!pre || !post || !m) return null;
+  var bc = rvaFindCand(pre.cands, m.x, m.y);
+  var playedWr = null, playedEv = NaN, playedPv = '', playedDepth = 0, playedNodes = 0;
+  if (bc) {
+    playedWr = rvaCandWr(bc);
+    playedEv = evalNum(bc.eval);
+    playedPv = (bc.line && bc.line.length) ? pvText(bc.line) : '';
+    playedDepth = bc.depth || 0;
+    playedNodes = bc.nodes || 0;
+  } else if (post.terminal) {
+    playedWr = (post.terminal === m.c) ? 1 : 0;
+    playedEv = (post.terminal === m.c) ? RAPFI_MATE : -RAPFI_MATE;
+  } else if (post.best) {
+    // The actual move is not in the candidates: flip back from the opponent's viewpoint using 'the position after the move'
+    playedWr = (typeof post.best.winrate === 'number') ? (1 - post.best.winrate) : null;
+    playedEv = -evalNum(post.best.eval);
+    playedPv = (post.best.line && post.best.line.length) ? pvText(post.best.line) : '';
+    playedDepth = post.best.depth || 0;
+    playedNodes = post.best.nodes || 0;
+  }
+  var bestWr = pre.best ? rvaCandWr(pre.best) : null;
+  var bestEv = pre.best ? evalNum(pre.best.eval) : NaN;
+  var lossWr = (bestWr != null && playedWr != null) ? Math.max(0, bestWr - playedWr) : null;
+  var lossEv = (isFinite(bestEv) && isFinite(playedEv)) ? Math.max(0, bestEv - playedEv) : null;
+  var q = rvaQualityOf(bestEv, playedEv, lossWr);
+  return {
+    i: i, wr: post.wrBlack, ev: post.evBlack,
+    evTxt: isFinite(post.evBlack) ? scoreTxt(post.evBlack) : '-',
+    depth: pre.best ? (pre.best.depth || 0) : 0,
+    nodes: pre.best ? (pre.best.nodes || 0) : 0,
+    pv: (pre.best && pre.best.line && pre.best.line.length) ? pvText(pre.best.line) : '',
+    playedPv: playedPv, playedDepth: playedDepth, playedNodes: playedNodes,
+    bestX: pre.best ? pre.best.x : -1, bestY: pre.best ? pre.best.y : -1,
+    bestWr: bestWr, bestEv: bestEv, playedWr: playedWr, playedEv: playedEv,
+    lossWr: lossWr, lossEv: lossEv, quality: q
+  };
+}
+function rvaCheckProblem(i, m, d) {
+  if (!d || !d.quality) return;
+  if (d.quality === 'best' || d.quality === 'good') return;
+  rvaLog(rvaT('logQuality', {
+    i: i, c: rvaT(m.c === 1 ? 'blackWord' : 'whiteWord'),
+    q: rvaQualityText(d.quality),
+    loss: (d.lossWr == null) ? '-' : (d.lossWr * 100).toFixed(1),
+    bx: (d.bestX >= 0) ? coordName(d.bestX, d.bestY).toUpperCase() : '-'
+  }), true);
+}
+function rvaLogResult(i, m, d, c) {
+  var wrTxt = (typeof d.wr === 'number' && isFinite(d.wr))
+    ? (Math.round(d.wr * 1000) / 10 + '%') : '-';
+  var depth = (c && c.depth) || 0;
+  var nodes = (c && c.nodes) || 0;
+  var pv = (c && c.line && c.line.length) ? pvText(c.line) : '';
+  rvaLog(rvaT('logResult', {
+    i: i, c: rvaT(m.c === 1 ? 'blackWord' : 'whiteWord'), depth: depth,
+    nodes: rvaFmtNodes(nodes), wr: wrTxt, ev: d.evTxt, pv: pv ? ' · ' + pv : ''
+  }));
+}
+
+function rvaRecordAnalysisDone() {
+  try { batchSyncSelected(); } catch (e0) {}
+  try { batchBoardHistory(true); } catch (e1) {}
+  try { rvaSaveGameSoon(); } catch (e2) {}
+}
+
+async function rvaAnalyzeAll(auto) {
+  // When the user clicks Analyze under the board / in the left dock, first pause the batch queue and analyze only the current game
+  if (BATCH.running && !auto) {
+    BATCH.pause = true; BATCH.paused = true;
+    try { batchStartBtn(); batchMsg('已暂停批量分析，当前局面单独分析'); } catch (eB) {}
+  }
+  if (RVA.run) {
+    RVA.stop = true;
+    try { LocalAI.stopLane('main'); } catch (e) {}
+    rvaStatus(rvaT('statusStopping'));
+    rvaSyncPane();
+    return;
+  }
+  if (RVA.anaOpen) {
+    rvaStatus(rvaT('statusAnaOpenPause'));
+    return;
+  }
+  rvaStopLiveAna();
+  var n = G.moves.length;
+  if (!n) { rvaStatus(rvaT('statusBoardEmpty')); return; }
+  var secs = rvaClampSecs(rvaEl('rvaSecs') ? rvaEl('rvaSecs').value : RVA.secs);
+  RVA.secs = secs;
+  var from = rvaClampFrom(rvaEl('rvaFrom') ? rvaEl('rvaFrom').value : RVA.from);
+  RVA.from = from;
+  rvaSavePrefs();
+
+  // Analyse by 'position': k=0 empty board, k=1 after move 1 ... each position is analysed only once.
+  // Move i's displayed value = position value after move i; quality = gap between best move and actual move before the move.
+  var needPos = {};
+  for (var ti = from; ti <= n; ti++) {
+    if (RVA.res[ti]) continue;
+    if (!RVA.pos[ti - 1]) needPos[ti - 1] = 1;
+    if (!RVA.pos[ti]) needPos[ti] = 1;
+  }
+  var todo = Object.keys(needPos).map(Number).sort(function (a, b) { return a - b; });
+  function rvaBuildMissing() {
+    var built = 0;
+    for (var bi = from; bi <= n; bi++) {
+      if (RVA.res[bi] || !G.moves[bi - 1]) continue;
+      var rr = rvaBuildMoveRes(bi);
+      if (!rr) continue;
+      RVA.res[bi] = rr;
+      built++;
+      rvaLogResult(bi, G.moves[bi - 1], rr, (RVA.pos[bi - 1] && RVA.pos[bi - 1].best) || null);
+      rvaCheckProblem(bi, G.moves[bi - 1], rr);
+    }
+    return built;
+  }
+  if (!todo.length) {
+    var built0 = rvaBuildMissing();
+    if (built0) { paint(); rvaDrawChart(); }
+    RVA.lastCompleted = true;
+    rvaSyncPane();
+    rvaStatus(rvaT('statusUpToDate'));
+    rvaRecordAnalysisDone();
+    return;
+  }
+
+  rvaCancelAuto();
+  RVA.run = true; RVA.stop = false;
+  RVA.runStart = Date.now();
+  RVA.lastCompleted = false;
+  rvaStatusTickStart();
+  rvaSyncPane();
+  var done = 0, failed = 0;
+  rvaLog(rvaT(auto ? 'logContinue' : 'logStart') +
+         rvaT('logTodo', { n: todo.length, s: secs }));
+  try {
+    for (var k = 0; k < todo.length; k++) {
+      if (RVA.stop) break;
+      var pos = todo[k];
+      var b = newBoard();
+      for (var q = 1; q <= pos; q++) { var mm = G.moves[q - 1]; b[mm.y][mm.x] = mm.c; }
+      var terminal = 0;
+      if (pos > 0) {
+        var lastM = G.moves[pos - 1];
+        if (lastM && rvaFiveOnBoard(b, lastM)) terminal = lastM.c;
+      }
+      rvaStatus(rvaT('statusProgress', {
+        i: Math.max(1, pos), n: n, k: k + 1, t: todo.length, s: secs
+      }));
+      var pr = null;
+      if (!terminal) {
+        try {
+          // Send the board and clear the TT for each position separately, so the previous position's search state cannot affect this one
+          pr = await LocalAI.analyze({
+            board: b, moveList: [], matchMs: 600000, turnMs: Math.round(secs * 1000), timeUsedMs: 0,
+            dyn: 0, topN: 12, rule: engineRule(), cid: 'rvap-' + pos, lane: 'main',
+            side: (pos % 2 === 0) ? 1 : 2, liveId: LocalAI.nextLiveId(), tag: 'rva',
+            exclusive: true, noPonder: true, clearHash: true
+          }, Math.max(9000, Math.round(secs * 1000) + 9000));
+        } catch (e) {
+          failed++;
+          rvaLog(rvaT('logMoveFail', { i: Math.max(1, pos) }));
+          continue;
+        }
+        if (RVA.stop) break;
+      }
+      var pobj = rvaMakePos(pos, pr, terminal);
+      if (!pobj) {
+        failed++;
+        rvaLog(rvaT('logMoveFail', { i: Math.max(1, pos) }));
+        rvaStatus(rvaT('statusMoveFail', { i: Math.max(1, pos) }));
+        continue;
+      }
+      RVA.pos[pos] = pobj;
+      // Move pos's result = this position after the move
+      if (pos >= from && pos >= 1 && !RVA.res[pos]) {
+        var rr = rvaBuildMoveRes(pos);
+        if (rr) {
+          RVA.res[pos] = rr;
+          done++;
+          paint();
+          rvaDrawChart();
+          rvaLogResult(pos, G.moves[pos - 1], rr, (RVA.pos[pos - 1] && RVA.pos[pos - 1].best) || null);
+          rvaCheckProblem(pos, G.moves[pos - 1], rr);
+          var wrTxt = (rr.wr == null) ? '-' : (Math.round(rr.wr * 100) + '%');
+          rvaStatus(rvaT('statusMoveDone', { i: pos, wr: wrTxt, ev: rr.evTxt }));
+        }
+      }
+    }
+  } finally {
+    var wasStop = RVA.stop;
+    if (RVA.runStart) { RVA.anaMs = (+RVA.anaMs || 0) + (Date.now() - RVA.runStart); RVA.runStart = 0; }
+    RVA.run = false; RVA.stop = false;
+    if (!wasStop) {
+      RVA.everRan = true;
+      RVA.lastCompleted = true;
+    }
+    rvaSyncPane();
+    rvaStatusRender();
+    rvaSetHover(0);
+    var left = rvaMissingIndex();
+    if (wasStop) {
+      rvaStatus(rvaT('statusStoppedShort') + ' · ' + rvaT('logStopped', { n: done }));
+      rvaLog(rvaT('logStopped', { n: done }));
+    } else {
+      var shortTxt = rvaT('statusDoneShort');
+      if (failed) shortTxt += ' · ' + rvaT('failPart', { n: failed });
+      if (left) shortTxt += ' · ' + rvaT('leftPart', { n: left });
+      rvaStatus(shortTxt);
+      rvaLog(rvaT('logDone', { n: done, fail: failed ? rvaT('failPart', { n: failed }) : '' }));
+      // After this game's analysis (started under the board / left dock) finishes, record it in the batch list or history
+      rvaRecordAnalysisDone();
+    }
+  }
+}
+
+function rvaStopLiveAna() {
+  try {
+    if (typeof LIVE_AN !== 'undefined' && LIVE_AN && LIVE_AN.on) {
+      LIVE_AN.on = false;
+      if (typeof liveAnaClear === 'function') liveAnaClear();
+      if (typeof liveAnaUI === 'function') liveAnaUI();
+    }
+  } catch (e) {}
+}
+
+// Evaluate between Start analysis / Restart: insert the main software's whole analysis card below the key row.
+// While expanded, pause review analysis; after collapsing, restore the analysable state.
+function rvaToggleAna(force) {
+  var host = rvaEl('rvaAnaHost');
+  var card = document.querySelector('.card[data-id="analysis"]');
+  var btn = rvaEl('rvaAnaBtn');
+  if (!host || !card) return;
+  var open = (typeof force === 'boolean') ? force : !RVA.anaOpen;
+  RVA.anaOpen = open;
+  if (open) {
+    rvaCancelAuto();
+    if (RVA.run) {
+      RVA.stop = true;
+      try { LocalAI.stopLane('main'); } catch (e) {}
+    }
+    card.hidden = false;
+    card.style.display = '';
+    card.classList.remove('collapsed');
+    host.appendChild(card);
+    var axOld = host.querySelector('.rva-ana-close');
+    if (axOld) axOld.parentNode.removeChild(axOld);
+    host.style.display = 'block';
+    if (btn) { btn.textContent = rvaT('calcClose'); btn.classList.add('on'); }
+    try { if (typeof rtRender === 'function') rtRender(); } catch (e) {}
+    try { paint(); } catch (eP2) {}
+    rvaSyncPane();
+    rvaStatus(rvaT('statusAnaOpen'));
+  } else {
+    rvaStopLiveAna();
+    host.style.display = 'none';
+    if (btn) { btn.textContent = rvaT('calc'); btn.classList.remove('on'); }
+    try { paint(); } catch (eP3) {}
+    rvaSyncPane();
+    rvaStatus(rvaT('statusAnaClosed'));
+  }
+}
+
+function rvaClearAll() {
+  if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e) {} }
+  rvaCancelAuto();
+  RVA.res = {};
+  RVA.pos = {};
+  RVA.everRan = false;
+  RVA.lastCompleted = false;
+  RVA.anaMs = 0; RVA.runStart = 0;
+  RVA.vA = 0; RVA.vB = 0;
+  RVA.scrollN = 0;
+  RVA._hoverKey = ''; RVA.hover = 0; RVA.hoverPart = ''; RVA.hoverSeries = '';
+  G.board = newBoard();
+  G.moves = []; G.redo = []; G.curve = []; G.heat = []; G.nums = [];
+  G.over = false; G.review = null; G.missRings = []; G.navMark = null;
+  try { localStorage.removeItem(RVA_GAME_KEY); } catch (eG) {}
+  try { BATCH.sessName = ''; BATCH.sessDate = ''; BATCH.cur = null; BATCH.curHist = null; } catch (eB) {}
+  RVA._openKey = '';
+  rvaLogClear();
+  rvaLog(rvaT('logCleared'));
+  rvaSyncCode();
+  paint();
+  rvaDrawChart();
+  rvaSyncPane();
+  rvaStatus(rvaT('statusCleared'));
+}
+
+// New game: first save the current position into 'History and batch analysis', then clear the board and start a new game.
+function rvaNewGame() {
+  if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e0) {} }
+  rvaCancelAuto();
+  var had = !!(G.moves && G.moves.length);
+  if (had) {
+    var code = '';
+    try { code = movesToCode(G.moves) || ''; } catch (e1) {}
+    if (code) {
+      var analyzed = !!(RVA.lastCompleted && RVA.res && Object.keys(RVA.res).length);
+      var res = analyzed ? JSON.parse(JSON.stringify(RVA.res)) : null;
+      if (BATCH.cur && batchCurMatches()) {
+        // Already an entry in the list: update its status in place, do not create a duplicate game
+        if (analyzed) { try { batchSyncSelected(); } catch (eS) {} }
+        else {
+          BATCH.cur.res = null; BATCH.cur.analyzed = false;
+          try { batchSave(); batchRender(); } catch (eR2) {}
+        }
+      } else {
+        var it = { id: batchNewId(), name: batchAutoName(), code: code,
+          _mv: G.moves.map(function (m) { return [m.x, m.y, m.c]; }),
+          res: res, analyzed: analyzed,
+          rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
+          created: Date.now(), date: batchDate(), running: false };
+        BATCH.items.unshift(it);
+        try {
+          batchSave(); batchRender(); batchHistWrite(it);
+          batchMsg('已保存上一局：' + it.name + (analyzed ? ' · 已分析' : ' · 未分析'));
+        } catch (eB2) {}
+      }
+    }
+  }
+  rvaClearAll();
+  BATCH.cur = null; BATCH.curHist = null;
+  try { batchRender(); batchStartBtn(); } catch (eB3) {}
+  if (had) rvaStatus(rvaT('statusCleared'));
+}
+
+// ---- Control bar under the board: previous / next / restart / rotate, flip and pan ----
+function rvaNavBack() {
+  if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
+  if (!G.moves.length) return;
+  rvaCancelAuto();
+  var before = G.moves.length;
+  undoOne();
+  if (G.moves.length === before) return;
+  rvaSyncCode(); rvaDrawChart(); rvaSyncPane();
+  rvaSaveGameSoon();
+  rvaStatus(rvaT('statusPlaced', { n: G.moves.length }));
+}
+function rvaNavNext() {
+  if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
+  if (!G.redo.length) return;
+  rvaCancelAuto();
+  var before = G.moves.length;
+  redoOne();
+  if (G.moves.length === before) return;
+  // At move 38 the ring marks move 39, which is not on the board yet (the next entry on the redo stack).
+  // At the end of history (redo empty) do not draw the ring. After panel / chart sync completes, redraw once more so the final frame's position is accurate.
+  var nx = G.redo.length ? G.redo[G.redo.length - 1][0] : null;
+  G.navMark = nx ? { x: nx.x, y: nx.y, c: nx.c } : null;
+  RVA.hover = 0; RVA._hoverKey = ''; RVA.hoverText = ''; RVA.hoverPart = ''; RVA.hoverSeries = '';
+  rvaSyncCode(); rvaDrawChart(); rvaSyncPane();
+  paint();
+  rvaSaveGameSoon();
+  rvaStatusPlaced();
+}
+function rvaLayout(map) {
+  if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
+  if (!G.moves.length) return;
+  // Rotation / flip / shift are isomorphic transforms: each stone's win/loss rate is unchanged, so existing analysis stays valid
+  if (layoutApply(map)) {
+    rvaSyncCode(); rvaDrawChart(); rvaSyncPane(); rvaSaveGameSoon();
+  }
+}
+
+function rvaOnBoardClick(ev) {
+  var rect = els.board.getBoundingClientRect();
+  var hit = cellAt(ev.clientX - rect.left, ev.clientY - rect.top);
+  if (!hit) return;
+  if (G.board[hit.y][hit.x]) return;
+  // Clicking an empty point during analysis: interrupt the current analysis immediately and place the stone, do not swallow the click.
+  if (RVA.run) {
+    RVA.stop = true;
+    try { LocalAI.stopLane('main'); } catch (eStop) {}
+  }
+  rvaCancelAuto();
+  if (!place(hit.x, hit.y)) return;
+  // Draw the board frame right after placing (place already paints), refresh charts / left panel on the next task,
+  // so the first move at startup is not slowed by later redraws.
+  var placedN = G.moves.length;
+  setTimeout(function () {
+    rvaInvalidateFrom(placedN);
+    rvaSyncCode();
+    rvaDrawChart();
+    rvaSyncPane();
+    rvaSaveGameSoon();
+    // Follow only the user's explicit command: no auto-analysis after placing, wait for the user to click Continue.
+    rvaStatusPlaced();
+  }, 0);
+}
+
+function rvcSendCmd(cmd) {
+  if (!HOST || !cmd) return;
+  try { tellHost({ type: 'chartCmd', cmd: cmd }); } catch (e) {}
+}
+function rvcApplySnap(sn) {
+  if (!sn || typeof sn !== 'object') return;
+  RVA._applyingSnap = true;
+  G.moves = [];
+  (sn.moves || []).forEach(function (a) {
+    if (a && a.length >= 3) G.moves.push({ x: a[0] | 0, y: a[1] | 0, c: a[2] | 0 });
+  });
+  RVA.res = sn.res && typeof sn.res === 'object' ? sn.res : {};
+  if (sn.mode === 'both' || sn.mode === 'black' || sn.mode === 'white') RVA.mode = sn.mode;
+  if (sn.chart === 'bar' || sn.chart === 'line') RVA.chart = sn.chart;
+  if (sn.show === 'win' || sn.show === 'eval') RVA.show = sn.show;
+  if (typeof sn.label === 'boolean') RVA.label = sn.label;
+  if (typeof sn.showNum === 'boolean') RVA.showNum = sn.showNum;
+  RVA.run = !!sn.run;
+  RVA.lastCompleted = !!sn.done;
+  RVA.secs = +sn.secs || RVA.secs;
+  RVA.from = +sn.from || 1;
+  RVA.vA = +sn.a || 0; RVA.vB = +sn.b || 0;
+  RVA.rvcSt1 = sn.st1 || '';
+  RVA.rvcSt2 = sn.st2 || '';
+  RVA.rvcSt3 = sn.st3 || '';
+  RVA.rvcLang = (sn.lang === 'en') ? 'en' : 'zh';
+  if (sn.lang === 'en' || sn.lang === 'zh') {
+    S.lang = sn.lang;
+    document.body.setAttribute('data-lang', S.lang);
+  }
+  document.title = 'Chart · Meter Gomoku 4.52';
+  RVA.statusText = RVA.rvcSt1;
+  var lb = rvaEl('rvaLog');
+  if (lb) {
+    lb.innerHTML = '';
+    (sn.log || []).forEach(function (t) {
+      var div = document.createElement('div');
+      div.className = 'rva-log-line';
+      div.textContent = t;
+      lb.appendChild(div);
+    });
+    lb.scrollTop = lb.scrollHeight;
+  }
+  rvaStatusRender();
+  rvaRangeEnsure();
+  rvaRangeClamp();
+  rvaDrawChart();
+  RVA._applyingSnap = false;
+}
+function bootRvc() {
+  var st = {};
+  try { st = JSON.parse(localStorage.getItem('gbcalc.settings.v1') || '{}') || {}; } catch (e0) {}
+  if (st.theme) S.theme = st.theme;
+  if (st.customBase) S.customBase = st.customBase;
+  if (st.cssVars) { S.cssVars = st.cssVars; applyColorVars(st.cssVars); }
+  if (st.lang === 'zh' || st.lang === 'en') S.lang = st.lang;
+  applyFontVars();
+  try { applyColors(); } catch (e1) {}
+  document.body.setAttribute('data-theme', themeKey());
+  document.body.setAttribute('data-lang', S.lang || 'zh');
+  document.body.classList.add('rvc');
+  document.title = 'Chart · Meter Gomoku 4.52';
+
+  // Detached chart window: top info bar + the whole chart (including the in-chart slider), no keys / log.
+  document.body.innerHTML =
+    '<div class="rvc-only"><div class="rvc-head">' +
+    '<div class="rvc-info" id="rvcInfo"></div>' +
+    '<button type="button" class="rvc-pin" id="rvcPin" title="固定在最前">固定</button>' +
+    '</div><div class="rvc-canvas"><canvas id="rvaChart"></canvas></div></div>';
+  var rvcPin = rvaEl('rvcPin');
+  if (rvcPin) rvcPin.addEventListener('click', function () {
+    var on = !rvcPin.classList.contains('on');
+    rvcPin.classList.toggle('on', on);
+    rvcPin.title = on ? '取消固定（当前浮在最前）' : '固定在最前';
+    if (HOST) {
+      try { window.chrome.webview.postMessage({ type: 'chartPin', on: on }); } catch (eP) {}
+    }
+  });
+  rvaBindChart();
+  window.addEventListener('resize', function () { rvaDrawChart(); });
+  if (HOST) {
+    window.chrome.webview.addEventListener('message', function (ev) {
+      var m = ev.data; if (!m) return;
+      if (m.type === 'chartSync') rvcApplySnap(m.snap);
+    });
+    window.chrome.webview.postMessage({ type: 'ready', theme: themeKey(), bg: pageBgHex(), lang: S.lang });
+  }
+  bootDone();
+}
+
+function bootReviewAnalyze() {
+  try {
+    var st = JSON.parse(localStorage.getItem('gbcalc.settings.v1') || '{}');
+    if (st && (st.theme === 'light' || st.theme === 'dark' || st.theme === 'custom')) S.theme = st.theme;
+    if (st && (st.customBase === 'light' || st.customBase === 'dark')) S.customBase = st.customBase;
+    if (st && st.boardColor) S.boardColor = st.boardColor;
+    if (st && st.pageBgColor) S.pageBgColor = st.pageBgColor;
+    if (st && st.customColors) S.customColors = st.customColors;
+    if (st && st.cssVars) { S.cssVars = st.cssVars; applyColorVars(st.cssVars); }
+    if (st && st.uiFont) S.uiFont = st.uiFont;
+    if (st && (st.lang === 'zh' || st.lang === 'en')) S.lang = st.lang;
+    if (st && (st.rule === 0 || st.rule === 1 || st.rule === 2)) S.rule = st.rule;
+    else { var rg = loadRuleGlobal(); if (rg !== null) S.rule = rg; }
+    if (st && typeof st.showNum === 'boolean') RVA.showNum = st.showNum;
+    if (st && typeof st.previewOn === 'boolean') S.previewOn = st.previewOn;
+    if (st && typeof st.undoMark === 'boolean') S.undoMark = st.undoMark;
+    if (st && typeof st.coordOn === 'boolean') RVA.coordOn = st.coordOn;
+  } catch (e) {}
+  applyFontVars();
+  try { applyColors(); } catch (eC) {}
+  document.body.setAttribute('data-theme', themeKey());
+  document.body.classList.add('rva');
+  document.title = 'Review and analyze · Meter Gomoku Review';
+
+  S.mode = 'place';
+  S.aiB = false; S.aiW = false;
+  S.rvNum = true;
+  S.showNum = true;
+  S.paused = false;
+
+  grab();
+  if (!G.board) G.board = newBoard();
+  G.moves = []; G.redo = []; G.curve = []; G.heat = []; G.nums = [];
+  G.review = null; G.missRings = []; G.over = false;
+
+  if (els.dockL) {
+    els.dockL.classList.add('has');
+    els.dockL.style.setProperty('--dock-w', '324px');
+    els.dockL.innerHTML = RVA_PANE_HTML;
+  }
+  rvaLoadPrefs();
+  try { applyLang(); } catch (eL) {}
+  rvaApplyLang();
+  // Restore the board as early as possible and let it display first: the first move after startup need not wait for full init
+  try { if (rvaRestoreGame()) rvaSyncCode(); } catch (eRg) {}
+  rvaSyncCode();
+  layoutBoard();
+  paint();
+  els.board.addEventListener('click', rvaOnBoardClick);
+  rvaApplyShowOptions();
+  rvaBindChart();
+  var bsR = document.getElementById('btn_settings');
+  if (bsR) bsR.onclick = function (e) { e.stopPropagation(); openSettingsWindow(); };
+  var bsetR = document.getElementById('btn_set');
+  if (bsetR && !bsetR.onclick) bsetR.onclick = function (e) { e.stopPropagation(); openSettingsWindow(); };
+
+  LocalAI.boot();
+  enginePrefEnsure();
+  enginePrefApplyToS();
+  applyEngineConfig();
+  // The main software's Evaluate card: wire up button events first, move the whole block to the left panel when expanded
+  try { wireAnalysis(); } catch (eWireAna) {}
+
+  [].forEach.call(document.querySelectorAll('#rvaMode button'), function (b) {
+    b.onclick = function () {
+      RVA.mode = b.getAttribute('data-rvam') || 'both';
+      RVA._hoverKey = ''; RVA.hover = 0; RVA.hoverPart = ''; RVA.hoverSeries = '';
+      rvaSavePrefs(); rvaSyncPane(); paint(); rvaDrawChart(); rvaBroadcastSoon();
+    };
+  });
+  [].forEach.call(document.querySelectorAll('#rvaChartMode button'), function (b) {
+    b.onclick = function () {
+      RVA.chart = b.getAttribute('data-rvac') === 'line' ? 'line' : 'bar';
+      RVA._hoverKey = ''; RVA.hover = 0; RVA.hoverPart = ''; RVA.hoverSeries = '';
+      rvaSavePrefs(); rvaSyncPane(); paint(); rvaDrawChart(); rvaBroadcastSoon();
+    };
+  });
+  [].forEach.call(document.querySelectorAll('#rvaShow button'), function (b) {
+    b.onclick = function () {
+      RVA.show = b.getAttribute('data-rvas') === 'eval' ? 'eval' : 'win';
+      rvaSavePrefs(); rvaSyncPane(); paint(); rvaDrawChart(); rvaBroadcastSoon();
+    };
+  });
+  [].forEach.call(document.querySelectorAll('#rvaRule button'), function (b) {
+    b.onclick = function () {
+      var r = +b.getAttribute('data-rvar');
+      if (r !== 0 && r !== 1 && r !== 2) r = 0;
+      if (r === +S.rule) return;
+      if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (eR) {} }
+      if (BATCH.running) { BATCH.pause = true; BATCH.paused = true; try { batchStartBtn(); } catch (eBP) {} }
+      rvaCancelAuto();
+      S.rule = r;
+      rvaSaveRuleSetting(r);
+      // Rule changed: evaluations of the same position are no longer comparable, clear the analysis cache
+      RVA.pos = {}; RVA.res = {};
+      RVA.anaMs = 0; RVA.runStart = 0;
+      RVA.lastCompleted = false; RVA.everRan = false;
+      RVA._hoverKey = ''; RVA.hover = 0; RVA.hoverPart = ''; RVA.hoverSeries = '';
+      RVA.hoverText = '';
+      rvaSyncPane(); paint(); rvaDrawChart();
+      rvaStatus(rvaT('ruleChanged'));
+    };
+  });
+  var detB = rvaEl('rvaDetach');
+  if (detB) detB.onclick = function () { rvaOpenDetached(); };
+  try { rvaBatchInit(); } catch (eBI) {}
+  var numSw = rvaEl('rvaShowNum');
+  if (numSw) numSw.onclick = function () {
+    RVA.showNum = !RVA.showNum;
+    rvaSavePrefs(); rvaSyncPane(); paint();
+  };
+  var labSw = rvaEl('rvaLabelSw');
+  if (labSw) labSw.onclick = function () {
+    RVA.label = !RVA.label;
+    rvaSavePrefs(); rvaSyncPane(); paint();
+  };
+  var moreB = rvaEl('rvaMore');
+  if (moreB) moreB.onclick = function () {
+    // Same Settings window as the main software (review edition: no Game and no Window-Card-Display sections)
+    if (HOST) { try { tellHost({ type: 'openSettings' }); } catch (eM) {} }
+    else { try { window.open('calc.html?set=1&rva=1', '_blank', 'width=512,height=900'); } catch (eM2) {} }
+  };
+  var cpB = rvaEl('rvaCopy');
+  if (cpB) cpB.onclick = rvaCopyCode;
+  var psB = rvaEl('rvaPaste');
+  if (psB) psB.onclick = rvaPasteCode;
+  var codeTa = rvaEl('rvaCode');
+  if (codeTa) {
+    codeTa.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        rvaApplyCodeText(codeTa.value);
+      }
+    });
+    // Paste directly into the code box: by default load the board as soon as pasting completes
+    codeTa.addEventListener('paste', function () {
+      setTimeout(function () { rvaApplyCodeText(codeTa.value); }, 0);
+    });
+  }
+  var secEl = rvaEl('rvaSecs'), fromEl = rvaEl('rvaFrom');
+  if (secEl) {
+    secEl.onchange = function () {
+      RVA.secs = rvaClampSecs(secEl.value);
+      secEl.value = String(RVA.secs);
+      rvaSavePrefs();
+    };
+  }
+  if (fromEl) {
+    fromEl.onchange = function () {
+      RVA.from = rvaClampFrom(fromEl.value);
+      fromEl.value = String(RVA.from);
+      rvaSavePrefs();
+    };
+  }
+  var runB = rvaEl('rvaRun');
+  if (runB) runB.onclick = function () { rvaAnalyzeAll(); };
+  var anaB = rvaEl('rvaAnaBtn');
+  if (anaB) anaB.onclick = function () { rvaToggleAna(); };
+  var clrB = rvaEl('rvaClear');
+  if (clrB) clrB.onclick = rvaClearAll;
+
+  // ---- Review control bar under the board (same buttons as the trainer) ----
+  var rfoot = rvaEl('rvaFoot');
+  if (rfoot) rfoot.hidden = false;
+  var rRun = rvaEl('rvaBoardRun');
+  if (rRun) rRun.onclick = function () { rvaAnalyzeAll(); };
+  var rPrev = rvaEl('rvaPrev');
+  if (rPrev) rPrev.onclick = rvaNavBack;
+  var rNext = rvaEl('rvaNext');
+  if (rNext) rNext.onclick = rvaNavNext;
+  var rRst = rvaEl('rvaRestart');
+  if (rRst) rRst.onclick = rvaNewGame;
+  var rExp = rvaEl('rvaExport');
+  if (rExp) rExp.onclick = rvaExportAnalysis;
+  var rRot = rvaEl('rvaRot');
+  if (rRot) rRot.onclick = function () { rvaLayout(ROT_CW); };
+  var rMir = rvaEl('rvaMirror'), rShf = rvaEl('rvaShift');
+  var mirPop = rvaEl('rvaMirrorPop'), shfPop = rvaEl('rvaShiftPop');
+  if (rMir) rMir.onclick = function (e) {
+    e.stopPropagation();
+    if (shfPop) shfPop.hidden = true;
+    if (mirPop) mirPop.hidden = !mirPop.hidden;
+  };
+  if (rShf) rShf.onclick = function (e) {
+    e.stopPropagation();
+    if (mirPop) mirPop.hidden = true;
+    if (shfPop) shfPop.hidden = !shfPop.hidden;
+  };
+  var rvaMv = { rvaMvFv: FLIP_H, rvaMvFh: FLIP_V, rvaMvD1: DIAG_1, rvaMvD2: DIAG_2,
+                rvaMvLeft: SHIFT_L, rvaMvUp: SHIFT_U, rvaMvDown: SHIFT_D, rvaMvRight: SHIFT_R };
+  [].forEach.call(Object.keys(rvaMv), function (id) {
+    var b = rvaEl(id);
+    if (b) b.onclick = function () { rvaLayout(rvaMv[id]); };
+  });
+  var mvCl = rvaEl('rvaMvClose');
+  if (mvCl) mvCl.onclick = function () { if (mirPop) mirPop.hidden = true; };
+  var shCl = rvaEl('rvaShiftClose');
+  if (shCl) shCl.onclick = function () { if (shfPop) shfPop.hidden = true; };
+  document.addEventListener('click', function (e) {
+    if (mirPop && !mirPop.hidden && !mirPop.contains(e.target) && e.target !== rMir) mirPop.hidden = true;
+    if (shfPop && !shfPop.hidden && !shfPop.contains(e.target) && e.target !== rShf) shfPop.hidden = true;
+  });
+  // Restore last review: rule + board moves + existing analysis (restored early at startup, here only refresh the panel)
+  rvaSyncPane();
+
+  els.board.addEventListener('contextmenu', function (ev) {
+    ev.preventDefault();
+    if (RVA.run) { rvaStatus(rvaT('statusRunUndo')); return; }
+    if (!G.moves.length) return;
+    rvaCancelAuto();
+    undoOne();
+    rvaSyncCode();
+    rvaDrawChart();
+    rvaSyncPane();
+    rvaSaveGameSoon();
+    rvaStatus(rvaT('statusPlaced', { n: G.moves.length }));
+  });
+  bindBoardHover();
+  window.addEventListener('beforeunload', function () { if (RVA_MODE) { try { rvaSaveGameNow(); } catch (eBU) {} } });
+  document.addEventListener('visibilitychange', function () {
+    if (RVA_MODE && document.visibilityState === 'hidden') { try { rvaSaveGameNow(); } catch (eVI) {} }
+  });
+  window.addEventListener('resize', function () {
+    fitFont(); layoutBoard(); rvaDrawChart();
+    try { if (RVA.indep) { rvaIndepAutoFit(); rvaIndepLayout(); } } catch (eIL) {}
+  });
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      fitFont(); layoutBoard(); rvaDrawChart();
+      try { if (RVA.indep) { rvaIndepAutoFit(); rvaIndepLayout(); } } catch (eIL2) {}
+    }).observe(els.boardWrap);
+  }
+  window.addEventListener('keydown', function (e) {
+    if (!RVA_MODE) return;
+    var t = e.target;
+    var inField = !!(t && t.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName));
+    var k = String(e.key).toLowerCase();
+    // Ctrl+C / Ctrl+V: copy / paste a set-up position directly, no need to click the code box buttons
+    if (!inField && e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (k === 'c') { e.preventDefault(); rvaCopyCode(); return; }
+      if (k === 'v') { e.preventDefault(); rvaPasteCode(); return; }
+    }
+    if (inField || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault();
+      rvaAnalyzeAll();
+      return;
+    }
+    if (RVA.run) return;
+    if (e.key === 'ArrowLeft' || k === 'a') { e.preventDefault(); rvaNavBack(); return; }
+    if (e.key === 'ArrowRight' || k === 'd') { e.preventDefault(); rvaNavNext(); return; }
+    if (e.key === 'ArrowUp' || k === 'w') {
+      e.preventDefault();
+      for (var w5 = 0; w5 < 5 && G.redo.length; w5++) rvaNavNext();
+      return;
+    }
+    if (e.key === 'ArrowDown' || k === 's') {
+      e.preventDefault();
+      for (var s5 = 0; s5 < 5 && G.moves.length; s5++) rvaNavBack();
+      return;
+    }
+    if (k === 'n') { e.preventDefault(); rvaClearAll(); return; }
+    if (k === 'q') { e.preventDefault(); rvaLayout(ROT_CCW); return; }
+    if (k === 'e') { e.preventDefault(); rvaLayout(ROT_CW); return; }
+    if (k === 'z') {
+      e.preventDefault();
+      RVA.showNum = !RVA.showNum;
+      rvaPersistShow(); rvaSavePrefs(); rvaSyncPane(); paint();
+      return;
+    }
+    if (k === 'x') {
+      e.preventDefault();
+      RVA.coordOn = RVA.coordOn === false;
+      rvaPersistShow(); paint();
+      return;
+    }
+    if (k === 'c') {
+      e.preventDefault();
+      RVA.label = !RVA.label;
+      rvaSavePrefs(); rvaSyncPane(); paint();
+      return;
+    }
+  });
+
+  if (HOST) {
+    window.chrome.webview.addEventListener('message', function (ev) {
+      var m = ev.data; if (!m) return;
+      if (m.type === 'engineOut' || m.type === 'engineAck' || m.type === 'engineAsk') {
+        try { LocalAI.relay(m); } catch (eRly) {}
+        return;
+      }
+      if (m.type === 'host') {
+        G.host = { cpu: m.cpu || 4, threadsDefault: m.threadsDefault || 2, threadsMax: m.threadsMax || 3,
+          memMB: m.memMB || 0, native: !!m.native, userThreads: m.userThreads | 0,
+          userHashMB: m.userHashMB | 0, physCores: m.physCores || 0, memAvailMB: m.memAvailMB || 0,
+          cpuName: m.cpuName || '', variant: m.variant || '' };
+        return;
+      }
+      if (m.type === 'clip') {
+        rvaApplyCodeText(m.text || '');
+        return;
+      }
+      if (m.type === 'chartCmd') {
+        rvaChartCmdApply(m.cmd);
+        return;
+      }
+      if (m.type === 'chartReady') {
+        if (RVA.detachTimer) { clearTimeout(RVA.detachTimer); RVA.detachTimer = 0; }
+        rvaSetChartWin(true);
+        return;
+      }
+      if (m.type === 'chartClosed') {
+        if (RVA.detachTimer) { clearTimeout(RVA.detachTimer); RVA.detachTimer = 0; }
+        rvaSetChartWin(false);
+        return;
+      }
+      if (m.type === 'docxSaved') {
+        if (m.ok) {
+          rvaStatus(rvaT('exportOk', { p: m.path || '' }));
+          rvaLog(rvaT('exportOk', { p: m.path || '' }));
+        } else {
+          rvaStatus(rvaT('exportFail'));
+        }
+        return;
+      }
+      if (m.type === 'uiTheme') {
+        S.theme = (m.theme === 'light') ? 'light' : 'dark';
+        document.body.setAttribute('data-theme', S.theme);
+        if (m.cssVars !== undefined) { S.cssVars = m.cssVars || null; applyColorVars(S.cssVars); }
+        if (m.lang === 'zh' || m.lang === 'en') S.lang = m.lang;
+        if (RVA.uiLang !== S.lang) {
+          try { applyLang(); } catch (eL) {}
+          try { rvaApplyLang(); } catch (eL2) {}
+        }
+        paint(); rvaDrawChart();
+      } else if (m.type === 'setSync') {
+        try { setPatchApply(m.patch || null); } catch (eS) {}
+        // Display options: switches in Settings sync immediately to the review UI
+        if (typeof S.showNum === 'boolean' && !!RVA.showNum !== !!S.showNum) {
+          RVA.showNum = !!S.showNum;
+          rvaSyncPane();
+        }
+        if (typeof S.coordOn === 'boolean') RVA.coordOn = S.coordOn;
+        try { rvaApplyShowOptions(); } catch (eSO) {}
+        try { paint(); } catch (eSP) {}
+        try { rvaDrawChart(); } catch (eSD) {}
+        // Language can only be changed in Settings; whichever listener applies the patch first, if it differs from the review window's current language, refresh the whole block
+        if (RVA.uiLang !== S.lang) {
+          try { rvaApplyLang(); } catch (eL) {}
+          try { paint(); } catch (eP) {}
+          try { rvaDrawChart(); } catch (eC) {}
+        }
+      }
+    });
+    window.chrome.webview.postMessage({ type: 'ready', theme: themeKey(), bg: pageBgHex(), lang: S.lang });
+  } else {
+    rvaStatus(rvaT('statusBrowser'));
+  }
+  layoutBoard();
+  rvaDrawChart();
+  rvaSyncCode();
+  rvaStatus(rvaT('statusHint'));
+  // The detached chart window was still open when review was last closed: restore silently (main window hides the chart, chart window shows itself)
+  try {
+    if (localStorage.getItem(RVA_CHART_KEY) === '1' && HOST) {
+      setTimeout(function () { try { tellHost({ type: 'openChart' }); } catch (eCw) {} }, 260);
+    }
+  } catch (eCw2) {}
+  bootDone();
+}
+
+try {
+  window.__rvaProbe = {
+    snap: function () {
+      return { moves: G.moves.length, run: RVA.run, stop: RVA.stop,
+               mode: RVA.mode, chart: RVA.chart, show: RVA.show, secs: RVA.secs,
+               from: RVA.from, results: Object.keys(RVA.res).length };
+    },
+    drop: function (x, y) { return place(x, y, false); },
+    analyze: function () { return rvaAnalyzeAll(); },
+    stop: function () { if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e) {} } return true; },
+    clear: function () { rvaClearAll(); return true; },
+    state: RVA
+  };
+} catch (e) {}
+
 // ---- review window (?rv=1): board only, recite / replay ----
 function bootReview() {
 
@@ -6910,6 +12442,7 @@ function bootReview() {
     if (rvst && rvst.cssVars) { S.cssVars = rvst.cssVars; applyColorVars(rvst.cssVars); }
 
     if (rvst && typeof rvst.previewOn === 'boolean') S.previewOn = rvst.previewOn;
+    if (rvst && typeof rvst.undoMark === 'boolean') S.undoMark = rvst.undoMark;
 
     if (rvst && typeof rvst.rvNum === 'boolean') S.rvNum = rvst.rvNum;
     if (rvst && rvst.uiFont) S.uiFont = rvst.uiFont;
@@ -7174,6 +12707,15 @@ function syncRvNumBtn() {
   els.btn_rv_num.classList.toggle('on', !!S.rvNum);
   els.btn_rv_num.title = T('rvNumHint') + ' · ' + T('rvKeyHint');
 }
+// The trainer's under-board 'Move #: on / off' button (on by default)
+function syncTrainerNumBtn() {
+  if (!els.btn_nums) return;
+  var on = !!S.showNum;
+  els.btn_nums.textContent = on ? T('numOn') : T('numOff');
+  els.btn_nums.classList.toggle('numOn', on);
+  els.btn_nums.classList.toggle('numOff', !on);
+  els.btn_nums.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
 function rvSetPlaying(on) {
   if (!G.review || G.review.kind !== 'replay') { rvStopPlay(); return; }
   G.rvPlaying = !!on;
@@ -7301,6 +12843,28 @@ function parseCode(txt) {
   return mv;
 }
 
+// Strict parsing: the whole text must consist of valid coordinates (spaces/commas/semicolons allowed as separators),
+// used for Ctrl+V paste validation; any illegal fragment or repeated coordinate is invalid.
+function parseCodeStrict(txt) {
+  var s = String(txt || '').toLowerCase().replace(/[\s,;|]+/g, '');
+  if (!s) return [];
+  if (!/^([a-o](?:1[0-5]|[1-9]))+$/.test(s)) return null;
+  var mv = [], board = newBoard(), seen = {};
+  var re = /([a-o])(1[0-5]|[1-9])/g, m;
+  while ((m = re.exec(s))) {
+    var x = m[1].charCodeAt(0) - 97;
+    var y = N - parseInt(m[2], 10);
+    var key = x + ',' + y;
+    if (seen[key]) return null;
+    seen[key] = 1;
+    var c = (mv.length % 2 === 0) ? 1 : 2;
+    board[y][x] = c;
+    mv.push([x, y, c]);
+    if (winAt(board, x, y, c, exactFiveRule(c))) break;
+  }
+  return mv;
+}
+
 function loadFromCode(txt) {
   var mv = parseCode(txt);
   if (!mv.length) { setStat(null, T('codeBad')); return false; }
@@ -7366,6 +12930,7 @@ function undoOne() {
   }
   var m = G.moves.pop();
   if (!m) return;
+  G.navMark = null;
   G.board[m.y][m.x] = 0;
   G.redo.push([m]);
   G.over = false;
@@ -7374,6 +12939,8 @@ function undoOne() {
   recomputeOver(); persistGame();
   anaResetKeepBal();
   liveAnaBoardChanged();
+  // Mark the cell of the stone that was just undone and disappeared (an empty cell), not the new last move
+  G.navMark = { x: m.x, y: m.y, c: m.c };
   paint(); refreshUI();
   refreshCoach();
 }
@@ -7389,8 +12956,10 @@ function stepBack() {
   var n = (S.mode === 'pve' && G.moves.length >= 2) ? 2 : 1;
   if (aiThinking) n = 1;
   var chunk = [];
+  var gone = null;
   for (var i = 0; i < n && G.moves.length; i++) {
     var m = G.moves.pop();
+    if (!gone) gone = m;   // The first pop is the stone with the highest number, the one that just disappeared
     G.board[m.y][m.x] = 0;
     chunk.unshift(m);
   }
@@ -7401,6 +12970,7 @@ function stepBack() {
   recomputeOver(); persistGame();
   anaResetKeepBal();
   liveAnaBoardChanged();
+  G.navMark = gone ? { x: gone.x, y: gone.y, c: gone.c } : null;
   paint(); refreshUI();
   refreshCoach();
 }
@@ -7409,6 +12979,22 @@ function stepForward() {
   var chunk = G.redo.pop();
   chunk.forEach(function (m) { place(m.x, m.y, true); });
   recomputeOver(); persistGame();
+  var lm = G.moves.length ? G.moves[G.moves.length - 1] : null;
+  G.navMark = lm ? { x: lm.x, y: lm.y, c: lm.c } : null;
+  paint(); refreshUI();
+  refreshCoach();
+}
+
+function redoOne() {
+  if (G.review || openActive() || !G.redo.length) return;
+  var chunk = G.redo.pop();
+  if (!chunk || !chunk.length) return;
+  var first = chunk[0];
+  if (chunk.length > 1) G.redo.push(chunk.slice(1));
+  place(first.x, first.y, true);
+  recomputeOver(); persistGame();
+  var lm = G.moves.length ? G.moves[G.moves.length - 1] : null;
+  G.navMark = lm ? { x: lm.x, y: lm.y, c: lm.c } : null;
   paint(); refreshUI();
   refreshCoach();
 }
@@ -7471,6 +13057,10 @@ function ingestExternal(text) {
 var LAY_KEY = 'gbcalc.layout.v7';
 function layKey() { return 'gbcalc.layout.v8'; }
 
+// All cards move to one side in narrow windows; split left/right only when wide enough (user request):
+// - wide window: order.L / order.R each keep a copy, cards split to either side of the board per user drag;
+// - narrow window (< COMPACT_W): all cards merge to side (default L); persistence writes only side, never the merged result,
+// so overriding the wide-window order restores the original left/right layout when the window is widened again.
 var COMPACT_W = 1180;
 var LAY_SIDE = 'L';
 function isCompactLayout() {
@@ -7783,7 +13373,8 @@ function applyLang() {
     });
   } catch (eI18N) {}
   ['title','setup','mode','side','turn','rule','cores','hash','variant','weights','candRange','multiPv','maxDepth','maxNodes','heat','heatHint',
-   'showNum','showNumHint','bgThink','preview','previewHint','engine','depth','speed','nodes','time','eval','best','curve',
+   'showNum','showNumHint','showLog','showLogHint','showCode','showCodeHint',
+   'showCoord','showCoordHint','bgThink','preview','previewHint','undoMark','undoMarkHint','engine','depth','speed','nodes','time','eval','best','curve',
    'blackCurve','whiteCurve','curveHint','reciteHint','code','drTip',
    'heatBest','heatGood','heatFair','heatPoor','coach','coachHint',
    'swapTtl','swapFirst','swapSecond',
@@ -7829,7 +13420,7 @@ function applyLang() {
   els.btn_save_rv.textContent = d.savePos;
 
   syncRvNumBtn();
-  els.btn_history.textContent = d.openDrawer;
+  if (els.btn_history) els.btn_history.textContent = d.openDrawer;
 
   if (!RV_MODE) {
     if (els.btn_color) els.btn_color.textContent = d.color;
@@ -7854,6 +13445,7 @@ function applyLang() {
     if (els.btn_settings) { els.btn_settings.textContent = d.setWin; els.btn_settings.title = d.setWin; }
     buildCardMenu();
     if (els.btn_aiside) els.btn_aiside.textContent = d.btnAiside;
+    try { syncTrainerNumBtn(); } catch (eNB) {}
     if (els.ai_side_b && els.ai_side_b.querySelector('.tgl-txt')) els.ai_side_b.querySelector('.tgl-txt').textContent = d.aiSideB;
     if (els.ai_side_w && els.ai_side_w.querySelector('.tgl-txt')) els.ai_side_w.querySelector('.tgl-txt').textContent = d.aiSideW;
     if (els.t_aiTurn) els.t_aiTurn.textContent = d.aiTurnLbl;
@@ -7868,7 +13460,7 @@ function applyLang() {
     [].forEach.call(document.querySelectorAll('.ci-win'), function (el) { el.textContent = d.winRate; });
     drawCurveInfo();
     els.btn_an_defend.textContent = (G.ana.busy && G.ana.kind === 'defend') ? d.anStopScan : d.anDefend;
-    balUI();               
+    balUI();               /* State and labels for the Balance toggle + point-count cycle segmented control */
     balPNLabel();
 
     if (els.btn_fwd) els.btn_fwd.textContent = d.fwd;
@@ -8329,6 +13921,12 @@ var CP = { h: 40, s: 0.45, v: 0.85, target: 'board', drag: 0 };
 
 var CP_PRESETS = ['#d9b878', '#e3be6f', '#ecdcbb', '#c3cbb4', '#a5804e'];
 
+// Theme page fully rewritten (user request):
+// 20 themes = 2 regular (light / dark) + 18 colour sets, all low-saturation, low-contrast
+// 'minimal / premium / plain' palettes; each theme = page background + board background + one understated accent colour.
+// The 18 colour sets keep the old 12 (5 light ones got softer page backgrounds, smoke grey -> blue grey),
+// add 4 blue / grey sets (stone blue / night blue / silver grey / graphite) and 2 multicolour (morning glow / aurora);
+// hue, lightness and warm/cool are spread apart so all 18 are distinguishable at a glance.
 // 36 themes = 2 regular (light / dark) + 34 colour families. Every theme is a calm,
 // low-saturation palette: a page tone (the theme is mostly the page), a board tone that
 // stones read on without glare, and one quiet accent. `prev` keeps the palette shipped
@@ -8607,13 +14205,13 @@ function cpBindDrag(cv, name, onPos) {
   window.addEventListener('mouseup', function () { if (CP.drag === name) { CP.drag = 0; cpCommit(); } });
 }
 // the theme page and the palette are two views of the same card: the palette only appears
-
+// after pressing Custom, with the back key returning to the 20 themes
 function cpShowCustom(on) {
   on = !!on;
   if (els.cpThemesView) els.cpThemesView.hidden = on;
   if (els.cpCustomView) els.cpCustomView.hidden = !on;
   // settings page: the custom key lives in the header, so it hides while the palette is open,
-  
+  // and the page title itself switches to Custom / Theme (no second header row).
   if (els.cp_custom && els.cp_custom.classList.contains('sp-cust-key')) {
     els.cp_custom.hidden = on;
     document.body.classList.toggle('sp-custing', on);
@@ -8841,7 +14439,9 @@ function applyCardVis() {
   var v = cardVis();
   CARD_IDS.forEach(function (id) {
     var el = document.querySelector('.card[data-id="' + id + '"]');
-    if (el) el.hidden = !v[id];
+    if (!el) return;
+    if (RVA_MODE && RVA.anaOpen && id === 'analysis') { el.hidden = false; return; }
+    el.hidden = !v[id];
   });
   buildCardMenu();
   syncDocks();
@@ -8852,7 +14452,7 @@ function applyCardVis() {
 // ---- settings window (its own WebView, ?set=1) ------------------------------------------------
 // Preferences live in a second WebView window that the host creates (width = 0.4 of the main
 // window, same height, fixed ratio). The page runs this same file in SET_MODE: it shows the key
-
+// list and, behind the Theme key, the theme page / palette. Cards keep living in the main window - the keys
 // here only decide whether a card is visible there.
 //
 // State sharing: the settings page must never write the big gbcalc.settings.v1 snapshot (it would
@@ -8880,7 +14480,8 @@ function setPatchNow() {
     variant: S.variant || '', weights: S.weights || '',
     candRange: (S.candRange === undefined || S.candRange === null) ? null : +S.candRange,
     nbest: +S.nbest || 1, maxDepth: +S.maxDepth || 0, maxNodes: +S.maxNodes || 0,
-    showNum: !!S.showNum, previewOn: S.previewOn !== false,
+    showNum: !!S.showNum, previewOn: S.previewOn !== false, undoMark: S.undoMark !== false,
+    logOn: S.logOn !== false, codeOn: S.codeOn !== false, coordOn: S.coordOn !== false,
     uiFont: fontCfg()
   };
 }
@@ -8888,7 +14489,8 @@ function setPatchNow() {
 function setSyncFields() {
   return ['lang', 'theme', 'customBase', 'cssVars', 'boardColor', 'pageBgColor', 'customColors',
           'mode', 'rule', 'turnMs', 'aiB', 'aiW', 'bgThink', 'dynTime', 'cores', 'hashMB',
-          'variant', 'weights', 'candRange', 'nbest', 'maxDepth', 'maxNodes', 'showNum', 'previewOn',
+          'variant', 'weights', 'candRange', 'nbest', 'maxDepth', 'maxNodes', 'showNum', 'previewOn', 'undoMark',
+          'logOn', 'codeOn', 'coordOn',
           'uiFont'];
 }
 function setPatchWrite() {
@@ -9006,6 +14608,10 @@ function setPatchApply(p, fromMain, skipLook) {
   }
   if (p.showNum !== undefined && p.showNum !== null && !!p.showNum !== !!S.showNum) { S.showNum = !!p.showNum; setupCh = true; }
   if (p.previewOn !== undefined && p.previewOn !== null && !!p.previewOn !== (S.previewOn !== false)) { S.previewOn = !!p.previewOn; setupCh = true; }
+  if (p.undoMark !== undefined && p.undoMark !== null && !!p.undoMark !== (S.undoMark !== false)) { S.undoMark = !!p.undoMark; setupCh = true; }
+  if (p.logOn !== undefined && p.logOn !== null && !!p.logOn !== (S.logOn !== false)) { S.logOn = !!p.logOn; setupCh = true; }
+  if (p.codeOn !== undefined && p.codeOn !== null && !!p.codeOn !== (S.codeOn !== false)) { S.codeOn = !!p.codeOn; setupCh = true; }
+  if (p.coordOn !== undefined && p.coordOn !== null && !!p.coordOn !== (S.coordOn !== false)) { S.coordOn = !!p.coordOn; setupCh = true; }
   if (p.uiFont && typeof p.uiFont === 'object') {
     var nf = normalizeFontCfg(p.uiFont);
     if (JSON.stringify(nf) !== JSON.stringify(fontCfg())) { S.uiFont = nf; fontCh = true; }
@@ -9026,13 +14632,15 @@ function setPatchApply(p, fromMain, skipLook) {
   try { if (cardCh) applyCardVis(); } catch (e2) {}
   try { if (engCh) applyEngineConfig(); } catch (e5) {}
   try { if (setupCh || langCh) { refreshUI(); syncSideUI(); } } catch (e3) {}
+  try { if (setupCh) applyShowOptions(); } catch (eSO2) {}
   try { if (setupCh) { syncSetSetup(); paint(); } } catch (e6) {}
   // a settings-driven change can hand the move to an engine side: make it move NOW
   try { if (setupCh && !G.busy) maybeAi(); } catch (e8) {}
   try { if (langCh) applyLang(); } catch (e7) {}
   // the review / vision windows only FOLLOW the settings visually - they must never write
   // their own (stale, theme-normalised) snapshot back over the master state
-  if (!RV_MODE && !VIS_MODE) { try { save(); } catch (e4) {} }
+  // The review main window (RVA) only follows settings: it has not loaded a full settings snapshot, so it must never save the whole package back
+  if (!RV_MODE && !VIS_MODE && !RVA_MODE) { try { save(); } catch (e4) {} }
 }
 
 // main window: ask the host to raise the settings window (it owns that WebView)
@@ -9052,6 +14660,8 @@ function buildSetPane() {
         '<div class="sp-row">' +
           '<button id="sp_color" class="sp-key"><span class="sp-kn" id="t_spColor">主题</span></button>' +
           '<button id="sp_font" class="sp-key"><span class="sp-kn" id="t_spFont">字体</span></button>' +
+          // The About page belongs only to the Review Analysis program; it does not appear in trainer Settings (both share the same ui.pak)
+          (RVA_MODE ? '<button id="sp_about" class="sp-key"><span class="sp-kn" id="t_spAbout">关于</span></button>' : '') +
           '<button id="sp_lang" class="sp-key sp-keylang"><b class="sp-v" id="spLangVal">EN</b></button>' +
         '</div>' +
         '<div class="sp-sec">' +
@@ -9081,8 +14691,9 @@ function buildSetPane() {
             '<button data-size="large" id="t_fontLarge">较大</button>' +
           '</div>' +
         '</div>' +
-
-        
+        // Redesigned (user request): the whole block below is one large panel - three pale sky-blue tabs at the top
+        // (System / Hints / Stones), in the middle a scrolling box showing fonts row by row 'like a Word font list',
+        // at the bottom the current selection + OK; the Stones tab shows black / white stone previews + S/M/L below the box.
         '<div class="spf-panel">' +
           '<div class="spf-tabs" id="spf_tabs">' +
             '<button type="button" data-tab="ui" id="t_fontTabUi">系统</button>' +
@@ -9090,8 +14701,9 @@ function buildSetPane() {
             '<button type="button" data-tab="num" id="t_fontTabNum">棋子</button>' +
           '</div>' +
           '<div class="spf-list" id="spf_list"></div>' +
-
-          
+          // Redesign 2 (user request): remove the fixed bottom 1/3 - the font list fills the remaining height,
+          // the bottom is just one settings row: weight (5-dot slider) + italic + OK.
+          // The Stones tab has one more row: above = weight / italic, below = black & white previews + S/M/L + realistic/flat + OK.
           '<div class="spf-foot">' +
             '<div class="spf-fbar" id="spf_fbar1">' +
               '<div class="spf-wlbl">' +
@@ -9128,37 +14740,187 @@ function buildSetPane() {
           '</div>' +
         '</div>' +
       '</div>' +
+    '</div>' +
+    '<div class="sp-about" id="spAboutBox">' +
+      '<div class="sp-color-h"><button id="spa_back" class="btn sq2">&lt;</button>' +
+        '<span class="sp-ttl" id="t_spAboutTtl">关于</span></div>' +
+      '<div class="spa-body" id="spa_body"></div>' +
     '</div>';
   document.body.appendChild(host);
+
+  // ---- Wide landscape Settings window (like Windows Settings): left nav + right pages ----
+  var nav = document.createElement('nav');
+  nav.className = 'sp-nav';
+  nav.innerHTML =
+    '<button type="button" class="sp-nav-item on" id="sp_engine" data-page="engine"><span class="sp-kn" id="t_spEnginePage">引擎</span></button>' +
+    '<button type="button" class="sp-nav-item" id="sp_font" data-page="font"><span class="sp-kn" id="t_spFont">字体</span></button>' +
+    '<button type="button" class="sp-nav-item" id="sp_color" data-page="theme"><span class="sp-kn" id="t_spColor">主题</span></button>' +
+    '<button type="button" class="sp-nav-item" id="sp_display" data-page="display"><span class="sp-kn" id="t_spDisplay">显示</span></button>' +
+    '<button type="button" class="sp-nav-item" id="sp_about" data-page="about"><span class="sp-kn" id="t_spAbout">关于</span></button>' +
+    '<span class="grow"></span>' +
+    '<button type="button" class="sp-nav-item sp-langbtn" id="sp_lang"><b class="sp-v" id="spLangVal">EN</b></button>';
+  host.insertBefore(nav, host.firstChild);
+
+  var main = document.createElement('div');
+  main.className = 'sp-main';
+  host.appendChild(main);
+  function mkPage(name, on) {
+    var p = document.createElement('div');
+    p.className = 'sp-page' + (on ? ' on' : '');
+    p.setAttribute('data-page', name);
+    p.id = 'spPage' + name.charAt(0).toUpperCase() + name.slice(1);
+    main.appendChild(p);
+    return p;
+  }
+  var pEngine = mkPage('engine', true);
+  var pFont = mkPage('font');
+  var pTheme = mkPage('theme');
+  var pDisplay = mkPage('display');
+  var pAbout = mkPage('about');
+
+  // Theme page: place the palette body directly (no separate title / back row)
+  var colorBox = document.getElementById('spColorBox');
+  var colorHead = colorBox ? colorBox.querySelector('.sp-color-h') : null;
+  if (colorHead) colorHead.remove();
+  if (colorBox) { colorBox.className = 'sp-page-fill'; pTheme.appendChild(colorBox); }
   var cp = document.getElementById('colorPop');
-  var box = document.getElementById('spColorBox');
-  if (cp && box) box.appendChild(cp);
-  // the custom key sits at the right end of the page header - the grid itself belongs to the
-  // presets and should not repeat the entry underneath (space goes to the 36 swatches)
-  var custKey = document.getElementById('cp_custom');
-  var cpHead = box ? box.querySelector('.sp-color-h') : null;
-  if (custKey && cpHead) { custKey.classList.add('sp-cust-key'); cpHead.appendChild(custKey); }
-  // the setup card ships in this very document: move it below the key rows and strip its header
+  if (cp && colorBox) { colorBox.appendChild(cp); cp.hidden = true; }
+
+  // Font page: remove old title / back key, content fills the right side
+  var fontBox = document.getElementById('spFontBox');
+  var fontHead = fontBox ? fontBox.querySelector('.sp-color-h') : null;
+  if (fontHead) fontHead.remove();
+  if (fontBox) { fontBox.className = 'sp-page-fill'; pFont.appendChild(fontBox); }
+
+  // About page: likewise text only, scrollable
+  var aboutBox = document.getElementById('spAboutBox');
+  var aboutHead = aboutBox ? aboutBox.querySelector('.sp-color-h') : null;
+  if (aboutHead) aboutHead.remove();
+  if (aboutBox) { aboutBox.className = 'sp-page-fill'; pAbout.appendChild(aboutBox); }
+
+  // Window Card Display: merged into the Display page (no such option in review)
+  var scroll = host.querySelector('.sp-scroll');
+  var cardSec = scroll ? scroll.querySelector('.sp-rows .sp-sec') : null;
+  if (scroll) scroll.remove();
+
+  // Engine / Display pages: move the sections from the Game Setup card into the corresponding right-side pages
   var sc = document.querySelector('.card[data-id="setup"]');
-  var bodyBox = document.getElementById('spSetupBody');
-  if (sc && bodyBox) {
-    bodyBox.appendChild(sc);
-    sc.hidden = false;
-    sc.classList.add('sp-embed');
+  if (sc) {
+    var engHost = document.createElement('div');
+    engHost.className = 'sp-page-scroll sp-setup';
+    pEngine.appendChild(engHost);
+    var disHost = document.createElement('div');
+    disHost.className = 'sp-page-scroll sp-setup';
+    pDisplay.appendChild(disHost);
+    function embedSec(sec, into) {
+      if (!sec || !into) return;
+      var w = document.createElement('section');
+      w.className = 'card sp-embed';
+      w.appendChild(sec);
+      into.appendChild(w);
+    }
+    // Grab all nodes before moving: once a section leaves sc, sc.querySelector can no longer find it
+    var gameSec = sc.querySelector('.sec[data-sec="game"]');
+    var engSec = sc.querySelector('.sec[data-sec="engine"]');
+    var viewSec = sc.querySelector('.sec[data-sec="view"]');
+    var powerGrp = sc.querySelector('#powerGrp');
+    embedSec(gameSec, engHost);
+    embedSec(engSec, engHost);
+    embedSec(powerGrp, engHost);
+    embedSec(viewSec, disHost);
+    if (cardSec && !RVA_MODE) {
+      var cardWrap = document.createElement('div');
+      cardWrap.className = 'sp-rows';
+      cardWrap.appendChild(cardSec);
+      disHost.appendChild(cardWrap);
+    }
+    sc.remove();
   }
 }
 
+// Settings page switching: highlight the left nav + show only the corresponding page on the right
+function spShowPage(name) {
+  var pane = document.getElementById('setPane');
+  if (!pane) return;
+  [].forEach.call(pane.querySelectorAll('.sp-nav-item[data-page]'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-page') === name);
+  });
+  [].forEach.call(pane.querySelectorAll('.sp-page'), function (p) {
+    p.classList.toggle('on', p.getAttribute('data-page') === name);
+  });
+}
+
 function setColorView(on) {
-  if (on) document.body.classList.remove('sp-fonting');
-  document.body.classList.toggle('sp-coloring', !!on);
-  if (on) openColorPop(); else closeColorPop();
+  if (!on) { try { closeColorPop(); } catch (eC0) {} return; }
+  spShowPage('theme');
+  try { openColorPop(); } catch (eC1) {}
+}
+
+// ---- settings: About page (right-side page, no back key / title row) ----
+function setAboutView(on) {
+  if (!on) return;
+  spShowPage('about');
+  try { RVA_MODE ? renderReviewAbout() : renderTrainerSettingsAbout(); } catch (eA0) {}
+}
+
+// About pane in the trainer settings: this application only, with no extra edition note.
+function renderTrainerSettingsAbout() {
+  var b = document.getElementById('spa_body');
+  if (!b) return;
+  var desc = (S.lang === 'en')
+    ? 'Gomoku trainer · Desktop GomokuTrainer'
+    : '五子棋训练器 · Desktop GomokuTrainer';
+  b.innerHTML =
+    '<div class="ab-app">' + escHtml(T('aboutApp')) + '</div>' +
+    '<div class="ab-ver">' + escHtml(T('aboutVer')) + ' <b>v' + escHtml(APP_VERSION) + '</b></div>' +
+    '<div class="ab-note">' + escHtml(desc) + '</div>' +
+    renderAboutSys();
+}
+function renderReviewAbout() {
+  var body = document.getElementById('spa_body');
+  if (!body) return;
+  var h = '';
+  h += '<div class="ab-app">' + escHtml(T('raApp')) + '</div>';
+  h += '<div class="ab-ver">' + escHtml(T('aboutVer')) + ' <b>v' + escHtml(APP_VERSION) + '</b></div>';
+  h += '<div class="ab-lic">' + escHtml(T('raTag')) + '</div>';
+  h += renderAboutSys();
+  h += '<div class="ab-h2">' + escHtml(T('aboutGuide')) + '</div>';
+  (T('raGuideList') || []).forEach(function (sec) {
+    h += '<div class="ab-g-sec"><div class="ab-g-t">' + escHtml(sec.t) + '</div>';
+    (sec.ps || []).forEach(function (p) { h += '<p class="ab-g-p">' + abEsc(p) + '</p>'; });
+    h += '</div>';
+  });
+  h += '<div class="ab-h2">' + escHtml(T('aboutFeat')) + '</div><ul class="ab-ul">';
+  (T('raFeatList') || []).forEach(function (x) { h += '<li>' + abEsc(x) + '</li>'; });
+  h += '</ul>';
+  h += '<div class="ab-h2">' + escHtml(T('aboutOss')) + '</div>';
+  h += '<table class="ab-tb"><tbody>';
+  (T('aboutOssList') || []).forEach(function (r) {
+    h += '<tr><td class="ab-n">' + abEsc(r[0]) + '</td><td class="ab-d">' + abEsc(r[1]) +
+         '</td><td class="ab-l">' + abEsc(r[2]) + '</td></tr>';
+  });
+  h += '</tbody></table>';
+  h += '<div class="ab-lic">' + escHtml(T('aboutOssNote')) + '</div>';
+  h += '<div class="ab-h2">' + escHtml(T('aboutLic')) + '</div>';
+  h += '<div class="ab-lic">' + abEsc(T('aboutLicText')) + '</div>';
+  h += '<div class="ab-h2">' + escHtml(T('aboutUpdates')) + '</div>';
+  (T('raUpdateList') || []).forEach(function (sec) {
+    var items = (sec && sec.items) || [];
+    if (!items.length) return;
+    if (sec.v) h += '<div class="ab-vtag">v' + escHtml(sec.v) + '</div>';
+    h += '<ul class="ab-ul ab-news">';
+    items.forEach(function (x) { h += '<li>' + abEsc(x) + '</li>'; });
+    h += '</ul>';
+  });
+  body.innerHTML = h;
 }
 
 // ---- settings: font page ---------------------------------------------------------------
 function setFontView(on) {
-  if (on) setColorView(false);
-  document.body.classList.toggle('sp-fonting', !!on);
-  if (on) { try { syncFontPane(); } catch (eSF0) {} try { spfLoadLocalFonts(); } catch (eSF1) {} }
+  if (!on) return;
+  spShowPage('font');
+  try { syncFontPane(); } catch (eSF0) {}
+  try { spfLoadLocalFonts(); } catch (eSF1) {}
 }
 
 var SPF_LOCAL_FONTS = null;
@@ -9199,6 +14961,9 @@ function spfSetSeg(id, attr, val) {
   });
 }
 
+// Redesigned (user request): Font page becomes three tabs System / Hints / Stones + a Word-style font list.
+// Each row of the list renders its sample in that font (font name + sample text); clicking a row selects and previews it,
+// OK at the bottom actually commits the preference; the Stones tab additionally gives black / white previews and S / M / L.
 var SPF_TAB = 'ui';
 var SPF_PICK = { ui: '', log: '', num: '' };
 var SPF_PICK_SIZE = 'normal';
@@ -9210,6 +14975,7 @@ var SPF_COMMIT = null;          // last committed config seen by the pane
 var SPF_LIST_SIG = '';          // avoids rebuilding the list on every patch
 var SPF_OK_TIMER = 0;
 
+// All three tabs share one font list: the System tab can also pick the commercial / local fonts from the Hints tab.
 function spfEnts(tab) {
   var out = [{ v: '', n: T('fontDefault') }];
   var names = spfFontNames();
@@ -9244,7 +15010,7 @@ function spfRenderList(force) {
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'spf-row';
-    if (!e.v) b.classList.add('spf-def');   
+    if (!e.v) b.classList.add('spf-def');   // Only the top 'Default font' row is sky blue
     b.setAttribute('data-v', e.v);
     b.style.fontFamily = spfFam(SPF_TAB, e.v);
     b.style.fontWeight = String(w);
@@ -9309,7 +15075,7 @@ function spfFootSync() {
   show('spf_stones', isNum);
   show('spf_numsize', isNum);
   show('spf_stonestyle', isNum);
-  
+  // The OK key follows the tab: on the right end of the first settings row for System / Hints; far right of the stones row for Stones
   var ok = document.getElementById('spf_ok');
   var okRow = isNum ? srow : document.getElementById('spf_fbar1');
   if (ok && okRow && ok.parentNode !== okRow) okRow.appendChild(ok);
@@ -9328,7 +15094,7 @@ function spfFootSync() {
     it.setAttribute('aria-pressed', onI ? 'true' : 'false');
   }
   spfStonePaint();
-  
+  // The OK key has moved into this tab's row; the size / font are final at this point - fix the width once here.
   spfOkFixWidth();
 }
 function spfTabSet(tab) {
@@ -9346,7 +15112,14 @@ function spfPick(v) {
   spfFootSync();
 }
 var SPF_OK_MEAS = null;
-
+// Clicking OK made the button longer and nudged neighbouring keys (user report)
+// spfOkFlash temporarily swaps the button text to 'Applied / Applied'; with auto width it grows,
+// shifting the other flex keys in the row. Compute a fixed width from the **wider** of OK / Applied,
+// so the button's size stays constant and the flash only changes colour, not layout.
+// Another fix (user: 'leave a little small space for the OK button'): do not hard-set width - that would eat the CSS padding
+// and make text hug the edge. Set only minWidth (wider label + both sides' actual padding + 8px margin), keep width auto:
+// for a short label the button just has a little extra whitespace
+// (centred), for a long label it fits exactly; in both cases the width no longer changes.
 function spfOkFixWidth() {
   var ok = document.getElementById('spf_ok');
   if (!ok) return;
@@ -9361,7 +15134,8 @@ function spfOkFixWidth() {
     SPF_OK_MEAS.font = wt + ' ' + fs + 'px ' + fam;
     var w = Math.max(SPF_OK_MEAS.measureText(String(T('fontOk'))).width,
                      SPF_OK_MEAS.measureText(String(T('fontApplied'))).width);
-
+    // Width = wider label + both sides' CSS padding + 8px (4px extra breathing room per side, per user request
+    // 'leave a little more space on the OK button'). Switching labels does not change width, but text no longer hugs the edge.
     var px = Math.ceil(w + padL + padR + 8);
     ok.style.minWidth = px + 'px';
     ok.style.width = '';
@@ -9429,6 +15203,9 @@ function syncSetKeys() {
   });
   var lv = document.getElementById('spLangVal');
   if (lv) lv.textContent = (S.lang === 'en') ? '中' : 'EN';
+  [].forEach.call(document.querySelectorAll('#setPane .sp-lang-opt'), function (b) {
+    b.classList.toggle('on', b.getAttribute('data-lang') === (S.lang === 'en' ? 'en' : 'zh'));
+  });
 }
 
 function syncSetLabels() {
@@ -9436,13 +15213,20 @@ function syncSetLabels() {
   function tx(id, v) { var e = document.getElementById(id); if (e && v != null) e.textContent = v; }
   tx('t_spColor', d.color);
   tx('t_spLang', d.lang);
+  tx('t_spLangPage', d.setLang);
+  tx('t_spEnginePage', d.engineNav || d.engine);
+  tx('t_spDisplay', d.display);
+  tx('t_spOther', d.other);
   tx('t_spEngine', d.engine);
   tx('t_spAnalysis', d.analysis);
   tx('t_spSetup', d.setup);
-  
+  // while the palette page is open the title reads Custom (same header, no second row)
   tx('t_spColorTtl', document.body.classList.contains('sp-custing') ? d.cpCustom : d.color);
   tx('t_spFont', d.font);
   tx('t_spFontTtl', d.fontTtl);
+  tx('t_spAbout', d.spAbout);
+  tx('t_spAboutTtl', d.spAboutTtl);
+  if (document.body.classList.contains('sp-abouting')) { try { renderReviewAbout(); } catch (eRA) {} }
   tx('t_fontSize', d.fontSize);
   tx('t_fontSmall', d.fontSmall);
   tx('t_fontNormal', d.fontNormal);
@@ -9454,7 +15238,7 @@ function syncSetLabels() {
   tx('t_fontNumNormal', d.fontNumM);
   tx('t_fontNumLarge', d.fontNumL);
   tx('t_fontWeight', d.fontWeight);
-  
+  // Weight changed to 5 tier dots: the name no longer shows inside the button, use title / aria-label for tier names
   var wNames = {
     300: d.fontWLight, 400: d.fontWNormal, 500: d.fontWMedium,
     700: d.fontWBold, 900: d.fontWBlack
@@ -9489,20 +15273,17 @@ function buildCardMenu() {
 function wireSetPane() {
   var lk = document.getElementById('sp_lang');
   if (lk) lk.onclick = function () { toggleLangNow(); };
-  var ck = document.getElementById('sp_color');
-  if (ck) ck.onclick = function () { setColorView(true); };
-  var bk = document.getElementById('sp_back');
-  if (bk) bk.onclick = function () {
-    // the palette lives inside the theme page: one step back returns to the swatches, not
-    // straight to the settings list (and no extra header row is spent on it)
-    if (document.body.classList.contains('sp-custing')) { cpShowCustom(false); return; }
-    setColorView(false);
-  };
-  // ---- font page ----
-  var fk = document.getElementById('sp_font');
-  if (fk) fk.onclick = function () { setFontView(true); };
-  var fbk = document.getElementById('spf_back');
-  if (fbk) fbk.onclick = function () { setFontView(false); };
+  // ---- left navigation: theme / font / language / engine / display / other / about ----
+  [].forEach.call(document.querySelectorAll('#setPane .sp-nav-item[data-page]'), function (b) {
+    b.onclick = function () {
+      var pg = b.getAttribute('data-page');
+      if (pg === 'theme') setColorView(true);
+      else if (pg === 'font') setFontView(true);
+      else if (pg === 'about') setAboutView(true);
+      else spShowPage(pg);
+    };
+  });
+
   var szBox = document.getElementById('spf_size');
   if (szBox) szBox.onclick = function (e) {
     var b = e.target.closest('button'); if (!b) return;
@@ -9518,7 +15299,7 @@ function wireSetPane() {
     var b = e.target.closest('.spf-row'); if (!b) return;
     spfPick(b.getAttribute('data-v'));
   };
-  
+  // number size is a pending choice for the stone tab: preview only, OK commits
   var nsBox = document.getElementById('spf_numsize');
   if (nsBox) nsBox.onclick = function (e) {
     var b = e.target.closest('button'); if (!b) return;
@@ -9526,7 +15307,7 @@ function wireSetPane() {
     spfSetSeg('spf_numsize', 'data-numsize', SPF_PICK_SIZE);
     spfStonePaint();
   };
-  
+  // Weight slider: a thin line + 5 tier dots; clicking a dot or dragging picks the nearest tier
   var wBox = document.getElementById('spf_weight');
   if (wBox) {
     var wApply = function (b) {
@@ -9574,7 +15355,7 @@ function wireSetPane() {
     spfRenderList(true);
     spfFootSync();
   };
-  
+  // Realistic / Flat: a pending stone style, preview switches instantly
   var stBox = document.getElementById('spf_stonestyle');
   if (stBox) stBox.onclick = function (e) {
     var b = e.target.closest('button'); if (!b) return;
@@ -9600,7 +15381,9 @@ function wireSetPane() {
 
 // push the current S into the setup controls (settings window: embedded copy; main: dock card)
 function setupCardEl() {
-  return document.querySelector('.card.sp-embed') || document.querySelector('.card[data-id="setup"]');
+  // In Settings the Game card is split into Engine / Display pages; find controls uniformly from the Settings root node
+  if (SET_MODE) return document.getElementById('setPane');
+  return document.querySelector('.card[data-id="setup"]');
 }
 function syncSetSetup() {
   var sc = setupCardEl();
@@ -9622,7 +15405,11 @@ function syncSetSetup() {
   var dt = q('#btn_dynTime');
   if (dt) { var dOn = S.dynTime !== false; dt.classList.toggle('on', dOn); dt.setAttribute('aria-pressed', dOn ? 'true' : 'false'); }
   var cn = q('#chk_num'); if (cn) cn.checked = !!S.showNum;
+  var cl = q('#chk_log'); if (cl) cl.checked = S.logOn !== false;
+  var cc = q('#chk_code'); if (cc) cc.checked = S.codeOn !== false;
+  var cco = q('#chk_coord'); if (cco) cco.checked = S.coordOn !== false;
   var cpv = q('#chk_preview'); if (cpv) cpv.checked = S.previewOn !== false;
+  var cum = q('#chk_undoMark'); if (cum) cum.checked = S.undoMark !== false;
   function sel(id, v) { var e = q(id); if (e) e.value = String(v); }
   sel('#sel_cores', S.cores); sel('#sel_hash', S.hashMB);
   if (S.variant) sel('#sel_variant', S.variant);
@@ -9639,7 +15426,7 @@ function syncSetSetup() {
 
 // self-contained wiring for the embedded setup card: mutate S -> save (patch + merge)
 function wireSetSetup() {
-  var sc = document.querySelector('.card.sp-embed');
+  var sc = setupCardEl();
   if (!sc) return;
   function q(sel) { return sc.querySelector(sel); }
   var segM = q('#seg_mode');
@@ -9744,8 +15531,27 @@ function wireSetSetup() {
   };
   var cn = q('#chk_num');
   if (cn) cn.onchange = function () { S.showNum = !!cn.checked; save(); };
+  var cl = q('#chk_log');
+  if (cl) cl.onchange = function () { S.logOn = !!cl.checked; save(); };
+  var cc = q('#chk_code');
+  if (cc) cc.onchange = function () { S.codeOn = !!cc.checked; save(); };
+  var cco = q('#chk_coord');
+  if (cco) cco.onchange = function () { S.coordOn = !!cco.checked; save(); };
   var cpv = q('#chk_preview');
   if (cpv) cpv.onchange = function () { S.previewOn = !!cpv.checked; save(); };
+  var cum = q('#chk_undoMark');
+  if (cum) cum.onchange = function () { S.undoMark = !!cum.checked; save(); };
+}
+
+// Review-edition Settings window: keeps the main Settings window's look, but drops the Game and Window-Card-Display sections,
+// plus Show Move Numbers (review uses the Move # switch instead, so no separate 'remove numbers' entry is needed).
+function applyRvaSetMode() {
+  var setup = document.getElementById('setPane') || document.querySelector('.card[data-id="setup"]');
+  if (setup) {
+    var gs = setup.querySelector('.sec[data-sec="game"]');
+    if (gs) gs.style.display = 'none';
+  }
+  try { document.title = 'Meter Gomoku Review - Settings'; } catch (e) {}
 }
 
 function bootSet() {
@@ -9795,7 +15601,8 @@ function bootSet() {
   syncSetLabels();
   syncSetKeys();
   syncSetSetup();
-  
+  if (RVA_MODE) { try { applyRvaSetMode(); } catch (eRvaSet) {} }
+  // Settings prewarms at boot, so its very first state is a snapshot taken
   // before the main window finished booting (mode / AI sides / card visibility can be one
   // step stale). Broadcasting it made the main window jump back to pve a second after launch
   // (and could re-show cards the first-run migration had just hidden). The main window is
@@ -9835,7 +15642,8 @@ function bootSet() {
           return;
         }
       });
-
+      // Remove the boot mask first, then notify the host ready: the Settings page is hidden while prewarmed,
+      // so the first frame shown when the user opens it is the final UI (no flash of a Settings-logo splash).
       try { var b = document.querySelector('#boot'); if (b && b.parentNode) b.parentNode.removeChild(b); } catch (e5) {}
       window.chrome.webview.postMessage({ type: 'ready', theme: themeKey(), bg: pageBgHex(), lang: S.lang });
     } catch (eH) {}
@@ -10065,8 +15873,9 @@ function anaLiveRun(kind, topN, tagKey) {
   });
   if (!ended && gen === G.ana.gen) ANA_LIVE.handle = h;
 
-  
-  
+  // Clicked but no analysis - page-side self-heal: while a live task runs, the host pushes a parsed-snapshot frame every 333 ms.
+  // If there is no tick at all for 6 s (command swallowed / task never started), proactively stop and re-run,
+  // at most 2 times; if still unresponsive show 'Engine not responding' explicitly instead of leaving the button on 'Searching' forever.
   wd = setInterval(function () {
     if (ended || gen !== G.ana.gen || G.moves.length !== mvN) { clearInterval(wd); return; }
     if (Date.now() - lastSeen <= 6000) return;
@@ -10081,7 +15890,7 @@ function anaLiveRun(kind, topN, tagKey) {
     wdRetries++;
     try { h.stop(); } catch (e) {}
     if (gen === G.ana.gen && G.moves.length === mvN) {
-      G.ana.busy = true;          
+      G.ana.busy = true;          // The stop's onEnd clears it; set the flag before re-running
       setTimeout(function () {
         if (gen === G.ana.gen && G.moves.length === mvN && G.ana.busy) anaLiveRun(kind, topN, tagKey);
       }, 600);
@@ -10130,11 +15939,12 @@ function defLiveStop() {
   DEF_LIVE.gen++;
   if (DEF_LIVE.handle) { try { DEF_LIVE.handle.stop(); } catch (e) {} DEF_LIVE.handle = null; }
 }
+/* Scan analysis (engine-native YXSEARCHDEFEND, multiPV = all empty points): each point's percentage = the win rate for the **side currently to move** playing there (Black when Black to move, White when White to move). So the ring size is **fixed**, and only colour + opacity express the level: highest tier = the existing Blue -> Sea Blue -> Light Sky Blue -> White Blue, with the relative baseline being **this frame's highest win rate**; opacity drops per tier, but the lowest tier still keeps 75% (= only -25%, never fading to invisible). */
 var DEF_RAMP = [
-  { at: 0.92, h: 214, s: 72, l: 52, a: 1.00, fill: 0.34, txt: '#ffffff' },  
-  { at: 0.78, h: 202, s: 84, l: 45, a: 0.92, fill: 0.25, txt: '#ffffff' },  
-  { at: 0.58, h: 199, s: 82, l: 60, a: 0.84, fill: 0.15, txt: '#17476f' },  
-  { at: 0.00, h: 205, s: 88, l: 78, a: 0.75, fill: 0.09, txt: '#1f5b8f' }   
+  { at: 0.92, h: 214, s: 72, l: 52, a: 1.00, fill: 0.34, txt: '#ffffff' },  /* Blue */
+  { at: 0.78, h: 202, s: 84, l: 45, a: 0.92, fill: 0.25, txt: '#ffffff' },  /* Sea blue */
+  { at: 0.58, h: 199, s: 82, l: 60, a: 0.84, fill: 0.15, txt: '#17476f' },  /* Light sky blue */
+  { at: 0.00, h: 205, s: 88, l: 78, a: 0.75, fill: 0.09, txt: '#1f5b8f' }   /* White-blue */
 ];
 function defendStyle(pct, maxPct) {
   var m = (typeof maxPct === 'number' && maxPct > 0) ? maxPct : 100;
@@ -10218,6 +16028,7 @@ function anaDefend(renew) {
       els.st_speed.textContent = fmtSpeed(res.speed || 0);
       els.st_nodes.textContent = fmtNodes(res.nodes || 0);
       els.st_time.textContent = ((now - t0) / 1000).toFixed(1) + ' s';
+      /* Scan scores are from the side-to-move's viewpoint, not the opponent's after inserting a PASS */
       if (cells[0] && cells[0].evalTxt) dashEvalSet(cells[0].evalTxt, curColor());
       els.st_best.textContent = cells[0] ? coordName(cells[0].x, cells[0].y) : '-';
     }
@@ -10252,17 +16063,19 @@ function anaDefend(renew) {
 function renderDefendMarks(cells) {
   G.ana.defCells = cells;
   G.ana.marks = [];
-  var maxPct = cells.length ? cells[0].pct : 0;   
+  var maxPct = cells.length ? cells[0].pct : 0;   /* cells already sorted by descending win rate */
   G.ana.rows = cells.map(function (c, i) {
     return { i: i, badge: String(i + 1),
              coord: coordName(c.x, c.y), eval: (c.evalTxt || '–'),
              pct: c.pct, wr: c.wr,
              line: c.line, side: curColor() };
   });
+  /* Scan squares and routes share a source: route count = square count (varies with candidate count), updated in place as the scan progresses */
   rtSetScan(cells, curColor());
 }
 
-var SCAN_TILE_SIDE = 0.92 * 0.8;   
+/* Scan-square colour ramp: the same continuous ramp as the web calculator site/calc/app.js, but cyan nudged slightly toward green. Non-best: pink (disadvantage) -> orange -> yellow-green (balanced) -> green (advantage, max 140 degrees); only the unique rank-1 best point uses a greenish cyan at 168 degrees, so there is never a second cyan square. 2026-11-05: disadvantage red was too harsh - the worst end is changed to a 'lighter, more transparent, low-saturation' pink (hue 345 / sat 46 / lightness 72, alpha 0.40), returning to the original yellow-green toward balance. */
+var SCAN_TILE_SIDE = 0.92 * 0.8;   /* 0.736 x grid gap: scaled to 0.8 of the original 0.92 */
 function scanTileP(c) {
   if (c && typeof c.wr === 'number') return Math.max(0, Math.min(1, c.wr));
   if (c && typeof c.pct === 'number') return Math.max(0, Math.min(1, c.pct / 100));
@@ -10270,17 +16083,17 @@ function scanTileP(c) {
 }
 function scanTileColor(p, dark) {
   if (p <= 0.5) {
-    var t = Math.max(0, Math.min(1, p / 0.5));   
+    var t = Math.max(0, Math.min(1, p / 0.5));   /* 0 = worst -> 1 = balanced */
     return {
-      h: (345 + 95 * t) % 360,                   
-      s: 46 + 42 * t,                            
-      l: (dark ? 58 : 72) - 14 * t,              
-      a: 0.40 + 0.46 * t                         
+      h: (345 + 95 * t) % 360,                   /* Pink -> orange -> yellow-green (hue shifted toward pink) */
+      s: 46 + 42 * t,                            /* Low saturation at the pink end */
+      l: (dark ? 58 : 72) - 14 * t,              /* Brighter at the pink end */
+      a: 0.40 + 0.46 * t                         /* More transparent at the pink end (0.40), back to 0.86 at the balanced end */
     };
   }
   var dev = Math.min(1, Math.abs(p - 0.5) * 2);
   return {
-    h: p <= 0.68 ? 80 + ((p - 0.5) / 0.18) * 60 : 140,   
+    h: p <= 0.68 ? 80 + ((p - 0.5) / 0.18) * 60 : 140,   /* Green: at most 140 degrees, cyan reserved for the unique best point */
     s: 36 + 52 * dev,
     l: dark ? 44 : 58,
     a: 0.86
@@ -10299,6 +16112,7 @@ function tileFontFit(ctx, txt, maxW, want, min) {
 function defendAlpha(col, a) {
   return String(col).replace(/^hsl\((.*)\)$/, 'hsla($1,' + a.toFixed(2) + ')');
 }
+/* Scan squares (web-calculator look): solid colour squares + continuous ramp; upper 3/5 shows win rate (72.4%), lower 2/5 shows score (+318 / M5), font auto-shrinks to stay inside the square. */
 function drawDefendMarks(ctx, cells, pad, gap) {
   var side = Math.max(10, gap * SCAN_TILE_SIDE);
   var half = side / 2;
@@ -10313,6 +16127,7 @@ function drawDefendMarks(ctx, cells, pad, gap) {
     var hue = best ? 168 : col.h;
     var sat = best ? 74 : col.s;
     var l = best ? (dark ? 44 : 58) : col.l;
+    /* More solid fill (user: squares must be more visible): best 0.96 / advantage 0.86 / disadvantage pink 0.40; the disadvantage end is more transparent than the advantage end, so pink squares are never the most eye-catching element. */
     var alpha = best ? 0.96 : col.a;
     var fill = 'hsla(' + hue.toFixed(1) + ',' + sat.toFixed(1) + '%,' + l.toFixed(1) + '%,' + alpha.toFixed(2) + ')';
     var stroke = 'hsl(' + hue.toFixed(1) + ',' + Math.max(sat, 45).toFixed(1) + '%,' + (dark ? 30 : 36) + '%)';
@@ -10321,9 +16136,11 @@ function drawDefendMarks(ctx, cells, pad, gap) {
     ctx.lineWidth = Math.max(1, gap * 0.028);
     ctx.strokeStyle = stroke; ctx.stroke();
 
+    /* Dark themes have a dark background: use light text + dark stroke uniformly; light themes pick dark/light text by square lightness. */
     var inkWhite = dark || l < 52;
     var ink = inkWhite ? '#f5fbff' : '#0b1a14';
     var halo = inkWhite ? 'rgba(10,20,32,.62)' : 'rgba(255,255,255,.82)';
+    /* Upper 3/5: win rate (one decimal); lower 2/5: score (raw EVAL, M = forced win) */
     var top = (Math.round(p * 1000) / 10).toFixed(1) + '%';
     var bot = (c.evalTxt && c.evalTxt !== '') ? String(c.evalTxt) : '–';
     var topY = py - side * 0.2;
@@ -10397,6 +16214,7 @@ function liveAnaUI() {
   }
   anaCalcUI();
 }
+/* User: when switching calculation modes, stop the previous feature and erase its marks - do not stack two analyses on one board. keep: 'live' | 'scan' | 'bal' | 'fwd'; empty means stop all. */
 function anaSolo(keep) {
   if (keep !== 'live' && LIVE_AN.on) {
     LIVE_AN.on = false;
@@ -10435,8 +16253,8 @@ function liveAnaToggle() {
   LIVE_AN.on = !LIVE_AN.on;
   liveAnaUI();
   if (LIVE_AN.on) {
-    anaSolo('live');        
-    LIVE_AN.on = true;      
+    anaSolo('live');        /* First stop scan / balance and erase their marks */
+    LIVE_AN.on = true;      /* anaSolo does not touch live, but confirm once more for safety */
     liveAnaUI();
     aiStandDown();
     bgThinkStop();
@@ -10452,6 +16270,7 @@ function liveAnaToggle() {
   }
 }
 
+/* Analysis points N = N distinct marks on the board + N routes on the right (1:1). Same convention as applyCandidates in the web app.js: gather by engine rank, dedupe by (x,y), skip placeholder stones; when this frame cannot fill N (very early frame / narrow candidate range), fill with points still on the board from the previous frame, never letting the same intersection appear twice or ranks have gaps. */
 function liveAnaPick(cs, n, prev) {
   var cap = Math.max(1, Math.min(8, Math.round(n || anaIp())));
   var seen = {}, out = [];
@@ -10468,12 +16287,14 @@ function liveAnaPick(cs, n, prev) {
   return out;
 }
 function liveAnaStrength(c) {
+  /* Ranks must match the **displayed score** at the row head (user requirement #1 >= #2 ...): key on the engine EVAL value (mate converted to 9900 + moves); fall back to win rate only when EVAL is missing. Do not sort by win rate instead - win rate is rounded to ten-thousandths and can occasionally invert by 1-4 points against the processed score. */
   var v = evalNum(c && c.raw);
   if (!isNaN(v)) return v;
   if (c && typeof c.wr === 'number') return c.wr * 1000;
   return -1e9;
 }
 function liveAnaApply(res) {
+  /* After stopping / switching to scan, in-flight ticks from the previous round must not come back and write marks and routes. Otherwise analysis circles and a '#1 +M55' set suddenly appear next to scan squares, stacking two analyses on one board. */
   if (!LIVE_AN.on || G.ana.kind === 'defend') return;
   var cs = ((res && res.candidates) || []).filter(function (c) {
     return c && c.x >= 0 && c.y >= 0 && !(G.board[c.y] && G.board[c.y][c.x]);
@@ -10483,12 +16304,15 @@ function liveAnaApply(res) {
              wrKnown: !!c.wrKnown,
              depth: c.depth || 0, rank: i, line: c.line || [] };
   });
+  /* Ranks and scores must be monotonic (#1 >= #2 ...): the host has already sorted by sortRootMoves, this is a second safety net so candidate tables from any source never put a lower score first. */
   cs.sort(function (a, b) { return liveAnaStrength(b) - liveAnaStrength(a); });
   LIVE_AN.items = cs;
   LIVE_AN.picked = liveAnaPick(cs, anaIp(), LIVE_AN.picked);
   setPvLine((LIVE_AN.picked[0] && LIVE_AN.picked[0].line) || [], liveAnaSide());
+  /* Marks and routes use the same table - the old implementation used picked (trimmed by the win-rate-difference rule) for marks and items for routes, so with 'N points' the board had only 2 circles while the right side showed 3 routes. */
   rtSet(LIVE_AN.picked, liveAnaSide());
-
+  // On the engine's final frame also write eval / best point back to the dashboard (the old code never wrote these two cells,
+  // so after analysis started, Eval stayed stuck on the previous AI move's score).
   if (cs[0] && els.st_best) els.st_best.textContent = coordName(cs[0].x, cs[0].y);
   if (cs[0]) dashEvalSet(cs[0].raw, liveAnaSide());
   if (LIVE_AN.picked.some(function (c) { return /^[+-]?M\d+$/i.test(String(c.ev)); }))
@@ -10514,6 +16338,7 @@ function liveAnaRows() {
   renderAna(T('liveAnaRun').replace('{d}', String(LIVE_AN.depth || 0)), true);
 }
 
+/* ==== Routes: lay one PV line per candidate (modelled on gomocalc's bestline table) ==== Each row = rank / depth / win rate+score / the whole PV coordinate chain. Hovering a coordinate previews that line up to that move (translucent stones on the board); clicking once pins the preview (click again to cancel) so a search refresh does not wipe it. */
 var RT_DATA = { rows: [], pin: null, key: "" };
 function rtKeyOf(rows) {
   return rows.map(function (r) {
@@ -10540,6 +16365,7 @@ function rtSet(cands, side) {
       side: side || curColor(),
     };
   });
+  /* When only a number (depth/score) changes, do not rebuild the DOM - otherwise live analysis re-lays out every 300 ms, wiping the preview at the moment of hover and jumping the scrollbar back to the top. */
   var key = rtKeyOf(rows);
   var same = (key === RT_DATA.key) && els.rtList && els.rtList.querySelector('.rt-row');
   RT_DATA.rows = rows; RT_DATA.key = key; RT_DATA.mode = 'live';
@@ -10547,6 +16373,7 @@ function rtSet(cands, side) {
   if (same) { rtPatchText(); rtSelPaint(); }
   else rtRender();
 }
+/* Uniform route-row convention (zh/en from the same source, never mix 'depth / eval / score' in copy): #1 +389 d25 win 53.9% H8 I9 G7 ... - Score = engine eval (rt-s) - Depth = completed full round (rt-d, d prefix) - Win rate = viewpoint of that row's first move (rt-w, with a 'Win / win' label) */
 function rtWinTxt(r) {
   if (r.wr == null || isNaN(+r.wr)) return '';
   var pct = Math.round((+r.wr) * 1000) / 10;
@@ -10555,6 +16382,7 @@ function rtWinTxt(r) {
 function escA(s) {
   return escHtml(s == null ? '' : s).replace(/"/g, '&quot;');
 }
+/* Scores always carry a sign: prefix + for positive (raw numbers from scan analysis like 573 -> +573), keep +M53 / -M53 for mates */
 function rtEvTxt(ev) {
   var s = (ev == null) ? '' : String(ev).trim();
   if (!s) return '–';
@@ -10589,6 +16417,7 @@ function rtPatchText() {
     }
   }
 }
+/* Empty state: placeholder hint + convention note (score/depth/win rate) all centred inside the routes box; once any route appears (Analyze / scan / balance) the whole block is removed, routes start at the top, and no explanatory text remains outside the box. */
 function rtEmptyHtml() {
   return '<div class="rt-empty"><div class="rt-empty-msg">' + escHtml(T('rtEmpty')) +
     '</div><div class="rt-empty-lg">' + escHtml(T('rtLegend')) + '</div></div>';
@@ -10688,7 +16517,7 @@ function rtSetScan(cells, side) {
     var k = r.coord[0] + ',' + r.coord[1];
     var el = existing[k] || rtMakeScanRow(r, ri);
     rtFillScanRow(el, r, ri, !existing[k]);
-    box.appendChild(el);          
+    box.appendChild(el);          /* Reorder by engine rank (reusing nodes) */
     live[k] = 1;
   });
   [].forEach.call(box.querySelectorAll('.rt-row'), function (el) {
@@ -10700,6 +16529,7 @@ function rtSetScan(cells, side) {
   rtSelPaint();
 }
 
+/* 2026-11-05 (user): balance points also lay related routes - two-point balance -> 2 routes, one point -> 1, row format identical to other routes (#1 score d win rate coordinate chain), mapped 1:1 to the balance marks on the board. Kept after stopping the balance search; wiped with rtClear on switching analysis / placing a stone / Clear Calculations. */
 function rtSetBal(rows) {
   rows = rows || [];
   if (!rows.length) { if (RT_DATA.mode === 'bal') rtClear(); return; }
@@ -10721,6 +16551,7 @@ function rtRender() {
   }
   var html = "";
   RT_DATA.rows.forEach(function (r, ri) {
+    /* Each row = a 'header' (rank / score / depth / win rate) + a route code box in the same style as the engine log. Uniform format: #1 +389 d25 win 53.9% H8 I9 G7 ... The rank always equals the array index; when an old point exits, the whole row is rebuilt as rtKeyOf changes, so no duplicate or empty rows. */
     html += '<div class="rt-row" data-r="' + ri + '">' +
       rtHdrHtml(ri, r) +
       '<div class="rt-line pv-box">' + r.line.map(function (q, i) {
@@ -10762,6 +16593,7 @@ function rtApplyPin() {
     side: r.side,
   };
 }
+/* Double-clicking any move in a route = play that line up to that move (gomocalc's double-click behaviour): first stop the running analysis / scan, then place each move for real; review / routes refresh along with it. */
 function rtCommit(ri, i) {
   var r = RT_DATA.rows[ri];
   if (!r || !r.line || i < 0 || i >= r.line.length) return;
@@ -10807,6 +16639,7 @@ function rtBind(box) {
     rtSelPaint();
     paint();
   });
+  /* Double-click: play this route up to move i (gomocalc's 'double-click a route to set the position') */
   box.addEventListener("dblclick", function (e) {
     var t = e.target && e.target.closest ? e.target.closest(".rt-mv") : null;
     if (!t) return;
@@ -10814,11 +16647,12 @@ function rtBind(box) {
     rtCommit(+t.getAttribute("data-r"), +t.getAttribute("data-i"));
   });
 }
+/* ==== Route box scroll isolation ==== While the pointer is inside the Routes box, the wheel scrolls only inside it; even at the top/bottom boundary the outer card does not move. Only after accumulating 5 more wheel notches in the same direction (trackpads map to equivalent scroll amount) is that hand's scrolling handed to the outer scrollable container and the counter cleared; reverse direction likewise. When the box content is too short to scroll, the outer container is not intercepted. Gesture timeout 320 ms: inertial trackpad scrolling delivers wheel events continuously, so after handoff the outer scroll continues smoothly. */
 function rtWheelUnits(e) {
   var dy = e.deltaY || 0;
-  if (e.deltaMode === 1) return dy / 3;      
-  if (e.deltaMode === 2) return dy;          
-  return dy / 100;                           
+  if (e.deltaMode === 1) return dy / 3;      /* Row: one notch ~= 3 rows */
+  if (e.deltaMode === 2) return dy;          /* Page: one page ~= one notch */
+  return dy / 100;                           /* Chromium mouse one click = 100 px */
 }
 function rtWheelDeltaPx(e, units) {
   if (e.deltaMode === 0) return e.deltaY || 0;
@@ -10846,6 +16680,7 @@ function rtWheelIsolate() {
     if (!units) return;
     var dir = units > 0 ? 1 : -1;
     var maxTop = list.scrollHeight - list.clientHeight;
+    /* Content too short to scroll: do not intercept at all, pass to outer (matching 'do not intercept outer') */
     if (maxTop <= 1) { ctx.dir = 0; ctx.acc = 0; ctx.hand = false; return; }
     var now = Date.now();
     var atBottom = list.scrollTop >= maxTop - 1;
@@ -10853,11 +16688,13 @@ function rtWheelIsolate() {
     var boundary = (dir > 0 && atBottom) || (dir < 0 && atTop);
     var px = rtWheelDeltaPx(e, units);
     if (!boundary) {
+      /* Box scrollable: intercept the native scroll chain, move only inside, so one event does not pass leftover delta to the outer */
       e.preventDefault();
       list.scrollTop += px;
       ctx.dir = 0; ctx.acc = 0; ctx.hand = false; ctx.t = now;
       return;
     }
+    /* At boundary: if direction changed, restart; inertial continuation within the same gesture (<320 ms) passes straight through */
     if (dir !== ctx.dir) { ctx.dir = dir; ctx.acc = 0; ctx.hand = false; }
     if (ctx.hand && now - ctx.t < 320) {
       e.preventDefault();
@@ -10870,10 +16707,12 @@ function rtWheelIsolate() {
     ctx.t = now;
     var add = Math.abs(units);
     if (ctx.acc + add < 5) {
+      /* Fewer than 5 notches: only record, outer never moves */
       ctx.acc += add;
       e.preventDefault();
       return;
     }
+    /* 5 notches accumulated: hand off to outer, reset the counter */
     ctx.acc = 0;
     ctx.hand = true;
     e.preventDefault();
@@ -10883,7 +16722,8 @@ function rtWheelIsolate() {
 }
 function liveAnaStart() {
   if (!LIVE_AN.on) return;
-
+  // While the AI thinks (G.busy) the engine is exclusively owned by that ask, analysis starts later;
+  // otherwise they compete and the AI's search is repeatedly interrupted, getting shallower each time.
   if (G.busy) { liveAnaScheduleRetry(220); return; }
   if (!liveAnaWanted()) return;
   var gen = ++LIVE_AN.gen;
@@ -10909,8 +16749,9 @@ function liveAnaStart() {
   }, function (res) {
     ended = true;
     if (gen !== LIVE_AN.gen) return;
-
-    
+    // 'After evaluation, placing a stone made evaluation fail again' (user report): the host now runs live in
+    // unlimited-time analysis mode, normally ending only on stop / a move preemption; but if the engine still finishes on its own
+    // (old weights / abnormal ack), also draw this frame's terminal result so the dashboard is not left blank.
     try {
       if (res && res.candidates && res.candidates.length &&
           G.moves.length === mvN && LIVE_AN.key === liveAnaKeyNow()) liveAnaApply(res);
@@ -10964,7 +16805,8 @@ function liveAnaTouch(restartMs) {
 }
 
 function liveAnaBoardChanged() {
-
+  // Position changed = all previous round's live stats / eval score are invalid. The old code only restarted the job without deleting the lane,
+  // so until the new job's first tick (a deep iteration may be silent for tens of seconds) the UI stayed on the previous move's numbers.
   if (LIVE_AN.on || LIVE_AN.frozen) {
     LIVE_AN.t0 = 0; LIVE_AN.key = '';
     LIVE_AN.cid = liveAnaCidNow();
@@ -10991,9 +16833,10 @@ function bgThinkYield() {
 function bgThinkHintSync() {
   var h = els.t_bgThinkHint;
   if (!h) return;
-
-  
-  
+  // Screenshot: the hint became 'A calculation is running, auto-paused · A calculation is running, auto-paused':
+  // the old logic treated the DOM's current text as the base - if hint had already been rewritten to the tag on first sync,
+  // a later applyLang() removed data-base, and the next beat treated the tag as the base,
+  // so the tag was concatenated twice. The base must always come from the i18n original, never be inferred from the DOM.
   var base = T('bgThinkHint') || '';
   if (h.getAttribute('data-base') !== base) h.setAttribute('data-base', base);
   var why = bgThinkBusyBy();
@@ -12459,6 +18302,7 @@ var BAL = { on: false, job: null, acc: [], cur: [], need: 2, depth: 0, t0: 0,
             logT: 0, logD: -1, fails: 0, stageT: 0, lastPaint: 0, watch: 0,
             lastEv: null, lastWr: null, lastEvRaw: '', curLine: null };
 
+/* 2026-11-05 (user): point count is no longer a separate big button / drop-down but the right half of the same segmented control as Balance: clicking cycles 1 point -> 2 points -> 1 point, the label shows the current value (1 pt / 2 pt), disabled while the balance search runs. Convention matches the old version: an empty board still gets the official 3-move balance opening, regardless of the point count. */
 var BAL_POINT_N = (function () {
   try { var v = parseInt(localStorage.getItem('gb_bal_point_n') || '2', 10); return (v === 1) ? 1 : 2; }
   catch (e) { return 2; }
@@ -12584,14 +18428,17 @@ function balOnTick(res, gen, bv) {
   if (G.moves.length !== bv) { balLiveStop(); return; }
   var d = (res && res.depth) || 0;
   if (d > BAL.depth) { BAL.depth = d; BAL.stageT = Date.now(); }
+  /* A balance pick's score is the 'evaluation after playing this one / these two moves' (closer to 0 = more balanced, see gomocalc), so the whole group of marks shares one live score; the ring shows it plus the win rate converted from it. */
   var c0b = (res && res.candidates && res.candidates[0]) || null;
   if (c0b) {
+    /* 2026-11-05 (user): mapRes normalises eval to a **string** ('+18' / '-M3'); the old code only accepted typeof === 'number', so it never assigned and the ring showed only 50%. Now numbers are parsed by evalNum (same convention as routes / dashboard) and the raw text is kept for the M mate format. */
     if (typeof c0b.eval === 'string' && c0b.eval) BAL.lastEvRaw = c0b.eval;
     var evn = evalNum(c0b.eval);
     if (!isNaN(evn)) BAL.lastEv = evn;
-    
+    // Only overwrite when the engine actually gave WINRATE; mapRes's 0.5 fallback is not a real win rate
     if (c0b.wrKnown && typeof c0b.winrate === 'number') BAL.lastWr = c0b.winrate;
   }
+  /* Routes use the engine's full BESTLINE (first move + opponent's balance reply + subsequent PV); balance routes and board marks share a source, see balSetMarks -> rtSetBal. */
   if (c0b && c0b.line && c0b.line.length)
     BAL.curLine = c0b.line.map(function (q) { return [q[0] | 0, q[1] | 0]; });
   var pr = balPairOf(res);
@@ -12741,6 +18588,7 @@ function balToggle() {
       paint();
       return;
     }
+    /* 2026-11-11 (user): clicking again = stop only, **do not auto-place**. Marks stay for Black and White separately; when the user plays to a marked spot that mark disappears immediately while the other stays, all matched clears both; undo restores the corresponding mark (visibility computed live from the board, no subtraction counters). */
     balSetMarks(picks);
     G.ana.kind = 'bal';                // static marks stay alive across ordinary moves
     paint();
@@ -12754,7 +18602,7 @@ function balToggle() {
   BAL.on = true; BAL.acc = []; BAL.cur = []; BAL.depth = 0; BAL.curLine = null;
   BAL.lastEv = null; BAL.lastWr = null; BAL.lastEvRaw = '';
   BAL.t0 = Date.now(); BAL.logT = 0; BAL.logD = -1; BAL.fails = 0; BAL.lastPaint = 0;
-  
+  // 2026-11-04 (user): Balance gives only 1 point / 2 points (empty board still gets the official opening's 3 moves)
   BAL.need = !G.moves.length ? 3 : Math.max(1, Math.min(2, balPN()));
   var gen = ++G.ana.gen;
   if (els.btn_an_baln) els.btn_an_baln.disabled = true;
@@ -12771,6 +18619,7 @@ function balToggle() {
 function balSetMarks(arr) {
   var WHITE_DISC = 'rgba(70,190,255,.95)';
   G.ana.balBase = G.moves.length;   // these marks belong to THIS board state
+  /* Each balance pick is a ring: index on top, win rate in the upper half and the engine score in the lower half - the same reading order as the web calculator. 2026-11-05 (user): the paired points each show **their own pair's** values (web applyBalance convention): even point = current mover's viewpoint, odd point = opponent's (win rate 1-wr, score negated); scores keep the engine's raw text and mates keep M format (+M3 / -M3). */
   var raw = (typeof BAL.lastEvRaw === 'string' && BAL.lastEvRaw) ? BAL.lastEvRaw : '';
   var baseEv = (typeof BAL.lastEv === 'number') ? BAL.lastEv : null;
   var baseWr = (typeof BAL.lastWr === 'number') ? BAL.lastWr : null;
@@ -12799,6 +18648,7 @@ function balSetMarks(arr) {
     return { i: i, badge: m.seq, coord: coordName(m.x, m.y), eval: '', pv: '', tier: -1,
              col: m.color === 'b' ? null : WHITE_DISC };
   });
+  /* 2026-11-05 (user): balance points also lay related routes - mapped 1:1 to the marks above (2 points -> 2 routes, 1 point -> 1). The first point carries the whole line returned by the paired search (first move + opponent's balance reply), the rest carry only their own coordinate; score / win rate use the same convention as the marks (viewpoint of that row's first move), so numbers on both sides match point by point. */
   var rrows = arr.map(function (m, i) {
     var line = (i === 0 && line0) ? line0.slice() : [[m.x, m.y]];
     return {
@@ -12850,6 +18700,7 @@ function wireAnalysis() {
 
   balUI();
   balPNLabel();
+  /* Point-count right half: clicking cycles 1 pt -> 2 pts -> 1 pt (no separate big button); disabled during search by balUI */
   if (els.btn_an_baln) els.btn_an_baln.onclick = function () {
     if (BAL && BAL.on) return;
     var n = (BAL_POINT_N === 1) ? 2 : 1;
@@ -12980,7 +18831,7 @@ function buildSelects() {
   renderSysInfo();
   var maxT = Math.max(1, host.threadsMax || 1);
   //     t=10 2879K nps / d22  ·  t=12 3567K / d29  ·  t=14~16 4.0M+ / d30
-  
+  // 10 s: T4 depth 23 / 0.73M vs T14 depth 22 / 2.36M
   var physC = Math.max(0, host.physCores | 0);
   var lowCores = (physC > 1) ? (S.cores < physC) : (S.cores >= 10 && S.cores <= 12);
   if (lowCores && maxT > S.cores && !migFlag('threadsTopo4')) {
@@ -13013,8 +18864,9 @@ function buildSelects() {
     els.coresHint.textContent = T('coresHint')
       .replace('{n}', String(host.cpu || 0)).replace('{m}', String(maxT));
 
-  
-  
+  // Measured 2026-11-05: with 8 threads + mix9svq, 512 MB hash is actually the most accurate - same position, same 30 s:
+  // 512 MB completed depth 31 (wrapped up at 28.1 s), 1024/1536 MB only reached 24-28 ply with more nodes.
+  // So default to 512 MB and one-time migrate the legacy leftover 'auto-upgrade to 1024' and larger values.
   var memMB = host.memMB | 0;
   var maxH = 4096;
   var hs = [128, 256, 512, 1024, 1536, 2048, 2560, 3072, 3584, 4096];
@@ -13027,7 +18879,7 @@ function buildSelects() {
     var byRes = Math.max(0, memMB - 2048);
     capMB = Math.min(maxH, byPct, byRes);
   }
-  
+  // Older builds forced 1024 down to 512 and values below 2048 up to 2048; here only the 'old default' is rolled back once.
   if (!migFlag('hashTuned512') && S.hashMB > 512 && S.hashMB <= capMB) {
     S.hashMB = 512;
     enginePrefSet(S.cores, S.hashMB);
@@ -13096,7 +18948,8 @@ function buildSelects() {
     selSyncCustom(els.sel_maxDepth, mdNow, function (x) { return String(x); });
   }
   if (els.inp_maxDepth) els.inp_maxDepth.value = mdNow ? String(mdNow) : '';
-
+  // Finalised 2026-10-30 (user): 16 / 64 / 128 / 256 / 512 / 768 / 1024 M, 0 = unlimited;
+  // the input box accepts 0.1~4096.0 M, default unlimited.
   var MN_OPTS = [0, 16000000, 64000000, 128000000, 256000000, 512000000, 768000000, 1024000000];
   var mnNow = S.maxNodes;
   if (!(mnNow === 0 || (mnNow >= 100000 && mnNow <= 4096000000))) mnNow = 0;
@@ -13139,7 +18992,8 @@ function boot() {
 
   // Move numbers are the default now, so switch existing profiles on once.
   if (!migFlag('showNumOn')) { S.showNum = true; try { save(); } catch (eSN) {} }
-
+  // First launch should show only the Engine Dashboard card by default (user decision):
+  // an older config forced the setup / analysis cards open; converge once here to show only the engine dashboard.
   if (!migFlag('cardsEngineOnly')) {
     try {
       var cv0 = cardVis();
@@ -13147,7 +19001,8 @@ function boot() {
       save();
     } catch (eCV) {}
   }
-
+  // 2026-11-04 (user): Coach View was removed entirely in 4.51 (button removed from the card), S.coach is always false
+  // - even if an old config had it on, the square heat layer is never drawn on the board again.
   S.coach = false;
 
   if (!G.board) G.board = newBoard();
@@ -13159,6 +19014,7 @@ function boot() {
   applyLayout();
   try { applyFontPrefs(); layoutBoard(); } catch (eFontBoot2) {}
   try { syncPinKeys(); } catch (e) {}
+  try { applyShowOptions(); } catch (eSO) {}
 
   wireColors();
   wireCards();
@@ -13250,9 +19106,10 @@ function boot() {
       els.shiftPop.hidden = true;
     }
   });
-  footPopsWatch();   
+  footPopsWatch();   // Pop-up open/close -> other in-row keys hide + re-layout the key row
 
-  els.btn_review.onclick = openReviewFromBoard;
+  // Review key: directly launch the companion Review Analysis program (separate exe / separate engine process)
+  els.btn_review.onclick = function () { tellHost({ type: 'openReviewApp' }); };
 
   function linkVisMutex() {  }
   if (els.btn_link) els.btn_link.onclick = function () { tellHost({ type: 'openLink' }); };
@@ -13282,7 +19139,7 @@ function boot() {
   els.btn_swap_first.onclick = function () { if (OPEN && OPEN.choice) chooseSwapSide('b'); };
   els.btn_swap_second.onclick = function () { if (OPEN && OPEN.choice) chooseSwapSide('w'); };
 
-  els.btn_history.onclick = function () { openDrawer('hist'); };
+  if (els.btn_history) els.btn_history.onclick = function () { openDrawer('hist'); };
 
   wireDrawer();
   wireAbout();
@@ -13554,6 +19411,9 @@ function boot() {
     else { clearCoach(); paint(); }
   };
   els.chk_num.onchange = function () { S.showNum = !!els.chk_num.checked; save(); paint(); };
+  if (els.chk_log) els.chk_log.onchange = function () { S.logOn = !!els.chk_log.checked; save(); applyShowOptions(); };
+  if (els.chk_code) els.chk_code.onchange = function () { S.codeOn = !!els.chk_code.checked; save(); applyShowOptions(); };
+  if (els.chk_coord) els.chk_coord.onchange = function () { S.coordOn = !!els.chk_coord.checked; save(); paint(); };
 
   els.btn_bgThink.onclick = function () {
     S.bgThink = !S.bgThink; save();
@@ -13566,8 +19426,10 @@ function boot() {
     else { bgThinkStop(); bgThinkHaltEngine(); }
   };
 
-  
-
+  // Dynamic Time in the main window's Game Setup did not respond (user report):
+  // the Settings window wired #btn_dynTime in wireSetSetup, the main window wired only btn_bgThink -
+  // the same switch was 'dead' in the main window (clicking did not change S.dynTime). Add the main-window binding here;
+  // save() broadcasts mainSync and the Settings window follows automatically.
   if (els.btn_dynTime) els.btn_dynTime.onclick = function () {
     S.dynTime = (S.dynTime === false);
     save();
@@ -13584,6 +19446,17 @@ function boot() {
   els.sel_rule.value = String(S.rule);
   if (els.chk_coach) els.chk_coach.checked = !!S.coach;
   els.chk_num.checked = !!S.showNum;
+  if (els.chk_log) els.chk_log.checked = S.logOn !== false;
+  if (els.chk_code) els.chk_code.checked = S.codeOn !== false;
+  if (els.chk_coord) els.chk_coord.checked = S.coordOn !== false;
+  if (els.btn_nums) els.btn_nums.onclick = function () {
+    S.showNum = !S.showNum;
+    if (els.chk_num) els.chk_num.checked = !!S.showNum;
+    try { save(); } catch (eNM) {}
+    paint();
+    syncTrainerNumBtn();
+  };
+  syncTrainerNumBtn();
   els.chk_preview.checked = S.previewOn !== false;
   if (els.btn_bgThink) {
     els.btn_bgThink.classList.toggle('on', !!S.bgThink);
@@ -13595,12 +19468,94 @@ function boot() {
   syncSideUI();
   restoreGame();
 
+  // Shortcuts: Ctrl+C / Ctrl+V copy/paste a position; N clear board; A/Left back 1; D/Right forward 1;
+  // W/Up forward 5; S/Down back 5; Q rotate CCW 90; E rotate CW 90; Z move numbers; X coordinates; C analysis data; Space start/pause analysis
+  document.addEventListener('keydown', function (e) {
+    if (RVA_MODE || RVC_MODE) return;
+    var tg = e.target;
+    if (tg && /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+    var k = String(e.key || '').toLowerCase();
+    var mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey) {
+      if (!HOST) return;
+      if (k === 'c') {
+        e.preventDefault();
+        var code = buildCode();
+        var cnt = G.moves.length;
+        if (!code || !cnt) { setStat(null, T('codeCopyEmpty')); return; }
+        try { tellHost({ type: 'copy', text: code }); } catch (eC) {}
+        setStat(null, T('codeCopied').replace('{n}', cnt));
+      } else if (k === 'v') {
+        e.preventDefault();
+        try { tellHost({ type: 'paste' }); } catch (eP) {}
+      }
+      return;
+    }
+    if (mod || e.altKey) return;
+    if (openActive()) return;
+    if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault();
+      try { liveAnaToggle(); } catch (eLA) {}
+      return;
+    }
+    if (G.review) return;
+    var fwdArrows = !!(G.fwd && G.fwd.on && G.fwd.line && G.fwd.line.length);
+    if (e.key === 'ArrowLeft' || k === 'a') {
+      if (e.key === 'ArrowLeft' && fwdArrows) return;
+      e.preventDefault(); undoOne(); refreshUI(); return;
+    }
+    if (e.key === 'ArrowRight' || k === 'd') {
+      if (e.key === 'ArrowRight' && fwdArrows) return;
+      e.preventDefault(); redoOne(); return;
+    }
+    if (e.key === 'ArrowUp' || k === 'w') {
+      if (e.key === 'ArrowUp' && fwdArrows) return;
+      e.preventDefault();
+      for (var w5 = 0; w5 < 5 && G.redo.length; w5++) redoOne();
+      return;
+    }
+    if (e.key === 'ArrowDown' || k === 's') {
+      if (e.key === 'ArrowDown' && fwdArrows) return;
+      e.preventDefault();
+      for (var s5 = 0; s5 < 5 && G.moves.length; s5++) undoOne();
+      refreshUI();
+      return;
+    }
+    if (k === 'n') {
+      e.preventDefault();
+      if (layoutAlive()) { resetGame(false); refreshUI(); }
+      return;
+    }
+    if (k === 'q') { e.preventDefault(); layoutApply(ROT_CCW); return; }
+    if (k === 'e') { e.preventDefault(); layoutApply(ROT_CW); return; }
+    if (k === 'z') {
+      e.preventDefault();
+      if (els.btn_nums) els.btn_nums.click();
+      else { S.showNum = !S.showNum; save(); paint(); }
+      return;
+    }
+    if (k === 'x') {
+      e.preventDefault();
+      S.coordOn = S.coordOn === false;
+      if (els.chk_coord) els.chk_coord.checked = S.coordOn !== false;
+      save(); paint();
+      return;
+    }
+    if (k === 'c') {
+      e.preventDefault();
+      S.anaData = S.anaData === false;
+      save(); paint();
+      setStat(null, S.anaData ? T('anaDataOn') : T('anaDataOff'));
+      return;
+    }
+  });
+
   if (HOST) {
     window.chrome.webview.addEventListener('message', function (ev) {
       tellHostDefer = true;
       try { onHostMsg(ev); } finally { tellHostDefer = false; }
     });
-    
+    // At startup read back the host's atomically-written micro-state; apply it only if newer than localStorage.
     try { tellHost({ type: 'stateLoad' }); } catch (eSL) {}
   } else {
     buildSelects();
@@ -13611,12 +19566,13 @@ function boot() {
 
     // the settings window pushed a patch through the host relay
     if (m.type === 'setSync') { try { setPatchApply(m.patch || null); } catch (eSS) {} return; }
-
+    // Host-read micro-state (the atomically written copy). Apply only if newer than the page's current state,
+    // otherwise stones the user placed after boot would be overwritten by an old snapshot.
     if (m.type === 'stateLoaded') {
       try { if (window.__gbApplyState) window.__gbApplyState(m.data); } catch (eSt) {}
       return;
     }
-    
+    // Thread benchmark results also go to the main window: if the Settings window is closed midway, the result still lands and applies
     if (m.type === 'engineOut' || m.type === 'engineAck' || m.type === 'engineAsk') {
       try { LocalAI.relay(m); } catch (e) {}
       return;
@@ -13701,8 +19657,18 @@ function boot() {
       if (t.charAt(0) === '"') { try { t = JSON.parse(t); } catch (e) {} }
       ingestExternal(t);
     } else if (m.type === 'clip') {
-
-      applyCodeText(m.text || '');
+      var clipTxt = (m.text == null) ? '' : String(m.text);
+      var clipMoves = null;
+      try { clipMoves = parseCodeStrict(clipTxt); } catch (eCV) { clipMoves = null; }
+      if (!clipTxt.trim()) {
+        setStat(null, T('clipEmpty'));
+      } else if (!clipMoves || !clipMoves.length) {
+        // Invalid position code: do not change the board, only show a hint in the engine dashboard's log box
+        setStat(null, T('codePasteBad'));
+      } else {
+        applyCodeText(clipTxt);
+        setStat(null, T('codePasted').replace('{n}', clipMoves.length));
+      }
     } else if (m.type === 'histTxt') {
 
       importHist(m.text == null ? '' : String(m.text));
@@ -13768,8 +19734,10 @@ function boot() {
     if (spt) setPatchApply(spt, false, true);   // appearance comes from the stored snapshot
   } catch (eSP) {}
 
-  
-
+  // No multiple logos / blank fill on startup (user request):
+  // Host mode: the page loads behind a native splash. As soon as boot finishes remove the #boot mask so the first frame is the final UI;
+  // once the page's first frame is really composited send painted, and only then does the host start removing the native overlay - so the screen shows
+  // only two states, 'one branded splash -> complete UI', with no second logo or theme-colour blank.
   bootDone();
   if (HOST) {
     window.__gbReadySent = true;
@@ -13777,7 +19745,7 @@ function boot() {
     var _gbPainted = function () {
       try { window.chrome.webview.postMessage({ type: 'painted' }); } catch (eP2) {}
     };
-    
+    // Double rAF: before the first rAF the first frame is not committed, before the second it has been drawn => report painted then.
     if (window.requestAnimationFrame)
       requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(_gbPainted, 0); }); });
     else setTimeout(_gbPainted, 120);
@@ -13793,7 +19761,8 @@ function boot() {
 function bootDone() {
   var b = document.getElementById('boot');
   if (!b) return;
-
+  // Host mode: the page is already hidden behind a native splash, so remove the boot mask directly (no 260 ms fade),
+  // making it impossible to see a second logo when the host shows the WebView.
   if (HOST) { if (b.parentNode) b.parentNode.removeChild(b); return; }
   b.classList.add('off');
   setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 260);
@@ -13973,28 +19942,33 @@ function scheduleEngineRetry() {
 }
 
 // ---- global font preferences ----------------------------------------------------------------
-
+// Maximising should not enlarge fonts and sections; added a Font page in Settings (user request):
+// the old fitFont() computed 12-20 px from window size, enlarging the whole UI 1.5x on maximise. The root font size is now fixed,
+// decided only by the Font Size three tiers; the board still scales to available area, cards / fonts no longer grow with the window.
 var FONT_LEVEL_PX = { small: 12.5, normal: 13.5, large: 14.8 };
 var FONT_NUM_SCALE = { small: 0.38, normal: 0.43, large: 0.50 };
 var FONT_UI_DEFAULT = '"Source Han Sans SC","Source Han Sans CN","Noto Sans SC","思源黑体","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif';
 var FONT_NUM_DEFAULT = '"Source Han Serif SC","Noto Serif SC","Noto Serif CJK SC","思源宋体","SimSun",serif';
-
+// Weight / italic / stone style (realistic = radial-gradient highlight, flat = the system's original solid-colour stones)
 var FONT_WEIGHTS = [300, 400, 500, 700, 900];
 var FONT_WEIGHT_DEFAULT = 400;
-var FONT_NUM_WEIGHT_DEFAULT = 700;   
+var FONT_NUM_WEIGHT_DEFAULT = 700;   // Consistent with the 5-tier slider: legacy 600 normalises to Bold 700
 var STONE_STYLE_DEFAULT = 'real';
-
+// Stone 'Flat' selection had no effect (user report):
+// the normalisation whitelist missed 'flat', so a saved flat fell back to 'real' as an illegal value,
+// making Flat always render as realistic. All three legal values must be funnelled through this one place.
 function stoneStyleOf(v) {
   return (v === 'flat' || v === 'jade' || v === 'real') ? v : STONE_STYLE_DEFAULT;
 }
 
 function fontWeightNum(v, dflt) {
   var n = Math.round(+v);
-  
+  // 600 was the legacy stone default; the slider has only 5 tiers (300/400/500/700/900), so the old value maps to 700.
   if (n === 600) return 700;
   return (FONT_WEIGHTS.indexOf(n) >= 0) ? n : dflt;
 }
-
+// Strip wrapping quotes from font names before saving: old builds stored "Source Han Serif SC" (with quotes) directly,
+// which does not match bare names in the new list -> duplicate rows / wrong selected row.
 function cleanFontName(v) {
   return String(v || '').replace(/[\\"']/g, '').trim();
 }
@@ -14029,14 +20003,16 @@ function fontRootPx() {
   var f = fontCfg();
   return FONT_LEVEL_PX[f.size] || FONT_LEVEL_PX.normal;
 }
-
+// Only change root font size / CSS variables / stone draw params, do not trigger board and curve repaint: each window calls it during boot,
+// then applyFontPrefs() does one full redraw once DOM and canvas are ready.
 function applyFontVars() {
   var f = fontCfg();
   document.documentElement.style.fontSize = (FONT_LEVEL_PX[f.size] || FONT_LEVEL_PX.normal) + 'px';
   var uiFam = fontFamilyCss(f.ui, FONT_UI_DEFAULT);
-
-  
-  
+  // Hint text did not use the selected font (user report):
+  // the old code spliced 'inherit' into the font family list as if it were a family, giving 'User font', inherit - not a valid
+  // font-family, so the whole declaration was discarded by the browser and hints stayed on the default font. The fallback must be a
+  // real font list (using the UI font as fallback), not a CSS keyword.
   var logFam = f.log ? fontFamilyCss(f.log, FONT_UI_DEFAULT) : uiFam;
   var bs = document.body.style;
   bs.setProperty('--font', uiFam);
@@ -14145,7 +20121,12 @@ function save() {
 }
 
 var LINK_CFG_LAST = null;
-
+// Opening the link window no longer changes the main window (user request):
+// the old implementation re-read an archive, force-switched to pve, reset AI sides, re-laid out cards and repainted the whole page,
+// changing the main window's board / mode / card positions. Now only maintain linkOn state and a small marker in the title:
+// - do not reload S, switch mode, re-lay out cards, or repaint;
+// - the main window's current position, analysis tasks and settings stay as they are;
+// - only sync the rule to the linked window (whose own parameters start from the main window's current settings).
 function setLinkMode(on) {
   if (!!G.linkOn === !!on) return;
 
@@ -14249,7 +20230,8 @@ try {
 } catch (e) {}
 
 var GB_BOOT = SET_MODE ? bootSet
-  : (LINK_MODE ? bootLink : (VIS_MODE ? bootVis : (RV_MODE ? bootReview : boot)));
+  : (LINK_MODE ? bootLink : (VIS_MODE ? bootVis
+    : (RVA_MODE ? bootReviewAnalyze : (RVC_MODE ? bootRvc : (RV_MODE ? bootReview : boot)))));
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', GB_BOOT);
 } else {

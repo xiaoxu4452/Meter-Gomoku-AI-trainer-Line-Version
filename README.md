@@ -277,6 +277,17 @@ One click replaces the button area with the six thresholds; the statistics row f
 
 ## 8. What's new
 
+### 4.52
+
+| Area | Change |
+|---|---|
+| **Review and analyze (new app)** | A companion executable built from the same sources and UI (compiled with `/DGB_REVIEW_APP`, page opened as `?rva=1`). It keeps its own archive, so it never overwrites the main program's games. |
+| **Move-by-move analysis** | Every move of a loaded game gets its own Rapfi search: analysis side (black / white / both), 0.2–100 s per move, and a start move. Asking again only fills the moves that have no result yet, so nothing is searched twice. |
+| **Chart and range slider** | Win-rate and score curves sit above the board, with a draggable **range slider** below them: the last 12 moves by default, drag either end to move the boundary, drag the middle to pan the whole window (about 5 moves minimum, 225 maximum). Until you drag it, it follows the newest move. |
+| **Mistake grading** | Moves are graded in seven bands by win-rate loss (good / fair / inaccuracy / mistake / blunder / severe / losing move) and marked on both the board and the chart, so it is obvious where the game collapsed. |
+| **History and export** | Analysed games are collected in history and batch analysis: reopen, filter, merge into CSV / TSV / JSON, and generate a Word report straight from the pane. |
+| **Draggable panes** | Review analysis and the history pane can be docked on either side or stand alone; when the window narrows they merge onto one side and split again when it widens. |
+
 ### 4.48
 
 | Area | Change |

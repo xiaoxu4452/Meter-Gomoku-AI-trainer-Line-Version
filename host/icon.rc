@@ -1,7 +1,7 @@
-1 ICON "Calculator.ico"
+1 ICON "Review.ico"
 
-
+/* Application manifest (asInvoker + supportedOS + dpiAwareness), to avoid heuristic antivirus false positives. */
 1 24 "app.manifest"
 
-
+/* Version resource: standalone Review and analyze edition, fixed version 4.52. */
 #include "appver.rc"

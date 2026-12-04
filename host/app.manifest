@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-
+<!-- Meter Gomoku Link (link window) application manifest.
+     2026-10-19: anti-false-positive design (user request: "add some anti-false-positive work to the
+     whole product so security software does not mistake it for a threat and refuse to start it").
+     A manifest is itself a strong "normal application" signal, so heuristics such as "unknown EXE
+     without a manifest", "unknown EXE asking for elevation" or "legacy program running in
+     compatibility mode" back off noticeably.
+     Note: rc.exe embeds this file verbatim as RT_MANIFEST (id=1), so a rebuild is required. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity type="win32" name="Meter.DesktopGomokuLink"
-                    version="4.46.0.0" processorArchitecture="amd64"/>
+                    version="4.52.0.0" processorArchitecture="amd64"/>
 
-  
+  <!-- Run with the caller's privileges (asInvoker): this application never needs administrator
+       rights and never requests elevation. Without this section, security software tends to flag
+       an unknown EXE through its elevation / ransomware heuristics. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
@@ -13,7 +21,7 @@
     </security>
   </trustInfo>
 
-  
+  <!-- Declare the supported Windows versions so the loader stops using compatibility shims. -->
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
       <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
@@ -26,7 +34,7 @@
 
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
     <windowsSettings>
-      
+      <!-- Matches GbSetDpiAwareness() (PER_MONITOR_AWARE_V2) in the host runtime. -->
       <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">permonitorv2,permonitor</dpiAwareness>
       <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
