@@ -392,7 +392,9 @@ The installer ships the UI as a single packed container (`calc/ui.pak`, binary-e
 
 Toolchain: MSVC 2022 (v143), Windows 10/11 SDK, WebView2 SDK, statically linked OpenCV.
 
-* `host/` — Win32 host project (manifest, `appver.rc`, icon resources).
+* `host/` — Win32 host project (manifest, `appver.rc`, icon resources). The same sources build
+  two products: `trainer.rc` links the trainer executable, while `icon.rc` + `appver.rc` produce
+  the standalone **Review and analyze** executable (`/DGB_REVIEW_APP`, see `tools/build-review.ps1`).
 * `vision/` — builds a DLL against static OpenCV; the host calls its exported functions.
 * `rapfi/` — built with the CMake presets in `rapfi/`, one binary per instruction set.
 * `ui/` — plain sources; the shipped build packs and encrypts them into `calc/ui.pak` with a local tool that is not part of this repository.

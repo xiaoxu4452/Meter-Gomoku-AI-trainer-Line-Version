@@ -409,7 +409,9 @@ docs/      本文档用到的截图与可打印手册
 
 工具链：MSVC 2022（v143）、Windows 10/11 SDK、WebView2 SDK、静态链接 OpenCV。
 
-* `host/` — Win32 宿主工程（manifest、`appver.rc`、图标资源）。
+* `host/` — Win32 宿主工程（manifest、`appver.rc`、图标资源）。同一份源码编两个产品：
+  `trainer.rc` 走训练器可执行文件，`icon.rc` + `appver.rc` 走独立的 **Review and analyze**
+  （编译时加 `/DGB_REVIEW_APP`，见 `tools/build-review.ps1`）。
 * `vision/` — 针对静态 OpenCV 编译成 DLL；宿主调用其导出函数。
 * `rapfi/` — 用 `rapfi/` 里的 CMake 预设构建，每种指令集一个二进制。
 * `ui/` — 明文源码；发货构建用本仓库之外的本地工具把它们打包加密进 `calc/ui.pak`。
