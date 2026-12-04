@@ -752,6 +752,31 @@ Evaluator::Evaluator(int                   boardSize,
     accumulator[BLACK] = std::make_unique<Accumulator>(boardSize);
     accumulator[WHITE] = std::make_unique<Accumulator>(boardSize);
 
+#ifdef RAPFI_CODEBOOK_STATS
+    // Diagnostic (default off): the feature codebook is a fixed 65536-row table per side
+    // (2 * 65536 * FeatureDim * 2 B = 16.7 MB), addressed randomly through
+    // mapping_index[side][shape]. If only a fraction of those rows is reachable, the table
+    // is mostly dead weight and compacting it would shrink the hot working set -- which is
+    // exactly what mix10's direct mapping[2][ShapeNum][FeatureDim] does. Count it first.
+    {
+        for (int side = 0; side < 2; side++) {
+            if (!weight[side])
+                continue;
+            static bool used[65536];
+            std::memset(used, 0, sizeof(used));
+            int distinct = 0;
+            for (int i = 0; i < ShapeNum; i++)
+                used[weight[side]->mapping_index[side][i]] = true;
+            for (int i = 0; i < 65536; i++)
+                distinct += used[i] ? 1 : 0;
+            MESSAGEL("codebook side "
+                     << side << ": " << distinct << " / 65536 rows reachable ("
+                     << (distinct * FeatureDim * 2 / 1024) << " KB live of "
+                     << (65536 * FeatureDim * 2 / 1024) << " KB)");
+        }
+    }
+#endif
+
     int numCells = boardSize * boardSize;
     moveCache[BLACK].reserve(numCells);
     moveCache[WHITE].reserve(numCells);

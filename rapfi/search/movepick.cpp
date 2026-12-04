@@ -72,8 +72,13 @@ template <typename Comparator>
 void fastPartialSort(ScoredMove *begin, ScoredMove *end, Score limit, Comparator comp)
 {
     // heuristic values
-    constexpr size_t InsertionSortLimit = MAX_MOVES / 4;
-    constexpr size_t SortLimit          = MAX_MOVES * 2 / 3;
+    // Both thresholds are derived from MAX_MOVES, which is a *capacity* bound (22x22 on the
+    // default build = 485). A 15x15-only build lowers it to 226, which would move the
+    // full-sort branch from "nMoves <= 323" to "nMoves <= 150" and reorder the tail of
+    // mid-sized candidate lists -- a behaviour change, not a speedup. Keep the original
+    // 121 / full-sort-for-any-15x15-node thresholds in that case.
+    constexpr size_t InsertionSortLimit = MAX_MOVES >= 485 ? MAX_MOVES / 4 : 121;
+    constexpr size_t SortLimit          = MAX_MOVES >= 485 ? MAX_MOVES * 2 / 3 : MAX_MOVES;
 
     size_t nMoves = end - begin;
     if (nMoves <= InsertionSortLimit) {
@@ -95,6 +100,22 @@ void fastPartialSort(ScoredMove *begin, ScoredMove *end, Score limit, Comparator
         std::partial_sort(begin, begin + SortLimit, end, comp);
     }
 }
+
+#ifdef RAPFI_SORT_LIMIT
+/// Ordering-only variant: only the head of the list needs to be in order, because a node
+/// searches a handful of moves and the tail is either heavily reduced or pruned outright.
+/// Sorting the whole candidate list (up to MAX_MOVES*2/3 = 267 entries) costs ~1k
+/// comparisons per node for moves that are never reached.
+template <typename Comparator>
+void boundedPartialSort(ScoredMove *begin, ScoredMove *end, Comparator comp)
+{
+    const size_t n = size_t(end - begin);
+    if (n <= size_t(RAPFI_SORT_LIMIT))
+        fastPartialSort(begin, end, 0, comp);
+    else
+        std::partial_sort(begin, begin + RAPFI_SORT_LIMIT, end, comp);
+}
+#endif
 
 /// Make the first current move to have policy = 1.0f and the rest to have policy = 0.0f.
 void markFirstMoveOneHot(ScoredMove *curMove, ScoredMove *endMove)
@@ -425,11 +446,19 @@ void MovePicker::scoreAndSortMoves()
 {
     if (useNormalizedPolicy) {
         scoreAllMoves<POLICY>();
+#ifdef RAPFI_SORT_LIMIT
+        boundedPartialSort(curMove, endMove, ScoredMove::PolicyComparator {});
+#else
         fastPartialSort(curMove, endMove, 0, ScoredMove::PolicyComparator {});
+#endif
     }
     else {
         scoreAllMoves<ScoreType(POLICY | ExtraFlags)>();
+#ifdef RAPFI_SORT_LIMIT
+        boundedPartialSort(curMove, endMove, ScoredMove::ScoreComparator {});
+#else
         fastPartialSort(curMove, endMove, 0, ScoredMove::ScoreComparator {});
+#endif
     }
 #ifdef POLICY_TRAINING
     capturePolicyTraceOrder();

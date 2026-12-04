@@ -70,6 +70,23 @@ constexpr Depth        NEARB4_EXT_DIST6       = 0.05f;
 constexpr Depth        CONTINUOUS_ATTACK_EXT  = 0.41f;
 
 // -------------------------------------------------
+// Experimental: ProbCut (disabled unless RAPFI_PROBCUT is defined)
+//
+// A reduced-depth null-window verification of the TT move. If even that shallow search
+// clears beta by RAPFI_PROBCUT_MARGIN, the full search is expected to clear beta as well,
+// so the node is cut. Values are on the winrate*3000 scale, where the existing futility
+// margins sit around 60-70, so the margin here is deliberately several times larger.
+#ifndef RAPFI_PROBCUT_MARGIN
+    #define RAPFI_PROBCUT_MARGIN 250
+#endif
+#ifndef RAPFI_PROBCUT_REDUCTION
+    #define RAPFI_PROBCUT_REDUCTION 4
+#endif
+#ifndef RAPFI_PROBCUT_MIN_DEPTH
+    #define RAPFI_PROBCUT_MIN_DEPTH 6
+#endif
+
+// -------------------------------------------------
 // Dynamic margin & reduction functions/LUTs
 
 inline constexpr int AspirationInitialDelta[RULE_NB] = {20, 10, 11};
@@ -226,7 +243,14 @@ lmrExtension(Depth newDepth, Depth searchedDepth, Value value, Value alpha, Valu
 /// Init Reductions table according to num threads.
 inline void initReductionLUT(std::array<Depth, MAX_MOVES + 1> (&lut)[RULE_NB], int numThreads = 1)
 {
-    constexpr double Factor[RULE_NB] = {0.95, 0.78, 0.83};
+    // Sweep hook: scales the LMR shape factor (reduction grows roughly with its square).
+    // Default 1.0 keeps the tuned behaviour; the define exists only for A/B builds.
+#ifndef RAPFI_LMR_FACTOR_SCALE
+    #define RAPFI_LMR_FACTOR_SCALE 1.0
+#endif
+    constexpr double Factor[RULE_NB] = {0.95 * RAPFI_LMR_FACTOR_SCALE,
+                                        0.78 * RAPFI_LMR_FACTOR_SCALE,
+                                        0.83 * RAPFI_LMR_FACTOR_SCALE};
     double           threadBias      = 0.1 * std::log(numThreads);
     for (int r = 0; r < RULE_NB; r++) {
         lut[r][0] = 0.0f;

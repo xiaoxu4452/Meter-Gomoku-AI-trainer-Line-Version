@@ -32,6 +32,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <istream>
 #include <vector>
@@ -394,8 +395,17 @@ void loadWeightPair(Registry &registry,
         if (header.archHash != archHash)
             throw IncompatibleWeightFileError("incompatible architecture in weight file.");
 
-        if (!contains(header.supportedRules, args.rule))
-            throw UnsupportedRuleError(args.rule);
+        if (!contains(header.supportedRules, args.rule)) {
+            // Experimental hook, default off: RAPFI_FORCE_WEIGHT_RULE=1 lets a net
+            // trained for another rule load anyway, so cross-rule transfer can be
+            // measured. The shipping behaviour (throw) is unchanged without the env var.
+            static const bool forceWeightRule = [] {
+                const char *e = std::getenv("RAPFI_FORCE_WEIGHT_RULE");
+                return e && *e == '1';
+            }();
+            if (!forceWeightRule)
+                throw UnsupportedRuleError(args.rule);
+        }
 
         if (!contains(header.supportedBoardSizes, args.boardSize))
             throw UnsupportedBoardSizeError(args.boardSize);
