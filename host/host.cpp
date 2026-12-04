@@ -119,16 +119,10 @@ static void OpenUpdateWindow();
 static void OpenSetWindow();
 static void CreateSetWindow();
 
-// Branding: Lesai Gomoku by default; /DGB_BRAND_METER builds the Meter edition.
-#ifdef GB_BRAND_METER
+// Branding: Meter Gomoku (the only brand - every window, title and the review executable use it).
 #define GB_BRAND_NAME L"Meter Gomoku"
 #define GB_BRAND_ACCENT L"Meter"
 #define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.52）"
-#else
-#define GB_BRAND_NAME L"Lesai Gomoku"
-#define GB_BRAND_ACCENT L"Lesai"
-#define GB_BRAND_REVIEW_TITLE L"Review and analyze（lesai gomoku 4.52）"
-#endif
 
 // Review 'detached chart window' (?rvc=1): standalone Win32 + WebView2, short/wide, resizable
 static const wchar_t* kRvcCls = L"GbCalcReviewChart";
@@ -5471,7 +5465,7 @@ static void ApplyDarkTitleBar(HWND h, bool dark) {
 }
 
 // Windows' window-opening animation scales the main window from 0.85x to 100% (~250 ms). The splash overlay
-// is another top-level window that animates too => measured in the first 300 ms you saw two misaligned 'Lesai Gomoku' images
+// Windows' window-opening animation scales the main window from 0.85x to 100% (about 250 ms). The splash overlay
 // with no popup layer needed over the WebView (and no 200-400 ms frame chase after occlusion).
 // "Meter Gomoku" stacked on itself (what the user called "several logos loading"), with a frame of plain background in between.
 // Disable the DWM transition at open time (avoid the '0.85x main window + half splash' double logo / white flash);
