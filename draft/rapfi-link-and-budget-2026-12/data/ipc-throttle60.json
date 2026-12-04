@@ -1,0 +1,81 @@
+{
+ "exe": "C:\\Users\\harve\\Desktop\\Meter-Gomoku-AI-trainer-Line-Version\\rapfi-native\\RapfiEngine-avx512vnni.exe",
+ "ms": 2000,
+ "threads": 8,
+ "rule": 2,
+ "detail": 3,
+ "rows": [
+  {
+   "kind": "throttle lag=0",
+   "why": "best",
+   "depth": 21,
+   "nodes": 1455901,
+   "best": "7,9",
+   "lines": 304,
+   "bytes": 8536,
+   "tWrite": 0.6777,
+   "tFirst": 0.4138,
+   "tBest": 2148.3344
+  },
+  {
+   "kind": "throttle lag=0",
+   "why": "best",
+   "depth": 22,
+   "nodes": 1562350,
+   "best": "7,9",
+   "lines": 319,
+   "bytes": 9198,
+   "tWrite": 0.2401,
+   "tFirst": 0.1826,
+   "tBest": 2148.6797
+  },
+  {
+   "kind": "throttle lag=60",
+   "why": "best",
+   "depth": 21,
+   "nodes": 1434663,
+   "best": "7,9",
+   "lines": 304,
+   "bytes": 8372,
+   "tWrite": 0.7092,
+   "tFirst": 0.2801,
+   "tBest": 3227.0917
+  },
+  {
+   "kind": "throttle lag=60",
+   "why": "best",
+   "depth": 21,
+   "nodes": 1559616,
+   "best": "7,9",
+   "lines": 305,
+   "bytes": 8568,
+   "tWrite": 0.2106,
+   "tFirst": 0.1459,
+   "tBest": 4301.9942
+  }
+ ],
+ "summary": [
+  {
+   "kind": "throttle lag=0",
+   "turns": 2,
+   "tWriteMs": 0.68,
+   "tFirstMs": 0.4,
+   "tBestMs": 2149,
+   "depth": 22,
+   "nodes": 1562350,
+   "lines": 319,
+   "bytes": 9198
+  },
+  {
+   "kind": "throttle lag=60",
+   "turns": 2,
+   "tWriteMs": 0.71,
+   "tFirstMs": 0.3,
+   "tBestMs": 4302,
+   "depth": 21,
+   "nodes": 1559616,
+   "lines": 305,
+   "bytes": 8568
+  }
+ ]
+}
