@@ -1,0 +1,114 @@
+# Meter Gomoku - Rapfi engine config for the mix10 evaluator (NOT ACTIVE).
+#
+# Why this file exists: the shipping binary already contains the mix10 evaluator
+# (verified 2026-12-03: setting type="mix10" prints "Evaluator set to mix10" and then
+# rejects mix9svq weights with "incompatible architecture in weight file", i.e. the
+# code path is compiled in and only the weights are missing).
+#
+# The upstream network repo (github.com/dotb1ue/rapfi-networks) publishes only
+# classical/ and mix9svq/ today, so there is nothing to load yet. The author's own
+# release notes price one NNUE generation at +10 to +50 Elo (mix9 over mix8:
+# +21 / +29 / +34 / +56 Elo on freestyle-20 / freestyle-15 / standard-15 / renju-15),
+# which is the same order as the remaining 110 -> 120 gap.
+#
+# To switch over when mix10 weights appear:
+#   1. Drop the mix10 weight files next to the engine exe.
+#   2. Fix the weight_file names below to match the actual files.
+#   3. Back up config.toml, then copy this file over it (or just change
+#      type = "mix9svq" -> "mix10" and swap the three weight entries in config.toml).
+#   4. Validate before shipping, in this order (see draft/rapfi-engine-strength-2026-12):
+#        node tools/engine-accuracy.js --exe <exe> --positions _engine_bench/corpus-50.json \
+#             --nodes 1000000 --threads 1 --hashkb 1048576 --rule 0 --ms 60000 --out new.json
+#        python tools/acc-paired.py _engine_bench/r0-oracle4m.json new.json _engine_bench/r0-ship1m.json
+#      Ship only if the paired difference is negative (new closer to the deep oracle)
+#      and the node count at fixed depth did not grow.
+#   5. Re-run the fixed-depth match against the current binary:
+#        node tools/engine-match.js --a new=<new.exe> --b old=<old.exe> --games 40 --depth 12 \
+#             --threads 1 --hashkb 1048576 --rule 0 --openings _engine_bench/gomocup-free3.json \
+#             --turn 120000 --out match-mix10.json
+#
+# Everything else in this file mirrors config.toml exactly, so the only variable is
+# the evaluator. Keep it that way: do not retune other keys at the same time.
+
+[requirement]
+min_version = [0,44,0]
+
+[general]
+reload_config_each_move = false
+clear_hash_after_config_loaded = false
+default_thread_num = 1
+message_mode = "normal"
+coord_conversion_mode = "flipY_X"
+default_candidate_range = "square3_line4"
+memory_reserved_mb = 0
+default_tt_size_kb = 524288
+
+[model]
+binary_file = "model260809.bin"
+
+[model.evaluator]
+type = "mix10"
+draw_black_winrate = 0.5
+draw_ratio = 1.0
+
+# TODO: replace with the real mix10 file names once published.
+# Same rule mapping as mix9svq: freestyle / standard / renju black+white.
+[[model.evaluator.weights]]
+weight_file = "mix10freestyle_bsmix.bin.lz4"
+
+[[model.evaluator.weights]]
+weight_file = "mix10standard_bs15.bin.lz4"
+
+[[model.evaluator.weights]]
+weight_file_black = "mix10renju_bs15_black.bin.lz4"
+weight_file_white = "mix10renju_bs15_white.bin.lz4"
+
+[search]
+aspiration_window = true
+num_iteration_after_mate = 24
+num_iteration_after_singular_root = 24
+max_search_depth = 99
+
+[search.timectl]
+match_space = 21.0
+match_space_min = 7.0
+average_branch_factor = 1.7
+advanced_stop_ratio = 0.9
+move_horizon = 64
+
+[database]
+enable_by_default = false
+type = "yixindb"
+url = "rapfi.db"
+
+[database.yixindb]
+compressed_save = true
+save_on_close = true
+num_backups_on_save = 2
+ignore_corrupted = true
+
+[database.search]
+readonly_mode = true
+query_ply = 3
+pv_iter_per_ply_increment = 1
+nonpv_iter_per_ply_increment = 2
+pv_write_ply = 0
+pv_write_min_depth = 25
+write_value_range = 800
+mate_write_ply = 0
+mate_write_min_depth_exact = 24
+mate_write_min_depth_nonexact = 24
+mate_write_min_step = 0
+exact_overwrite_ply = 100
+nonexact_overwrite_ply = 0
+overwrite_rule = "better_value_depth_bound"
+overwrite_exact_bias = 4
+overwrite_depth_bound_bias = -1
+query_result_depth_bound_bias = 0
+
+[database.libfile]
+black_win_mark = "a"
+white_win_mark = "c"
+black_lose_mark = "c"
+white_lose_mark = "a"
+ignore_comment = false

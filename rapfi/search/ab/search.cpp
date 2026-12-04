@@ -1810,6 +1810,33 @@ Value search(Board &board, SearchStack *ss, Value alpha, Value beta, Depth depth
         }
     }
 
+#ifdef RAPFI_PROBCUT
+    // Step 9.5 ProbCut (experimental, off by default).
+    //
+    // Cost/benefit: one reduced-depth null-window search of the TT move. It is only tried
+    // at interior non-PV, non-cut nodes without an opponent four, where the position is
+    // quiet enough for a shallow score to be informative. `isCandidate` guarantees the TT
+    // move is still an empty, in-range cell, so making it cannot be illegal.
+    if (!PvNode && !cutNode && !oppo4 && !skipMove && depth >= RAPFI_PROBCUT_MIN_DEPTH
+        && ttMove != Pos::PASS && board.isCandidate(ttMove)
+        && std::abs(beta) < VALUE_MATE_IN_MAX_PLY) {
+        const Value pcBeta  = beta + Value(RAPFI_PROBCUT_MARGIN);
+        const Pos   savedMove = ss->currentMove;
+
+        if (std::abs(pcBeta) < VALUE_MATE_IN_MAX_PLY) {
+            ss->currentMove = ttMove;
+            board.move<Rule>(ttMove);
+            const Value pcValue = -search<Rule, NonPV>(
+                board, ss + 1, -pcBeta - 1, -pcBeta, depth - RAPFI_PROBCUT_REDUCTION, true);
+            board.undo<Rule>();
+            ss->currentMove = savedMove;
+
+            if (pcValue >= pcBeta)
+                return pcBeta;
+        }
+    }
+#endif
+
     // Step 10. Internal iterative reduction (~3 elo)
     if (!RootNode && PvNode && !ttMove)
         depth -= IIR_REDUCTION_PV[Rule];

@@ -35,7 +35,14 @@
 constexpr int FULL_BOARD_SIZE       = 32;  ///< Row stride (power of two), including boundary.
 constexpr int FULL_BOARD_CELL_COUNT = FULL_BOARD_SIZE * FULL_BOARD_SIZE;
 constexpr int BOARD_BOUNDARY        = 5;  ///< Padding cells on every side, filled with WALL.
-constexpr int MAX_BOARD_SIZE        = FULL_BOARD_SIZE - 2 * BOARD_BOUNDARY;
+// The row stride above is fixed at 32 by the packed-coordinate arithmetic, but the largest
+// supported board (22x22 = FULL_BOARD_SIZE - 2*BOARD_BOUNDARY) is only a capacity bound.
+// A 15x15-only build can lower it (RAPFI_MAX_BOARD_SIZE=15) to shrink every MAX_MOVES-sized
+// array without touching the address space: same packed coordinates, same search.
+#ifndef RAPFI_MAX_BOARD_SIZE
+    #define RAPFI_MAX_BOARD_SIZE (FULL_BOARD_SIZE - 2 * BOARD_BOUNDARY)
+#endif
+constexpr int MAX_BOARD_SIZE        = RAPFI_MAX_BOARD_SIZE;
 constexpr int MAX_MOVES             = MAX_BOARD_SIZE * MAX_BOARD_SIZE + 1;  ///< +1 for PASS.
 
 // -------------------------------------------------

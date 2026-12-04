@@ -49,10 +49,11 @@ weight_file_white = "mix9svqrenju_bs15_white.bin.lz4"
 
 [search]
 aspiration_window = true
-# ★ 2026-11-01（用户：「用 Rapfi-YixinBoard / dotb1ue/rapfi 的思路，不要自己发明」）：
-#   与参考整合包 config.toml 完全一致（该文件是官方 0.43.01 在 YixinBoard 里实测的配置）：
-#   mate / singular_root 都要继续验证 24 个迭代，而不是上游默认的 6/4 —— 这决定
-#   「看到杀棋后是否还会因为验证不足而换手」的战术准确度。
+# 2026-11-01 (user: "follow Rapfi-YixinBoard / dotb1ue/rapfi, do not invent our own"):
+#   identical to the reference bundle's config.toml (the official 0.43.01 settings measured
+#   inside YixinBoard). mate and singular_root keep verifying for 24 iterations instead of the
+#   upstream default 6 / 4 - that is what decides whether a found mate is actually played
+#   instead of being traded away because verification stopped too early.
 num_iteration_after_mate = 24
 num_iteration_after_singular_root = 24
 max_search_depth = 99
@@ -61,10 +62,10 @@ max_search_depth = 99
 match_space = 21.0
 match_space_min = 7.0
 average_branch_factor = 1.7
-# ★ 2026-11-01：必须是官方默认 / 参考整合包的值 0.9（searchconfig.h:81）。
-#   宿主不在协议层反算时间，这个比例直接决定「每手实际用掉多少 TIMEOUT_TURN」：
-#   0.92 会让引擎比官方晚 2% 收手、最后一代迭代经常被切在半路（等于白烧），
-#   0.9 才是官方与参考包实测的平衡点。
+# 2026-11-01: must stay at the official default / reference bundle value 0.9 (searchconfig.h:81).
+#   The host does not rescale time at the protocol layer, so this ratio decides how much of
+#   TIMEOUT_TURN a move really spends. 0.92 makes the engine stop 2 % later than the official
+#   build and the last iteration is often cut mid-way (pure waste); 0.9 is the measured balance.
 advanced_stop_ratio = 0.9
 move_horizon = 64
 
