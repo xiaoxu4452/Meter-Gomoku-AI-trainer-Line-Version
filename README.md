@@ -277,6 +277,15 @@ One click replaces the button area with the six thresholds; the statistics row f
 
 ## 8. What's new
 
+### 4.54
+
+| Area | Change |
+|---|---|
+| **Clock utilisation (measured)** | Rapfi's time control stops when it predicts the next iteration will not fit, so it hands in early: at a 2 s setting the shipped build actually searched ~1.58 s (79 %), at 1 s ~0.89 s (89 %), while at 0.5 s it overshot to 0.58 s. `TIMEOUT_TURN` is now pre-scaled by 1.26 (short budgets untouched), so 2 s really searches ~1.9 s — about 0.3–0.5 plies for free. Applies to AI moves, evaluation / balance, link mode and the review app. |
+| **Budget where the game is open** | The review gives a settled position 35 % of the per-move budget and hands the savings to the second pass, which now refines up to four key moves at double budget (before and after each). |
+| **Cross-check** | One extra `topN=2` search per key move measures how far the best move leads the runner-up; under 2.5 points the comment states that the grade sits inside noise rather than pretending certainty. |
+| **Reference comparison** | Against `Rapfi-YixinBoard`'s engine: equal nodes (30 000/move) 21 : 18, equal clock (250 ms/move) 10 : 10 — per-node quality is on par, the caller's use of the clock was the actual gap. A local MSVC build of Rapfi (LTO, AVX512, VNNI) measured ~15 % slower than the shipped clang build and was not adopted. |
+
 ### 4.53
 
 | Area | Change |

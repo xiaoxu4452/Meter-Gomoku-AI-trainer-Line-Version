@@ -3514,8 +3514,19 @@ async function analyze(turnMs, topN, lane, side, tag, opt) {
   }
 }
 
+// ★ 2026-12-06 (measured with tools/turn-util.js): Rapfi's time control stops when it predicts that the next iteration will not fit,
+// so it often hands in early -- given 2000 ms it actually used 1577 ms (79%), given 1000 ms it used
+// 894 ms (89%), and given 500 ms it even overshot to 584 ms (117%). A game has no clock, so those 20% are thrown-away compute,
+// worth roughly 0.3-0.5 plies. TIMEOUT_TURN is therefore pre-scaled so that the time actually used matches the seconds the user asked for.
+// Short budgets are left alone (they already overshoot); the scale is capped at 1.26x (worst case a 26% longer wait, in exchange for a deeper search).
+var ENGINE_TURN_GAIN = 1.26;
+function engineTurnMs(targetMs) {
+  var t = Math.max(200, Math.round(targetMs));
+  if (t < 800) return t;
+  return Math.round(t * ENGINE_TURN_GAIN);
+}
 function aiTurnBudget() {
-  return Math.max(300, S.turnMs || 2000);
+  return engineTurnMs(Math.max(300, S.turnMs || 2000));
 }
 
 function heatBudget() {
@@ -4396,7 +4407,7 @@ async function balCallTen() {
   if (!cp || cp.mode !== 'call' || cp.set.balBusy) return;
   var need = cp.cap - cp.set.called.length;
   if (need <= 0) return;
-  var t = cp.set, turnMs = Math.max(2000, S.turnMs || 2000);
+  var t = cp.set, turnMs = engineTurnMs(Math.max(2000, S.turnMs || 2000));
   t.balBusy = true;
   openHint(); paint();
   try {
@@ -5653,7 +5664,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.53';
+var APP_VERSION = '4.54';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -7677,7 +7688,7 @@ function rvaApplyLang() {
   var mr = rvaEl('rvaMvRight'); if (mr) mr.title = rvaT('mvRightT');
   var det = rvaEl('rvaDetach');
   if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
-  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.53）'; } catch (e1) {}
+  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.54）'; } catch (e1) {}
   rvaSyncPin();
   var htitle = rvaEl('rvaHistTitle');
   if (htitle) htitle.textContent = rvaT('histTitle');
@@ -11533,6 +11544,13 @@ var RVA_REP_QLOSS = { best: 0, good: 0.03, inacc: 0.07, mistake: 0.15,
 var RVA_REP_NOISE = 0.01;
 // Threshold for a decided position: the side to move's best win rate is already >= 95% or <= 5% (no move changes the result any more).
 var RVA_REP_DECIDED = 0.45;
+// ★ 2026-12-06: a settled position only gets 35% of the search budget (another few plies cannot change its grade);
+// the time saved is doubled onto the moves still being fought over in the second pass -- same wall clock,
+// spent where there is real disagreement. The tactical layer (five points / fours) never depended on depth,
+// so a missed five in a won position is still caught.
+var RVA_REP_TAIL = 0.35;
+// A key move's gap to the runner-up below this value means several moves are worth practically the same, so its grade sits on noise.
+var RVA_REP_THIN = 0.025;
 var RVA_REP_TEXT = {
   grade: {
     great: {
@@ -11795,6 +11813,8 @@ function rvaRepMove(i, facts) {
     bestWr: bestWr, playedWr: playedWr,
     bestX: bestX, bestY: bestY,
     bestTxt: (bestX >= 0 && bestY >= 0) ? coordName(bestX, bestY).toUpperCase() : '',
+    // Cross-check: how far the best move leads the runner-up (computed only for key moves; null = not computed).
+    gap: (d && typeof d.gapWr === 'number' && isFinite(d.gapWr)) ? d.gapWr : null,
     line: d && d.pv ? d.pv : '',
     phase: rvaRepPhaseOf(i, G.moves.length) };
 }
@@ -12043,6 +12063,13 @@ function rvaRepMoveComment(s, en) {
   // Template index alternates with the move number ((i-1) mod n), so adjacent moves never get the same sentence
   bits.push(rvaRepPick(RVA_REP_TEXT.phase[s.phase][en ? 'en' : 'zh'], (s.i - 1)));
   bits.push(rvaRepPick(RVA_REP_TEXT.situation[rvaRepSituationOf(s)][en ? 'en' : 'zh'], (s.i - 1) + 1));
+  // 4) Cross-check: when the top choice only barely leads the runner-up, this grade itself sits on noise -- say so
+  // instead of pretending certainty (the other half of grading moves but not players: the text owes the reader its confidence too).
+  if (s.gap != null && s.gap <= RVA_REP_THIN) {
+    bits.push(en
+      ? 'The second-best move is only ' + rvaRepPct(s.gap) + ' behind, so this grade is within noise.'
+      : '次优着只差 ' + rvaRepPct(s.gap) + '，这一手的评级在噪声范围内。');
+  }
   return bits.filter(function (t) { return !!t; }).join(' ');
 }
 function rvaRepSituationOf(s) {
@@ -12553,14 +12580,18 @@ function rvaBuildDocx() {
       '2. Loss: win rate given up against the engine\'s best move. Bands (1 percentage point of engine repeatability is absorbed): Great ≤1.5%, Excellent ≤3.5%, Good ≤6.5%, Inaccuracy ≤11.5%, Mistake ≤21.5%, Blunder beyond that.',
       '3. Tactical layer: five-point counts are read straight off the board. A missed five, an unblocked four, or an open four made for yourself overrides the statistical grade — this is where a 99% position hides a real error.',
       '4. Accuracy: 100 × e^(−2.6 × stake-weighted mean loss). Terminal, forbidden, forced and settled moves carry no weight; settled means the mover was already at ≥95% or ≤5%.',
-      '5. No player rating: the report grades moves, not people. Text is composed from grade / tactical fact / phase templates, so the same game always yields the same report.'
+      '5. Budget: a settled position gets 35% of the per-move time (extra depth cannot change its grade); the time saved is spent on a second pass that re-searches the costliest moves at double budget.',
+      '6. Cross-check: each key move is re-searched with two root candidates, and the gap to the runner-up is reported. A gap under 2.5 points means several moves are practically equal there, so the grade sits inside noise — the comment says so instead of pretending certainty.',
+      '7. No player rating: the report grades moves, not people. Text is composed from grade / tactical fact / phase templates, so the same game always yields the same report.'
     ]
     : [
       '1. 搜索：Rapfi，每手 ' + RVA.secs + ' 秒，单 PV 满强度（不做多 PV 分摊），置换表从上一局面延续。最优着与实战着都以「落子后的局面」估值，再统一翻回走子方视角——同一局里实下点之后的局面正是下一手的输入，相邻两手续用一次搜索（公开的连珠复评工具也是这个口径）。',
       '2. 损失：相对引擎最佳着少掉的胜率；分档时已吸收 1 个百分点（引擎在固定预算下的重复性误差）——极佳 ≤1.5%、优秀 ≤3.5%、良好 ≤6.5%、不精确 ≤11.5%、失误 ≤21.5%、败着 >21.5%。',
       '3. 战术层：直接从棋盘上数「下一手能成五的点」。错失成五、漏堵冲四、给对方做出活四，都会直接改写评级——这正是 99% 的局面里还能藏住真失误的地方。',
       '4. 准确率：100 × e^(−2.6 × 按悬念加权的平均损失)。终局手、禁手手、被迫手与已定势手不计权重；「已定势」指走子方最佳着已在 ≥95% 或 ≤5%。',
-      '5. 不做棋手评级：报告只评棋、不评人。文字由「评级 + 战术事实 + 阶段」模板组合生成，同一局棋永远得到同一份报告。'
+      '5. 预算：已定势的局面只给每手时间的 35%（再深也改不了评级），省下的时间用于第二遍——把损失最大的几手按双倍预算重算。',
+      '6. 复核：关键手再跑一次「两个根候选」的搜索，量出与次优着的差距。差距小于 2.5 个百分点说明那里几个着法价值相当，评级落在噪声里——评语会直接说明，而不是假装确定。',
+      '7. 不做棋手评级：报告只评棋、不评人。文字由「评级 + 战术事实 + 阶段」模板组合生成，同一局棋永远得到同一份报告。'
     ];
   methodLines.forEach(function (t) {
     body.push(rvaDocxPara([rvaDocxRun(t, { size: 19, color: '333333' })], { spaceAfter: 40 }));
@@ -13894,6 +13925,23 @@ function rvaJobStart(spec) {
   setTimeout(function () { rvaJobRun(job); }, 0);
   return job;
 }
+// ★ 2026-12-06 (user request: auto-lower the budget on a settled tail): how many seconds a move gets is decided by the
+// best win rate of the previous position itself -- not a prior guess but a fact just computed:
+// - settled (>= 95% / <= 5%) -> 35% budget. A 99% position is still 99% three plies deeper, the grade cannot change;
+// and a missed five in a won position is caught by the tactical layer, which never needed depth.
+// - still contested -> 100%.
+// The milliseconds saved are recorded in job.savedMs and handed to the second pass (see rvaJobRefine).
+function rvaJobBudget(job, pos, secs) {
+  var base = Math.max(300, Math.round(secs * 1000));
+  var wrB = null;
+  var prev = job.pos[pos - 1];
+  if (prev && typeof prev.wrBlack === 'number' && isFinite(prev.wrBlack)) wrB = prev.wrBlack;
+  var decided = (wrB != null && Math.abs(wrB - 0.5) >= RVA_REP_DECIDED);
+  if (!decided) return { ms: base, decided: false };
+  var ms = Math.max(300, Math.round(base * RVA_REP_TAIL));
+  job.savedMs = (job.savedMs || 0) + Math.max(0, base - ms);
+  return { ms: ms, decided: true };
+}
 async function rvaJobRun(job) {
   if (!job) return;
   var moves = job.moves, n = moves.length, from = job.from, secs = job.secs;
@@ -13953,9 +14001,11 @@ async function rvaJobRun(job) {
         terminal = gameEnd.winner;
         termKind = (pos === gameEnd.pos) ? gameEnd.kind : 'ended';
       }
+      var bud = rvaJobBudget(job, pos, secs);
       if (ui()) {
         rvaStatus(rvaT('statusProgress', {
-          i: Math.max(1, pos), n: n, k: k + 1, t: todo.length, s: secs
+          i: Math.max(1, pos), n: n, k: k + 1, t: todo.length,
+          s: Math.round(bud.ms / 100) / 10
         }));
       }
       var pr = null, failed = false;
@@ -13974,11 +14024,11 @@ async function rvaJobRun(job) {
           // two searches of equal strength and adjacent depth make the loss estimate steadier than a multi-PV candidate list.
           // deep:1 = offline analysis, free of the match-level MAX_DEPTH / MAX_NODE caps.
           pr = await LocalAI.analyze({
-            board: b, moveList: [], matchMs: 600000, turnMs: Math.round(secs * 1000), timeUsedMs: 0,
+            board: b, moveList: [], matchMs: 600000, turnMs: bud.ms, timeUsedMs: 0,
             dyn: 0, topN: 1, deep: 1, rule: rvaJobEngineRule(job.rule), cid: 'rvap-' + job.id + '-' + pos,
             lane: 'main', side: (pos % 2 === 0) ? 1 : 2, liveId: LocalAI.nextLiveId(), tag: 'rva',
             exclusive: true, noPonder: true, clearHash: false, noTick: true
-          }, Math.max(9000, Math.round(secs * 1000) + 9000));
+          }, Math.max(9000, bud.ms + 9000));
         } catch (e) {
           failed = true;
           job.failCount++;
@@ -14053,9 +14103,12 @@ async function rvaJobRefine(job, ui, gameEnd) {
   }
   if (!cand.length) return;
   cand.sort(function (a, b) { return b.loss - a.loss; });
-  var picks = cand.slice(0, 2);
   var extraMs = Math.max(1500, Math.round(job.secs * 1000 * 2));
-  var cap = Math.round(job.secs * 1000 * 8);   // At most four doubled searches (two key moves x before and after)
+  // Time saved on the settled tail buys extra refinements: each additional move costs two positions at double budget.
+  var bonus = Math.floor((job.savedMs || 0) / (extraMs * 2));
+  var picksMax = Math.max(2, Math.min(4, 2 + bonus));
+  var picks = cand.slice(0, picksMax);
+  var cap = extraMs * picks.length * 2;   // The position before and after the move are each searched once
   var spent = 0;
   for (var c = 0; c < picks.length; c++) {
     if (job.stop || job.discard || spent >= cap) break;
@@ -14090,6 +14143,53 @@ async function rvaJobRefine(job, ui, gameEnd) {
     try { paint(); rvaDrawChart(); } catch (eP) {}
     rvaLog(rvaT('logRefined', { n: Math.round(spent / 1000) }));
   }
+  await rvaJobSpot(job, picks, ui, end);
+}
+// ★ 2026-12-06 (what the second-engine cross-check actually becomes here): refinement answers how much a move gave up,
+// not how firm that verdict is. A second, independent topN=2 search measures the gap between the best move
+// and the runner-up in percentage points -- below 2.5 points the grade sits on noise, and the report says so.
+// Why not a real second engine: only Rapfi is available locally, and switching to the classical weights makes the
+// evaluation 2-3 plies weaker, so disagreements would mostly show which side is weaker rather than a genuine split;
+// while how far the top choice leads the runner-up is comparable at equal strength, at the cost of one base search per key move.
+async function rvaJobSpot(job, picks, ui, end) {
+  if (!job || !picks || !picks.length) return;
+  var moves = job.moves, n = moves.length;
+  var ms = Math.max(1200, Math.round(job.secs * 1000 * 0.6));
+  var cap = ms * picks.length;
+  var spent = 0;
+  job.gap = job.gap || {};
+  for (var c = 0; c < picks.length; c++) {
+    if (job.stop || job.discard || spent >= cap) break;
+    var i = picks[c].i, pos = i - 1;
+    if (pos < 1 || pos > n) continue;
+    if (end && pos >= end.pos) continue;
+    var b = newBoard();
+    for (var q = 1; q <= pos; q++) { var mm = moves[q - 1]; if (mm) b[mm.y][mm.x] = mm.c; }
+    var pr = null;
+    try {
+      pr = await LocalAI.analyze({
+        board: b, moveList: [], matchMs: 600000, turnMs: ms, timeUsedMs: 0,
+        dyn: 0, topN: 2, deep: 1, rule: rvaJobEngineRule(job.rule),
+        cid: 'rvas-' + job.id + '-' + pos,
+        lane: 'main', side: (pos % 2 === 0) ? 1 : 2, liveId: LocalAI.nextLiveId(), tag: 'rva',
+        exclusive: true, noPonder: true, clearHash: false, noTick: true
+      }, Math.max(9000, ms + 9000));
+    } catch (e) { pr = null; }
+    spent += ms;
+    if (!pr || !pr.candidates || pr.candidates.length < 2) continue;
+    var w0 = rvaCandWr(pr.candidates[0]), w1 = rvaCandWr(pr.candidates[1]);
+    if (w0 == null || w1 == null || !isFinite(w0) || !isFinite(w1)) continue;
+    job.gap[i] = Math.max(0, w0 - w1);
+  }
+  rvaJobApplyGaps(job);
+}
+// The gap from the cross-check is attached to the result of move i; a rebuilt position replaces the result object, so it must be re-applied.
+function rvaJobApplyGaps(job) {
+  if (!job || !job.gap || !job.res) return;
+  Object.keys(job.gap).forEach(function (k) {
+    var r = job.res[k];
+    if (r) r.gapWr = job.gap[k];
+  });
 }
 // A deepened position affects more than one move: pos[i] is both the result of move i and the best move for move i+1,
 // so every move is recomputed from the position table (O(n), far safer than book-keeping each affected move).
@@ -14099,6 +14199,7 @@ function rvaJobRebuildRes(job) {
     var rr = rvaBuildMoveResCtx(i, job.moves, job.pos, job.rule);
     if (rr) job.res[i] = rr;
   }
+  rvaJobApplyGaps(job);
 }
 async function rvaAnalyzeAll(auto) {
   // Manual start / continue / re-analyse: pause the batch first and analyse only the current game.
@@ -14443,7 +14544,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.53';
+  document.title = 'Chart · Meter Gomoku 4.54';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -14474,7 +14575,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.53';
+  document.title = 'Chart · Meter Gomoku 4.54';
 
   // Detached chart window: top info bar + the whole chart (including the in-chart slider), no keys / log.
   document.body.innerHTML =
@@ -20731,7 +20832,7 @@ async function fwdRun() {
   var maxSteps = N * N - baseStones;
   var atkFix = G.fwd.atk || fwdSide();
 
-  var thinkMs = Math.max(300, S.turnMs || 2000);
+  var thinkMs = engineTurnMs(Math.max(300, S.turnMs || 2000));
   var msg = els.fwdMsg;
   function vcxHitText(kind, n, atkC) {
     return T(kind === 'VCF' ? 'fwdVcfHit' : 'fwdVctHit')
@@ -21402,7 +21503,7 @@ function balFinish() {
 // so it is a single quick pass.
 async function balOpenStart(gen) {
   var marksE = [];
-  try { marksE = await openBalChain(engineRule(), Math.max(2000, S.turnMs || 2000), gen); } catch (e) { marksE = []; }
+  try { marksE = await openBalChain(engineRule(), engineTurnMs(Math.max(2000, S.turnMs || 2000)), gen); } catch (e) { marksE = []; }
   if (!BAL.on || gen !== G.ana.gen) return;
   if (marksE.length < 3) {
     var cyB = (N - 1) >> 1;
@@ -22745,7 +22846,7 @@ async function linkEvalSide(bd, side, canDrop) {
   var aiSideHard = (S.aiB || S.aiW) ? (S.aiB ? 1 : 2) : 0;
   if (aiSideHard && side !== aiSideHard) return;
   var rule = engineRule();
-  var budget = Math.max(300, S.turnMs || 2000);
+  var budget = engineTurnMs(Math.max(300, S.turnMs || 2000));
 
   if (canDrop && S.linkAuto && /^[+-]M/.test(LINK_EVAL_LAST)) budget = Math.min(budget, 200);
 
