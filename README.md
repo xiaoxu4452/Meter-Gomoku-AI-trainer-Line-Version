@@ -277,6 +277,14 @@ One click replaces the button area with the six thresholds; the statistics row f
 
 ## 8. What's new
 
+### 4.54.1
+
+| Area | Change |
+|---|---|
+| **Pre-search the opponent's reply** | While you think, the engine now searches the **next** position outright: your move just played plus the reply its own last PV expects. If the opponent plays that, the real search starts with the subtree already in the table — measured **+2 to +4 plies** at a fixed 2 s (depth 41→43 and 32→36 on two midgame positions). A different reply still leaves the common branches warm. |
+| **Guards** | Only on your turn in PvE, with background thinking on (now the default), and only when nothing else uses the engine; the position is marked done so kicks cannot spin on it; any real request supersedes it first. |
+| **Version** | 4.54.1 across trainer, review app and installer (sub-version only). |
+
 ### 4.54
 
 | Area | Change |

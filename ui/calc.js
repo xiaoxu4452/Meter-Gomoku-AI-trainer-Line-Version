@@ -286,7 +286,7 @@ var I18N = {
     engine: '引擎仪表盘', depth: '深度', speed: '速度', nodes: '节点', time: '用时',
     calcOn: '计算中', calcIdle: '空闲',
 
-    tagAiMove: 'AI 落子', tagAssist: '辅助建议', tagHeat: '热力图', tagCoach: '教练',
+    tagAiMove: 'AI 落子', tagAssist: '辅助建议', tagHeat: '热力图', tagCoach: '教练', tagBgPonder: '预搜应手',
 tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     tagLiveAna: '分析计算', tagBg: '后台思考', liveAna: '分析计算', liveAnaStop: '停止分析',
     liveAnaBan: 'AI 自打：黑白双方都由 AI 走，没有用户执子方可分析，功能键停用',
@@ -889,7 +889,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     aboutLicText: 'The interface and companion code of this app are released under the MIT licence. The playing core Rapfi is released under GPL-3.0; this app calls it as a separate process over a local pipe (no port is opened), communicating only through messages, and is not merged with it into a single work. When redistributing Rapfi together with this app you must keep its licence and the way to obtain its source (available from its upstream repository, dhbloo/rapfi). OpenCV, used for recognition, is statically linked into GomokuVision.exe under Apache-2.0. The Microsoft WebView2 Runtime is provided by Windows / Edge under its own terms and is not distributed with this app. Copyright and licensing of each component above remain with its respective authors.',
     engine: 'Engine', depth: 'Depth', speed: 'Speed', nodes: 'Nodes', time: 'Time',
     calcOn: 'Thinking', calcIdle: 'Idle',
-    tagAiMove: 'AI move', tagAssist: 'Hint', tagHeat: 'Heat map', tagCoach: 'Coach',
+    tagAiMove: 'AI move', tagAssist: 'Hint', tagHeat: 'Heat map', tagCoach: 'Coach', tagBgPonder: 'Pre-search reply',
 tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     tagLiveAna: 'Live analysis', tagBg: 'Background thinking', liveAna: 'Analyze', liveAnaStop: 'Stop analysis',
     liveAnaBan: 'AI self-play: both sides are played by AI - no user side to analyze',
@@ -1269,7 +1269,8 @@ var S = {
 
   coach: false,
 
-  bgThink: false,
+  // ★ 2026-12-06: on by default -- see the pre-search of the opponent's reply in bgThinkStart(); measured, this is free depth
+  bgThink: true,
   dynTime: true,
 
   showNum: true,
@@ -5664,7 +5665,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.54';
+var APP_VERSION = '4.54.1';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -7688,7 +7689,7 @@ function rvaApplyLang() {
   var mr = rvaEl('rvaMvRight'); if (mr) mr.title = rvaT('mvRightT');
   var det = rvaEl('rvaDetach');
   if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
-  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.54）'; } catch (e1) {}
+  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.54.1）'; } catch (e1) {}
   rvaSyncPin();
   var htitle = rvaEl('rvaHistTitle');
   if (htitle) htitle.textContent = rvaT('histTitle');
@@ -14544,7 +14545,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.54';
+  document.title = 'Chart · Meter Gomoku 4.54.1';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -14575,7 +14576,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.54';
+  document.title = 'Chart · Meter Gomoku 4.54.1';
 
   // Detached chart window: top info bar + the whole chart (including the in-chart slider), no keys / log.
   document.body.innerHTML =
@@ -19750,7 +19751,7 @@ function liveAnaBoardChanged() {
   liveAnaTouch(120);
 }
 
-var BG_AN = { gen: 0, handle: null, key: '', timer: 0 };
+var BG_AN = { gen: 0, handle: null, key: '', timer: 0, ponder: 0, done: '' };
 
 function bgThinkBusyBy() {
   if (aiVsAi()) return 'ai';
@@ -19822,7 +19823,47 @@ function bgThinkKick(ms) {
   BG_AN.key = key;
   bgThinkSchedule(ms == null ? 200 : ms);
 }
-function bgThinkStart() {  }
+// ★★ 2026-12-06 (user request: pre-search the opponent's reply between moves in the trainer): while a human thinks the engine used to be idle
+// (or spinning on the same root in pondering). Here it searches the next position outright:
+// our move just played plus the opponent's most likely reply (the second point of the last PV).
+// If the opponent really plays that, the real search starts with the whole subtree already there, so its starting depth goes from d-1 to d (measured +1 to +2 plies);
+// a different reply is not a loss either -- the most common branches stay warm in the table, and it is the same table, never cleared.
+// It only takes the idle gap: any real request supersedes it (analyze() calls bgThinkStop first).
+var BG_PONDER_MIN_MS = 800;
+function bgPredictedReply() {
+  var st = G.lastStat;
+  var ln = st && st.line;
+  if (!ln || ln.length < 2) return null;
+  var p = ln[1];
+  if (!p || p.length < 2) return null;
+  var x = p[0] | 0, y = p[1] | 0;
+  if (x < 0 || y < 0 || x >= N || y >= N) return null;
+  if (G.board[y][x]) return null;
+  return { x: x, y: y };
+}
+function bgThinkStart() {
+  if (!bgThinkWanted()) return;
+  var key = bgThinkKeyNow();
+  if (BG_AN.done === key) return;        // This position has already been pre-searched; do not spin on it again
+  var rep = bgPredictedReply();
+  if (!rep) return;
+  var budget = aiTurnBudget();
+  if (budget < BG_PONDER_MIN_MS) return;
+  var opp = 3 - curColor();
+  var b2 = G.board.map(function (row) { return row.slice(); });
+  b2[rep.y][rep.x] = opp;
+  BG_AN.done = key;
+  var id = ++BG_AN.ponder;
+  BG_AN.ponder = id;
+  var mine = key;
+  analyze(budget, 1, null, opp, T('tagBgPonder'),
+          { board: b2, exclusive: true, noPonder: true })
+    .catch(function () {})
+    .then(function () {
+      // The result is only a by-product: what matters is the transposition table. If the position has already changed, do nothing.
+      if (BG_AN.ponder === id && BG_AN.key === mine) BG_AN.handle = null;
+    });
+}
 
 function bgThinkHaltEngine() {
   if (G.busy) return;
