@@ -277,6 +277,18 @@ One click replaces the button area with the six thresholds; the statistics row f
 
 ## 8. What's new
 
+### 4.53
+
+| Area | Change |
+|---|---|
+| **Report: no player rating (removed)** | The Word report no longer produces an estimated rating (800–3300), a rank band or any "Master / Professional" wording. It answers one question per move — *was this move right* — and deliberately stops there: a beginner who wins a game the opponent threw away must not read "estimated master" out of it. |
+| **Per-move grading (rewritten)** | One yardstick: win-rate loss against the engine's best move, after removing the engine's repeatability noise at a fixed budget (about 1 point) and with the six tier thresholds widened accordingly. On top of it sit **tactical facts** counted straight off the board — missed five, missed block of a four, made an open four — which **override** the statistical grade, because at 99% win rate the statistic is blind to a move that ignored a finished five. |
+| **Accuracy that cannot be gamed** | Every move is weighted by the tension still left in the position: decided moves leave accuracy, forced moves count fully, and a tactical blunder gets a loss floor so it cannot hide as "zero loss". New metric: **key-move hit rate** (loss ≤ 2% where only a few moves are not losing) — the quantity that actually separates players. |
+| **Engine: single PV at full strength** | Rapfi only performs best-thread selection when `multiPV == 1`; a review used to ask for 8–12 lines, spreading the same budget. Measured at 2 s / 8 threads over six middlegame positions: **depth 22.8 for one PV vs 20.0 for eight (+2.8 plies)**. Reviews now ask for one PV and take the played move's value from the search of the **next** position (the opponent's best reply), so both numbers come from equally deep searches. |
+| **Engine link** | The transposition table is cleared only when the **rule changes** (the host decides), never per batch; consecutive positions go over the incremental `TURN` channel; review batches pass `deep:1` so the match-level `MAX_DEPTH` / `MAX_NODE` caps cannot silently cut a report short. A second pass re-searches the two costliest moves at double budget, so a grade cannot flip on one point of noise. |
+| **Fixes** | `topN` was clamped to 8 in two layers while reviews asked for 12 (now 24); the "win rate before the move" was read from the previous move's result only, which left black-only / white-only reports blank (now from the position table); a played move outside the candidate list lost its grade entirely (now derived from the next position); the report's rule now follows the analysed game instead of the main window. |
+| **Build** | The trainer no longer inherits the review app's caption and version resource: `icon.rc` / `appver.rc` branch on `/DGB_REVIEW_APP`, with `tools/build-trainer.ps1` as the reference trainer build. |
+
 ### 4.52.7
 
 | Area | Change |
@@ -285,7 +297,7 @@ One click replaces the button area with the six thresholds; the statistics row f
 | **Host hardening** | The app window only loads the built-in UI (`https://gbcalc.test/`) — any other navigation is rejected in `NavigationStarting`, so a remote page can never reach the `chrome.webview` bridge; `window.open` is marked handled, built-in DevTools are off, and the history inbox accepts only `POST /history` with a 2 MB body cap and a 5 s socket timeout. |
 | **Review UI** | Detached panes (drag review analysis or history to either side, or give one a side of its own), a separate row for batch/history controls, and layout tightening for 1024×600 and 1280×720 sessions. Language switching in detached mode no longer re-opens the hidden trainer cards and squeezes the board. |
 | **Themes** | Eight fresh light palettes plus a history of the last three custom themes; the custom editor works on a draft that is applied only when OK is pressed. |
-| **History and report** | Import txt / tsv / csv / json / sgf, paste straight into the code box, filter by trainer history and date, multi-select, and export merged CSV or SGF. The Word report adds an estimated rating (800–3300), a style profile and per-side advice on top of the move table and win-rate chart. |
+| **History and report** | Import txt / tsv / csv / json / sgf, paste straight into the code box, filter by trainer history and date, multi-select, and export merged CSV or SGF. The Word report adds a per-side summary on top of the move table and win-rate chart (the estimated rating that shipped here was removed again in 4.53). |
 
 ### 4.52
 

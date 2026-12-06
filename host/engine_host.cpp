@@ -243,6 +243,7 @@ struct Cur {
   std::string opName = "ask";    // Ack op name (ask / balance)
   int        side = 0;          // Side to move in the engine, derived from the **actual position sent to the engine** (authoritative)
   bool       scan = false;      // Defend scan (YXSEARCHDEFEND, full multi-PV)
+  bool       noTick = false;    // Review batches and other requests that only need the final reply: skip the progress ticks
   int        outstanding = 0;   // Number of YXNBEST moves issued but not yet answered with a bare coordinate
   bool       drainBooked = false;  // Whether this invalidation has already been accounted for (avoid double counting on op and teardown paths)
   ParseState ps;
@@ -1475,7 +1476,11 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
     // optimum = maximum * advanced_stop_ratio (config.toml [search.timectl] = 0.94)
     // The host applies no multiplier at all - 4.46 forwarded it verbatim; multipliers come only from the engine's own config.
   }
-  int topN = req.topN < 1 ? 1 : (req.topN > 8 ? 8 : req.topN);
+  // ★ 2026-12-06 (user request to squeeze Rapfi to the limit): the old cap was hard-wired to 8 while review batches ask for 12 --
+  // silently truncated to YXNBEST 8, so the played move often fell outside the candidate list and had to be inferred from the next position,
+  // subtracting two different searches => jittery loss estimates and unstable grades. The cap is now 24 (Rapfi trims again by
+  // rootMoves.size() internally), so the review gets the full root candidate list.
+  int topN = req.topN < 1 ? 1 : (req.topN > 24 ? 24 : req.topN);
 
   // ---- Incremental detection (see g_seq* comments above): new position = last position + exactly one move ----
   // Changed the test to 'set containment + exactly one extra', no longer requiring the new stone to be last in row-major order.
@@ -1535,7 +1540,10 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // Therefore scans, like other analyses, forward g_candRange verbatim; the old line forcing FULL_BOARD was removed.
   int candEff = (g_candRange >= 0 && g_candRange <= 5) ? g_candRange : 3;
   if (candEff >= 0) c += "INFO CAUTION_FACTOR " + std::to_string(candEff) + "\n";
-  if (!req.live) {
+  // ★ 2026-12-06: review batches pass deep=1 -- that is offline analysis and must not be cut short by the match-level
+  // MAX_DEPTH / MAX_NODE caps (once the user fills those two fields in the settings,
+  // the review report would suddenly be three or four plies shallower at the same budget, with no hint at all).
+  if (!req.live && !req.deep) {
     if (g_maxDepth >= 2)  c += "INFO MAX_DEPTH " + std::to_string(g_maxDepth) + "\n";
     if (g_maxNodes >= 1)  c += "INFO MAX_NODE "  + std::to_string(g_maxNodes) + "\n";
   }
@@ -1602,7 +1610,7 @@ static void TickThreadMain() {
     std::string json;
     {
       std::lock_guard<std::mutex> lk(g_stMu);
-      if (!g_cur.active || g_cur.done || g_cur.superseded || !g_cur.alive) continue;
+      if (!g_cur.active || g_cur.done || g_cur.superseded || !g_cur.alive || g_cur.noTick) continue;
       DWORD now = NowMs();
       if (now - g_cur.lastTick < kTickMs) continue;
       g_cur.lastTick = now;
@@ -1663,7 +1671,7 @@ static void OnEngineLine(const std::string& line) {
       if (g_cur.outstanding > 0) g_cur.outstanding--;
       if (g_cur.outstanding == 0) { g_cur.done = true; justDone = true; }
     }
-    if (!g_cur.done) {
+    if (!g_cur.done && !g_cur.noTick) {
       DWORD now = NowMs();
       if (now - g_cur.lastTick >= kTickMs) {
         g_cur.lastTick = now;
@@ -1808,6 +1816,7 @@ static void DoAsk(const AskRequest& req, int id, bool fromLink) {
     g_cur.fromLink = fromLink;
     g_cur.opName = req.opName;
     g_cur.scan = (req.mode == 3);
+    g_cur.noTick = req.noTick;
     // Fallback: reset on abnormal accumulation to avoid permanent misalignment
     // A previous STOPped search may not have really finished (terminal move not yet arrived); the engine is still thinking,
     g_cur.ps.sortPv = (req.mode == 0);
@@ -1856,7 +1865,14 @@ static void DoAsk(const AskRequest& req, int id, bool fromLink) {
   // Teardown timeout no longer forces a counter clear (would misread a late terminal). A hard restart suffices:
   // a new process's TT is empty by definition, more thorough than YXHASHCLEAR.
   // Command-sequence evidence: one summary line per ask (set GB_CMD_LOG=1 for the full command text).
-  if (req.clearHash) {
+  // ★ 2026-12-06 (engine-link optimisation): clearing the table is only necessary for one thing -- the rule changed.
+  // Renju / no-forbidden / overline-not-a-win define Black's legal points differently; mixing them gives root candidates priors
+  // computed under another rule. So when the rule changes the host clears once here and the page need not care.
+  // Conversely, when the rule is unchanged the page's request must no longer clear unconditionally: a review walks move by move,
+  // so clearing 1.5 GB at the first move means cold starts for the first moves (measured: cold vs warm TT is about 2 plies),
+  // while the entries already in the table are exactly this game's neighbouring positions -- the most reusable data there is.
+  bool needClear = req.clearHash || (g_appliedRule >= 0 && req.rule != g_appliedRule);
+  if (needClear) {
     WriteRaw("STOP\n");
     bool stuck = false;
     {
@@ -1886,7 +1902,9 @@ static void DoAsk(const AskRequest& req, int id, bool fromLink) {
     g_seqBl.clear();
     g_seqWh.clear();
     g_seqNoIncr = true;
-    ELOG("置换表已清空（评估/对弈边界）");
+    ELOG(std::string("置换表已清空（") +
+         (req.clearHash ? "页面请求" : "规则变化 " + std::to_string(g_appliedRule) + "→" +
+                                         std::to_string(req.rule)) + "）");
   }
 
   {
@@ -2180,6 +2198,8 @@ void HandleOp(const std::string& op, int id, const std::string& q, bool fromLink
     req.live      = (op == "live") || QBool(q, "live");
     // the host then runs the engine-native YXSEARCHDEFEND (full-point multi-PV, same algorithm as the Rapfi bundle).
     req.clearHash = QBool(q, "clearHash");
+    req.noTick    = QBool(q, "noTick");
+    req.deep      = QBool(q, "deep");
     req.key       = (uint64_t)QI64(q, "key");
     // Official balance (YXBALANCEONE / YXBALANCETWO): one-shot, stops when done, no pondering.
     // Restore the 4.46 engine logic: back to the original semantics - **a new ask immediately preempts the in-flight search

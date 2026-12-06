@@ -3133,13 +3133,19 @@ var LocalAI = (function () {
       q.mode = (b.mode === 'two') ? 'two' : 'one';
       q.bias = b.bias | 0;
     } else {
-      q.topN = Math.max(1, Math.min(8, b.topN | 0));
+      // ★ 2026-12-06: topN used to be clamped to 8 here (and to 8 again in the host), so a review request of 12 was truncated twice,
+      // and the root candidate list came back incomplete: the played move often fell outside it and the loss had to be derived across two different searches. Both bounds are now 24.
+      q.topN = Math.max(1, Math.min(24, b.topN | 0));
       q.pondering = !b.noPonder;
       if (b.scan) q.mode = 3;
     }
     if (op === 'live' || b.live) { q.live = true; q.pondering = false; }
     // Evaluation / play boundary: the host first STOP -> YXHASHCLEAR -> then sends the board.
     if (b.clearHash) q.clearHash = true;
+    // Review batch: the search itself needs no 333 ms tick (the page only consumes the final reply), so one cross-WebView serialisation round-trip per move is dropped.
+    if (b.noTick) q.noTick = true;
+    // Review batch: offline analysis, so the match-level MAX_DEPTH / MAX_NODE safety caps must not cut the search short.
+    if (b.deep) q.deep = true;
     return { id: ++seq, timer: null, res: res, rej: rej, op: op || 'ask', lane: lane,
              liveId: (b.liveId == null ? null : b.liveId), tag: b.tag || '', cid: b.cid || '',
              exclusive: !!b.exclusive, timeoutMs: timeoutMs || 20000, t0: Date.now(), q: q };
@@ -5647,7 +5653,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.52';
+var APP_VERSION = '4.53';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -7363,7 +7369,7 @@ var RVA_I18N = {
     rangeTtl: '拖动两端圆环：向外拉更密集（最多 50 手），向内拉更松散；拖动中间可平移窗口',
     ruleChanged: '规则已切换，分析缓存已清空：请重新分析',
     run: '开始分析', stop: '停止分析', stopping: '正在停止…', resume: '继续分析',
-    calc: '计算评估', calcClose: '关闭评估', clear: '从新开始',
+    calc: '计算评估', calcClose: '关闭评估', clear: '清除分析',
     export: '生成分析报告', exportTtl: '生成 Word 分析报告（每次弹出保存路径）',
     exportEmpty: '棋盘为空：先摆出局面再生成分析报告',
     exporting: '正在生成分析报告…',
@@ -7423,9 +7429,21 @@ var RVA_I18N = {
     statusClipFail: '无法读取剪贴板',
     statusStopping: '正在停止…（当前这一手算完就停）',
     statusAnaOpenPause: '「计算评估」打开时复盘分析暂停：先收起计算评估',
+    statusAnaBgBusy: '另一个局面正在后台分析：完成后再展开「计算评估」',
     statusBoardEmpty: '棋盘还是空的：先点击棋盘摆出这盘棋',
-    statusUpToDate: '已是最新：需要的棋都已经评估过（要重算请点「从新开始」）',
+    statusUpToDate: '已是最新：需要的棋都已经评估过（要重算请点「清除分析」后重新分析）',
+    statusAnaCleared: '已清除分析：棋盘保留，可重新分析',
+    statusNoClear: '当前局面还没有分析结果',
+    statusQueued: '已排队：正在后台分析「{name}」，完成后自动开始当前局面',
+    bpBgDone: '后台分析完成：{name}',
+    bpBgStopped: '后台分析已停止：{name}',
+    bpClearAna: '清除分析',
+    bpReAna: '重新分析',
     statusProgress: '第 {i} / {n} 手 · 第 {k}/{t} 个 · 引擎分析中（{s} 秒）…',
+    // Refine the key moves: once every move has been analysed at the base budget, spend extra time only on the costliest few.
+    statusRefine: '精算第 {i} 手（加深到 {s} 秒）…',
+    logRefined: '精算完成：关键手额外用了 {n} 秒',
+    logRefineFail: '精算关键手未完成（不影响已算出的结果）',
     statusMoveFail: '第 {i} 手没有拿到引擎结果，已跳过',
     statusMoveDone: '第 {i} 手完成 · 黑胜率 {wr} · 评估 {ev}',
     statusStopped: '已停止（本次完成 {done} 手{fail}）',
@@ -7491,7 +7509,7 @@ var RVA_I18N = {
     rangeTtl: 'Drag the rings outward for a denser chart (max 50 moves), inward for looser; drag the middle to pan',
     ruleChanged: 'Rule changed - analysis cache cleared. Please analyze again',
     run: 'Analyze', stop: 'Stop', stopping: 'Stopping…', resume: 'Continue',
-    calc: 'Evaluate', calcClose: 'Close eval', clear: 'Restart',
+    calc: 'Evaluate', calcClose: 'Close eval', clear: 'Clear analysis',
     export: 'Generate report', exportTtl: 'Generate a Word analysis report (save dialog every time)',
     exportEmpty: 'The board is empty - place the game before generating a report',
     exporting: 'Preparing the analysis report…',
@@ -7553,9 +7571,20 @@ var RVA_I18N = {
     statusClipFail: 'Cannot read the clipboard',
     statusStopping: 'Stopping… (finishing the current move)',
     statusAnaOpenPause: '"Evaluate" is open - review analysis is paused. Close it first',
+    statusAnaBgBusy: 'Another position is analyzing in the background; open "Evaluate" after it finishes',
     statusBoardEmpty: 'The board is empty - place the game first',
-    statusUpToDate: 'Up to date - all required moves are analyzed (use "Restart" to redo)',
+    statusUpToDate: 'Up to date - all required moves are analyzed (use "Clear analysis" to redo)',
+    statusAnaCleared: 'Analysis cleared; the board is kept and ready to analyze again',
+    statusNoClear: 'There is no analysis result for this position',
+    statusQueued: 'Queued: "{name}" is analyzing in the background; the current position will start afterwards',
+    bpBgDone: 'Background analysis complete: {name}',
+    bpBgStopped: 'Background analysis stopped: {name}',
+    bpClearAna: 'Clear analysis',
+    bpReAna: 'Re-analyze',
     statusProgress: 'Move {i}/{n} · {k}/{t} · engine analyzing ({s}s)…',
+    statusRefine: 'Refining move {i} (deeper, {s}s)…',
+    logRefined: 'Refinement done: {n}s extra for the key moves',
+    logRefineFail: 'Refinement did not finish (results already computed are kept)',
     statusMoveFail: 'Move {i} has no engine result - skipped',
     statusMoveDone: 'Move {i} done · Black {wr} · Eval {ev}',
     statusStopped: 'Stopped ({done} moves this run{fail})',
@@ -7648,7 +7677,7 @@ function rvaApplyLang() {
   var mr = rvaEl('rvaMvRight'); if (mr) mr.title = rvaT('mvRightT');
   var det = rvaEl('rvaDetach');
   if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
-  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.52）'; } catch (e1) {}
+  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.53）'; } catch (e1) {}
   rvaSyncPin();
   var htitle = rvaEl('rvaHistTitle');
   if (htitle) htitle.textContent = rvaT('histTitle');
@@ -7713,7 +7742,7 @@ var RVA_PANE_HTML =
       '<div class="rva-actions">' +
         '<button type="button" id="rvaRun" class="btn" data-rva="run">开始分析</button>' +
         '<button type="button" id="rvaAnaBtn" class="btn" data-rva="calc">计算评估</button>' +
-        '<button type="button" id="rvaClear" class="btn" data-rva="clear">重来</button>' +
+        '<button type="button" id="rvaClear" class="btn" data-rva="clear">清除分析</button>' +
       '</div>' +
       '<div class="rva-anahost" id="rvaAnaHost"></div>' +
       '<div class="rva-chartwrap"><canvas id="rvaChart"></canvas></div>' +
@@ -7897,8 +7926,10 @@ function rvaSyncPane() {
   var from = rvaEl('rvaFrom');
   if (from && document.activeElement !== from) from.value = String(Math.min(RVA.from, Math.max(1, n)));
   if (from) { from.max = String(Math.max(1, n)); }
+  var hasAnyRes = !!(RVA.res && Object.keys(RVA.res).length);
   var runTxt = RVA.run ? (RVA.stop ? rvaT('stopping') : rvaT('stop'))
-                       : (RVA.lastCompleted ? rvaT('resume') : rvaT('run'));
+                       : (RVA.lastCompleted ? rvaT('bpReAna')
+                          : (hasAnyRes ? rvaT('resume') : rvaT('run')));
   var run = rvaEl('rvaRun');
   if (run) {
     run.textContent = runTxt;
@@ -8901,7 +8932,8 @@ var BATCH = {
   histItems: [], histSel: {}, histExportQueue: [], histActionQueue: null, histFilter: 'all',
   trainerSync: false, trainerQ: [], trainerCur: null,
   exportQueue: null, _init: false, sessName: '', sessDate: '', _boardT: 0,
-  codeOpen: false, lastClipText: '', lastClipAt: 0, trainerInsert: 0
+  codeOpen: false, lastClipText: '', lastClipAt: 0, trainerInsert: 0, userNav: false,
+  histPendingView: null
 };
 
 function batchEsc(s) {
@@ -8931,9 +8963,18 @@ function batchAutoName() {
   while (taken(name)) { name = base + '(' + i + ')'; i++; }
   return name;
 }
+// A history row and the currently loaded object are different objects: it is not enough to look at it.running,
+// also check whether the same game (same record / same history file) has a live job, otherwise the history row never shows its analysing state.
+function batchItemRunning(it) {
+  if (it && it.running) return true;
+  try {
+    var j = rvaJobAnyForItem(it);
+    return !!(j && j.run && !j.stop);
+  } catch (e) { return false; }
+}
 // Status badge on a history or batch entry: analysing / analysed / not analysed.
 function batchStatusChip(it) {
-  var st = (it && it.running) ? 'run' : ((it && it.analyzed) ? 'an' : 'un');
+  var st = batchItemRunning(it) ? 'run' : ((it && it.analyzed) ? 'an' : 'un');
   var txt = st === 'run' ? (S.lang === 'en' ? 'Analyzing' : '分析中')
     : (st === 'an' ? (S.lang === 'en' ? 'Analyzed' : '已分析')
                    : (S.lang === 'en' ? 'Pending' : '未分析'));
@@ -9504,7 +9545,7 @@ function batchToggle(force) {
   if (b) b.textContent = BATCH.open ? rvaT('batchCancel') : rvaT('batch');
   if (!BATCH.open && BATCH.running) {
     BATCH.pause = true; BATCH.paused = true;
-    try { RVA.stop = true; LocalAI.stopLane('main'); } catch (e) {}
+    rvaJobStopAll();
   }
   if (!BATCH.open && BATCH.hist) batchHistShow(false);
   if (!BATCH.open) {
@@ -9884,6 +9925,36 @@ function batchSelectOnly(id) {
   BATCH.sel = {}; if (id) BATCH.sel[id] = 1; BATCH.anchor = id || '';
   batchPaintSel();
 }
+// Manual click on an entry: if another game is being analysed, yield to the one the user picked.
+// The previous game only releases the engine and keeps its finished moves; the batch loop is paused first and stays paused after this game ends.
+function batchManualAfter(fn) {
+  setTimeout(function () {
+    BATCH.paused = false;
+    try { batchStartBtn(); } catch (e0) {}
+    try { fn(); } catch (e1) {}
+  }, 0);
+}
+function batchPauseForManual() {
+  if (!BATCH.running) return;
+  BATCH.pause = true; BATCH.paused = true;
+  try { batchStartBtn(); batchMsg(rvaT('bpPauseSingle')); } catch (e) {}
+  // After a manual analysis paused the batch, wait for the batch loop to actually exit, then restore the button to batch analysis.
+  (function waitStopped() {
+    if (!BATCH.running) {
+      BATCH.paused = false;
+      try { batchStartBtn(); } catch (e2) {}
+      return;
+    }
+    setTimeout(waitStopped, 60);
+  })();
+}
+function batchOpenItem(it) {
+  if (!it) return;
+  // Switch the view only, never interrupt the game being analysed: the old job keeps computing silently in the background and remembers its progress.
+  // The old job is only stopped when the user later presses start / continue / re-analyse, i.e. inside rvaAnalyzeAll.
+  batchLoadBoard(it);
+  batchStartBtn();
+}
 function batchLoadBoard(it) {
   if (!it) return;
   BATCH.cur = it;
@@ -9901,19 +9972,48 @@ function batchLoadBoard(it) {
     }
   }
   try {
-    if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e0) {} }
     if (RVA.anaOpen) { try { rvaToggleAna(); } catch (e1) {} }
+    // The view leaves the position being analysed: the job keeps running in the background but no longer owns the UI.
+    var oldJob = rvaJobForCurrent();
+    if (oldJob) oldJob.ui = false;
     var mv = batchMoves(it).map(function (m) { return { x: m[0], y: m[1], c: m[2] }; });
+    // Key point: switching to another entry lets the running job continue in the background, without stopping the engine.
+    // Coming back to the original entry re-attaches the job's result object and shows its real current progress.
+    var job = rvaJobForItem(it);
+    if (!job && RVA_JOB && !RVA_JOB.discard && !RVA_JOB.stop && !RVA_JOB.finished &&
+        RVA_JOB.key === rvaJobKeyOf(mv, rr)) job = RVA_JOB;
     G.moves = mv; G.board = newBoard(); G.redo = [];
     // Switching games must clear the previous game's undo ring / navigation ring / review and endgame state, or it leaks into the new board.
     G.missRings = []; G.navMark = null; G.review = null; G.over = false;
     G.hover = null; G.lastStat = null;
     G.curve = []; G.heat = []; G.nums = []; G.coach = [];
     mv.forEach(function (m) { G.board[m.y][m.x] = m.c; });
-    RVA.res = (it.analyzed && it.res) ? JSON.parse(JSON.stringify(it.res)) : {};
-    RVA.pos = {}; RVA.run = false; RVA.stop = false; RVA.lastCompleted = !!it.analyzed;
-    if (rvaSanitizeRes()) { RVA.lastCompleted = false; RVA.everRan = false; }
-    RVA.everRan = !!it.analyzed; RVA._openKey = '';
+    if (job) {
+      job.ui = true;
+      RVA.res = job.res;
+      RVA.pos = job.pos;
+      RVA.run = !!job.run;
+      RVA.stop = !!job.stop;
+      RVA.lastCompleted = false;
+      RVA.everRan = true;
+      if (!job.item) {
+        job.item = it;
+        job.item.res = job.res;
+        job.item.running = !!job.run;
+      }
+      if (!job.hist && it._histFile) {
+        job.hist = { date: it._histDate || it.date, name: it._histFile };
+      }
+    } else {
+      // Tolerate a half-finished analysis: show whatever results the entry already has (analyzed stays false).
+      RVA.res = (it.res && typeof it.res === 'object') ? it.res : {};
+      RVA.pos = {};
+      RVA.run = false; RVA.stop = false;
+      RVA.lastCompleted = !!it.analyzed;
+      if (rvaSanitizeRes()) { RVA.lastCompleted = false; RVA.everRan = false; }
+      RVA.everRan = !!(it.analyzed || Object.keys(RVA.res).length);
+    }
+    RVA._openKey = '';
     RVA.hover = 0; RVA.hoverPart = ''; RVA.hoverSeries = ''; RVA.hoverText = '';
     RVA.vA = 0; RVA.vB = 0; RVA.rangeN = 0; RVA.rangeUser = false;
     try { layoutBoard(); } catch (e2) {}
@@ -9923,12 +10023,29 @@ function batchLoadBoard(it) {
     try { rvaDrawChart(); } catch (e6) {}
     try { rvaSyncPane(); } catch (e7) {}
     try { rvaStatusRender(); } catch (e8) {}
+    if (job && job.run) {
+      rvaStatusTickStart();
+      if (job.total) {
+        rvaStatus(rvaT('statusProgress', {
+          i: Math.max(1, job.curPos), n: mv.length, k: Math.max(1, job.k),
+          t: job.total, s: job.secs
+        }));
+      } else {
+        rvaStatus(rvaT('statusRunning'));
+      }
+    } else if (!RVA.lastCompleted && Object.keys(RVA.res).length) {
+      rvaStatus(rvaT('statusAnalyzed', { k: rvaAnalyzedTo(), n: mv.length }));
+    }
   } catch (e) {}
 }
 function batchHistWrite(it) {
   if (!HOST || !it) return;
   // Trainer history is already SGF on disk and cannot be rewritten as TSV (that would overwrite the record); analysis results live in the local list.
   if (it._trainerHist) return;
+  // A history row only carries a file name, not a move list; writing to it would overwrite the real history with an empty 0-move record.
+  var hmv = [];
+  try { hmv = batchMoves(it); } catch (eM) {}
+  if (!hmv.length) return;
   it.date = it.date || batchDate();
   try { tellHost({ type: 'batchHistSave', name: it._histFile || batchFileBase(it), date: it.date, data: batchTsv(it) }); } catch (e) {}
 }
@@ -10119,6 +10236,9 @@ function batchDeleteSelected() {
   ids.forEach(function (id) {
     var it = batchFind(id);
     if (!it) return;
+    var j = rvaJobAnyForItem(it);
+    if (j) { rvaJobStop(j, true); rvaJobDetachUI(j); }
+    rvaJobCancelQueuedItem(it);
     var hname = it._histFile || (batchFileBase(it) + '.tsv');
     if (HOST) try { tellHost({ type: 'batchHistDelete', date: it._histDate || it.date || batchDate(), name: hname }); } catch (e) {}
   });
@@ -10186,6 +10306,110 @@ function batchMenuReportItem(it) {
   var ok = !!(it && it.analyzed);
   return { act: 'report', label: rvaT('bpReport'), disabled: !ok, title: ok ? '' : rvaT('bpReportOff') };
 }
+function batchItemHasAnalysis(it) {
+  return !!(it && (it.analyzed || it.running ||
+    (it.res && typeof it.res === 'object' && Object.keys(it.res).length)));
+}
+function batchMenuClearItem(it) {
+  var ok = batchItemHasAnalysis(it);
+  return { act: 'clear', label: rvaT('bpClearAna'), disabled: !ok };
+}
+// Clear the analysis only, never the board or the record: drop win rates, scores, charts and per-move grades of the displayed position.
+function batchClearBoardAnalysis() {
+  if (RVA_JOB && !RVA_JOB.discard && rvaJobDisplayed(RVA_JOB)) rvaJobStop(RVA_JOB, true);
+  rvaJobCancelQueuedFor(rvaJobKeyOf(G.moves, +S.rule || 0), null);
+  RVA.res = {};
+  RVA.pos = {};
+  RVA.run = false; RVA.stop = false;
+  RVA.lastCompleted = false; RVA.everRan = false;
+  RVA.anaMs = 0; RVA.runStart = 0;
+  RVA.vA = 0; RVA.vB = 0; RVA.scrollN = 0;
+  RVA._hoverKey = ''; RVA.hover = 0; RVA.hoverText = '';
+  RVA.hoverPart = ''; RVA.hoverSeries = '';
+  try { rvaLogClear(); } catch (e0) {}
+  try { rvaLog(rvaT('statusAnaCleared')); } catch (e1) {}
+  try { paint(); } catch (e2) {}
+  try { rvaDrawChart(); } catch (e3) {}
+  try { rvaSyncPane(); } catch (e4) {}
+  try { rvaStatus(rvaT('statusAnaCleared')); } catch (e5) {}
+  try { rvaSaveGameNow(); } catch (e6) {}
+}
+// Clear one entry's analysis results; entries of the same game and rule are cleared too, so the state cannot be filled back in immediately.
+function batchClearAnalysis(it, histRef) {
+  if (!it) return false;
+  var had = batchItemHasAnalysis(it) || batchItemHasAnalysis(histRef);
+  var job = rvaJobAnyForItem(it) || (histRef ? rvaJobAnyForItem(histRef) : null);
+  if (job) { rvaJobStop(job, true); had = true; }
+  rvaJobCancelQueuedItem(it);
+  var code = '';
+  try { code = movesToCode(batchMoves(it)) || ''; } catch (e0) {}
+  var rule = batchRuleVal(it);
+  if (rule == null) rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+  function clearOne(x) {
+    if (!x) return;
+    if (batchItemHasAnalysis(x)) had = true;
+    x.res = null;
+    x.analyzed = false;
+    x.running = false;
+    if (!batchIsTrainerItem(x)) x.ruleDefined = false;
+  }
+  clearOne(it);
+  if (histRef && histRef !== it) clearOne(histRef);
+  function sameGame(x) {
+    if (!x || x === it || x === histRef) return false;
+    var xr = batchRuleVal(x);
+    if (xr == null) xr = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+    if (xr !== rule) return false;
+    var xc = '';
+    try { xc = movesToCode(batchMoves(x)) || ''; } catch (e1) {}
+    if (code && xc) return xc === code;
+    if (it._histFile && x.date === (it._histDate || it.date) &&
+        String(x.name || '').replace(/\.(tsv|sgf)$/i, '') ===
+        String(it._histFile).replace(/\.(tsv|sgf)$/i, '')) return true;
+    return false;
+  }
+  BATCH.items.forEach(function (x) {
+    if (!sameGame(x)) return;
+    var j = rvaJobAnyForItem(x);
+    if (j) rvaJobStop(j, true);
+    clearOne(x);
+  });
+  BATCH.histItems.forEach(function (x) {
+    if (!sameGame(x)) return;
+    var j = rvaJobAnyForItem(x);
+    if (j) rvaJobStop(j, true);
+    clearOne(x);
+  });
+  try { batchSave(); } catch (e2) {}
+  // Write back only to entries that really carry a move list; a history row (hiR) has no moves and writing back would empty the history file.
+  try { if (!batchIsTrainerItem(it)) batchHistWrite(it); } catch (e3) {}
+  var curCode = rvaJobCode(G.moves);
+  var curRule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+  if ((BATCH.cur === it && batchCurMatches()) ||
+      (code && code === curCode && rule === curRule)) {
+    batchClearBoardAnalysis();
+  }
+  if (BATCH.open) {
+    if (BATCH.hist) batchRenderHist(); else batchRender();
+  }
+  batchStartBtn();
+  return had;
+}
+function batchReanalyze(it) {
+  if (!it) return;
+  batchPauseForManual();
+  // Discard old results per entry first (including a running job of the same game), then stop the other position, so the finishing callback cannot restore them.
+  batchClearAnalysis(it, null);
+  rvaJobStopAll();
+  batchManualAfter(function () {
+    batchLoadBoard(it);
+    batchStartBtn();
+    try {
+      var sp = rvaJobSpecFromCurrent(false);
+      if (sp) { sp.item = it; rvaJobRequest(sp); }
+    } catch (e) {}
+  });
+}
 function batchContextMenu(ev, id) {
   var it = batchFind(id);
   if (!it) return;
@@ -10197,15 +10421,23 @@ function batchContextMenu(ev, id) {
     { act: 'export', label: rvaT('bpExport') },
     { act: 'sgf', label: rvaT('bpExportSgf') },
     batchMenuReportItem(it),
+    batchMenuClearItem(it),
+    { act: 'reana', label: rvaT('bpReAna') },
     { act: 'del', label: rvaT('bpDelete') }
   ], function (act) {
-    if (act === 'load') { batchLoadBoard(it); batchStartBtn(); }
+    if (act === 'load') { batchOpenItem(it); batchStartBtn(); }
     else if (act === 'rename') batchRenameInline(id);
     else if (act === 'export') batchExportSelected();
     else if (act === 'sgf') batchExportSgf(it);
     else if (act === 'del') batchDeleteSelected();
     else if (act === 'copy') batchCopySelected();
-    else if (act === 'report') {
+    else if (act === 'clear') {
+      batchClearAnalysis(it, null);
+      batchMsg(rvaT('statusAnaCleared'));
+    } else if (act === 'reana') {
+      batchReanalyze(it);
+      batchMsg(rvaT('bpAnalyzing', { name: it.name }));
+    } else if (act === 'report') {
       if (!it.analyzed) { batchMsg(rvaT('bpReportOff')); return; }
       batchLoadBoard(it);
       setTimeout(function () { try { rvaExportAnalysis(); } catch (e) {} }, 80);
@@ -10223,9 +10455,12 @@ function batchHistMenu(ev, hid) {
     { act: 'copy', label: rvaT('bpCopy') },
     { act: 'csv', label: rvaT('bpExport') },
     batchMenuReportItem(h),
+    batchMenuClearItem(h),
+    { act: 'reana', label: rvaT('bpReAna') },
     { act: 'del', label: rvaT('bpDelete') }
   ], function (act) {
-    if (act === 'load') { batchHistLoad(h.date, h.name); return; }
+    if (act === 'load') { batchHistLoadView(h.date, h.name); return; }
+    if (act === 'reana') { batchHistReanalyze(h); return; }
     if (act === 'sgf') { batchHistExportSgf(h); return; }
     if (act === 'del') { batchHistDeleteSel(); return; }
     BATCH.histActionQueue = { date: h.date, name: h.name, act: act };
@@ -10278,6 +10513,11 @@ function batchSelectAll() {
 }
 function batchClear() {
   if (!BATCH.items.length) return;
+  BATCH.items.forEach(function (x) {
+    var j = rvaJobAnyForItem(x);
+    if (j) { rvaJobStop(j, true); rvaJobDetachUI(j); }
+    rvaJobCancelQueuedItem(x);
+  });
   BATCH.items = []; BATCH.sel = {}; batchSave(); batchRender(); batchStartBtn();
   batchMsg(rvaT('bpCleared'));
 }
@@ -10289,46 +10529,75 @@ function batchSelectFirstUnanalyzed() {
   }
   return null;
 }
+function rvaJobSpecForItem(it, auto) {
+  if (!it) return null;
+  var mv = batchMoves(it).map(function (m) { return { x: m[0], y: m[1], c: m[2] }; });
+  if (!mv.length) return null;
+  var rule = batchRuleVal(it);
+  if (rule == null) rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+  // Note: a background entry may have a different move count than the displayed board; clamp the starting index to that entry's own count.
+  var fv = (it === BATCH.cur) ? (rvaEl('rvaFrom') ? rvaEl('rvaFrom').value : RVA.from) : RVA.from;
+  var from = Math.max(1, Math.min(Math.round(+fv || 1), mv.length));
+  var secs = rvaClampSecs(it === BATCH.cur ? (rvaEl('rvaSecs') ? rvaEl('rvaSecs').value : RVA.secs) : RVA.secs);
+  var res = (it.res && typeof it.res === 'object') ? it.res : {};
+  var hist = it._histFile ? { date: it._histDate || it.date, name: it._histFile } : null;
+  return { key: rvaJobKeyOf(mv, rule), moves: mv, res: res, pos: {}, from: from, secs: secs,
+           rule: rule, item: it, hist: hist, auto: !!auto };
+}
+function rvaJobRequest(spec) {
+  if (!spec) return Promise.resolve(null);
+  if (RVA_JOB) {
+    if (rvaJobSameBoard(RVA_JOB, spec)) return RVA_JOB.promise;
+    return rvaJobQueue(spec);
+  }
+  var job = rvaJobStart(spec);
+  return job ? job.promise : Promise.resolve(null);
+}
 async function batchRun() {
   if (BATCH.running) return;
   if (!BATCH.items.length) { batchMsg(rvaT('bpListEmpty')); return; }
-  BATCH.running = true; BATCH.pause = false; BATCH.paused = false;
+  BATCH.running = true; BATCH.pause = false; BATCH.paused = false; BATCH.userNav = false;
   BATCH.items.forEach(function (x) { x.running = false; });
   batchStartBtn(); batchRender();
   while (!BATCH.pause) {
     var it = batchSelectFirstUnanalyzed();
     if (!it) break;
     it.running = true;
-    batchSelectOnly(it.id);
-    batchLoadBoard(it);
+    // When the user picks another entry, a silent background analysis neither hijacks the list selection nor the board.
+    if (!BATCH.userNav) batchSelectOnly(it.id);
+    var spec;
+    if (BATCH.userNav) {
+      // The user already picked another entry: the remaining entries are analysed silently and no longer take over the board.
+      spec = rvaJobSpecForItem(it, true);
+    } else {
+      batchLoadBoard(it);
+      spec = rvaJobSpecFromCurrent(true);
+      if (spec) spec.item = it;
+    }
     batchRender();
     batchMsg(rvaT('bpAnalyzing', { name: it.name }));
     try {
-      if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e0) {} }
       if (RVA.anaOpen) { try { rvaToggleAna(); } catch (e1) {} }
-      await rvaAnalyzeAll(true);
-      for (var w = 0; w < 600 && RVA.run; w++) await batchSleep(100);
-      if (RVA.lastCompleted && RVA.res && Object.keys(RVA.res).length) {
-        it.res = JSON.parse(JSON.stringify(RVA.res));
-        it.analyzed = true;
-        it.ruleDefined = true;
-        it.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : it.rule;
-        it.date = it.date || batchDate();
-        batchMarkGameAnalyzed(it);
-        batchSave(); batchHistWrite(it);
+      var jr = await rvaJobRequest(spec);
+      if (!jr) { it.running = false; batchRender(); break; }
+      // The job already wrote back it.res / it.analyzed when it finished; this only syncs the state once as a fallback.
+      if (it.analyzed) {
+        try { batchHistWrite(it); } catch (eH) {}
       }
     } catch (e2) {}
     it.running = false;
     batchRender();
+    batchMsg(rvaT('bpAnalyzing', { name: it.name }));
   }
   BATCH.items.forEach(function (x) { x.running = false; });
-  BATCH.running = false; batchStartBtn(); batchRender();
+  BATCH.running = false; BATCH.userNav = false;
+  batchStartBtn(); batchRender();
   batchMsg(rvaT(BATCH.pause ? 'bpPaused' : 'bpDone'));
 }
 function batchToggleRun() {
   if (BATCH.running) {
     BATCH.pause = true; BATCH.paused = true;
-    try { RVA.stop = true; LocalAI.stopLane('main'); } catch (e) {}
+    rvaJobStopAll();
     batchStartBtn(); batchMsg(rvaT('bpPausing')); return;
   }
   BATCH.paused = false;
@@ -10337,6 +10606,19 @@ function batchToggleRun() {
 function batchHistLoad(date, name) {
   if (HOST) { try { tellHost({ type: 'batchHistRead', date: date, name: name }); } catch (e) {} }
   batchMsg(rvaT('bpLoadingHist', { name: name }));
+}
+// Manual click on a history entry: load it for display only, without interrupting the game being analysed and without starting an analysis.
+// Whether to analyse is decided by the user pressing start / continue / re-analyse.
+function batchHistLoadView(date, name) {
+  BATCH.histPendingView = { date: date, name: name, auto: false };
+  batchHistLoad(date, name);
+}
+function batchHistReanalyze(h) {
+  if (!h) return;
+  batchPauseForManual();
+  rvaJobStopAll();
+  BATCH.histActionQueue = { date: h.date, name: h.name, act: 'reana' };
+  batchHistLoad(h.date, h.name);
 }
 function batchHistDeleteSel() {
   var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
@@ -10460,6 +10742,27 @@ function batchOnHost(d) {
         it.analyzed = true;
         if (it.rule == null && hiR.rule != null) it.rule = hiR.rule;
       }
+      // The history SGF is the trainer's original record: clear the in-memory state only, never overwrite it from the TSV.
+      if (isSgf) it._trainerHist = true;
+      if (hq.act === 'clear' || hq.act === 'reana') {
+        var hadAna = batchClearAnalysis(it, hiR);
+        if (hq.act === 'clear') {
+          batchMsg(rvaT(hadAna ? 'statusAnaCleared' : 'statusNoClear'));
+          if (BATCH.hist) batchRenderHist();
+          return;
+        }
+        batchLoadBoard(it);
+        if (BATCH.hist) batchRenderHist();
+        BATCH.paused = false; batchStartBtn();
+        setTimeout(function () {
+          try {
+            var sp = rvaJobSpecFromCurrent(false);
+            if (sp) { sp.item = it; rvaJobRequest(sp); }
+          } catch (eRA) {}
+        }, 30);
+        batchMsg(rvaT('bpAnalyzing', { name: bname }));
+        return;
+      }
       if (hq.act === 'copy') {
         var cpTxt = batchExportData(it);
         try { if (navigator.clipboard) navigator.clipboard.writeText(cpTxt); } catch (eCP) {}
@@ -10481,6 +10784,9 @@ function batchOnHost(d) {
       }
     }
     if (it) {
+      var pv = BATCH.histPendingView;
+      var pvHit = !!(pv && pv.date === d.date && pv.name === d.name);
+      if (pvHit) BATCH.histPendingView = null;
       it.id = 'h:' + d.date + ':' + d.name;
       it.name = bname || it.name;
       it.date = d.date;
@@ -10503,6 +10809,10 @@ function batchOnHost(d) {
       batchLoadBoard(it);
       if (BATCH.hist) batchRenderHist();
       batchMsg(rvaT('bpHistLoaded', { name: d.name }));
+      if (pvHit) {
+        if (pv.auto) BATCH.paused = false;
+        batchStartBtn();
+      }
     } else batchMsg(rvaT('bpHistBad', { name: d.name }));
   } else if (d.type === 'batchHistDeleted') {
     if (d.ok) {
@@ -10786,8 +11096,8 @@ function rvaBatchInit() {
             }
           }
         } else { BATCH.histSel = {}; BATCH.histSel[id] = 1; }
-        BATCH.anchor = id; batchPaintSel();
-        batchHistLoad(el.getAttribute('data-date'), el.getAttribute('data-name'));
+        BATCH.anchor = id; BATCH.userNav = true; batchPaintSel();
+        batchHistLoadView(el.getAttribute('data-date'), el.getAttribute('data-name'));
         return;
       }
       var id2 = el.getAttribute('data-id');
@@ -10803,8 +11113,9 @@ function rvaBatchInit() {
         BATCH.sel = {}; BATCH.sel[id2] = 1; BATCH.anchor = id2;
       }
       batchPaintSel();
+      BATCH.userNav = true;
       var it = batchFind(id2);
-      if (it) batchLoadBoard(it);
+      if (it) batchOpenItem(it);
     });
     list.addEventListener('dblclick', function (e) {
       if (BATCH.hist) return;
@@ -11197,22 +11508,31 @@ function rvaExportChartPng(en) {
   }
 }
 
-// ======================= game quality: the text model library =======================
-// Following public evaluation practice (Rapfi / RenjuNet / KataGo / Lichess), this project uses:
-// 1. win-rate loss against the engine's best move as the objective scale;
-// 2. six grades: best / excellent / good / inaccuracy / mistake / blunder;
-// 3. accuracy from an exponential-decay model, ignoring final moves, forbidden moves and invalid scores;
-// 4. report prose assembled from grade + phase + position templates, so it reads well and repeats exactly.
+// ======================= Game quality review =======================
+// There is exactly one yardstick: how much win rate this move gave up against the engine's best move (expected-points loss).
+// On top of it sits gomoku's own ground truth: the count of five-completion points, fours and open fours,
+// because in a +99% or -99% position win rate saturates and the statistic can no longer see a move that ignored an available five.
+//
+// 1. Statistics: subtract the engine's repeatability noise at a fixed budget (RVA_REP_NOISE) from the loss, then grade in six tiers;
+// 2. Tactics: missed five / missed block of a four / made open four -- objective facts that override the statistical grade;
+// 3. Weighting: every move is weighted by how much tension the position still had; decided moves are left out of accuracy,
+// which avoids the distortion of an opponent collapse turning every move into a great one and accuracy into 100%;
+// 4. No player rating and no rank: the report answers whether this move was right, never who you are.
 var RVA_REP_GRADES = [
-  { key: 'great',      zh: '极佳',   en: 'Great',      color: '1E9E5A', max: 0.005 },
-  { key: 'excellent',  zh: '优秀',   en: 'Excellent',  color: '2E86C1', max: 0.02  },
-  { key: 'good',       zh: '良好',   en: 'Good',       color: '5B7A99', max: 0.05  },
-  { key: 'inaccuracy', zh: '不精确', en: 'Inaccuracy', color: 'C9A227', max: 0.10  },
-  { key: 'mistake',    zh: '失误',   en: 'Mistake',    color: 'D97706', max: 0.20  },
+  { key: 'great',      zh: '极佳',   en: 'Great',      color: '1E9E5A', max: 0.015 },
+  { key: 'excellent',  zh: '优秀',   en: 'Excellent',  color: '2E86C1', max: 0.035 },
+  { key: 'good',       zh: '良好',   en: 'Good',       color: '5B7A99', max: 0.065 },
+  { key: 'inaccuracy', zh: '不精确', en: 'Inaccuracy', color: 'C9A227', max: 0.115 },
+  { key: 'mistake',    zh: '失误',   en: 'Mistake',    color: 'D97706', max: 0.215 },
   { key: 'blunder',    zh: '败着',   en: 'Blunder',    color: 'C0392B', max: 1e9   }
 ];
 var RVA_REP_QLOSS = { best: 0, good: 0.03, inacc: 0.07, mistake: 0.15,
                       blunder: 0.25, severe: 0.40, losing: 0.60 };
+// At a fixed budget (1-3 s by default) the engine's win rate for the same position wobbles by about 0.5-1 percentage point:
+// that is the noise floor and is not counted as loss, otherwise nearly every move would be graded inaccurate.
+var RVA_REP_NOISE = 0.01;
+// Threshold for a decided position: the side to move's best win rate is already >= 95% or <= 5% (no move changes the result any more).
+var RVA_REP_DECIDED = 0.45;
 var RVA_REP_TEXT = {
   grade: {
     great: {
@@ -11376,22 +11696,58 @@ function rvaRepPhaseName(p) {
   if (p === 'endgame') return rvaRepT('收官', 'Endgame');
   return rvaRepT('中盘', 'Middlegame');
 }
-function rvaRepMove(i) {
+// ---------------- Tactical facts: gomoku's ground truth (pure board counting, engine-independent) ----------------
+// Returns how many points let the given colour complete five on its next move. That decides almost every gomoku game, so three buckets suffice: 0 / 1 / >= 2
+// 0 = no forcing threat
+// 1 = four: the opponent must block that point (not blocking loses at once)
+// >= 2 = open four / double four: the opponent can only block one, so it is already unstoppable (next move wins)
+// Note: only five-completion points are counted, without any search, so the criterion is objective and independent of search depth.
+function rvaRepFivePts(b, c, rule) {
+  var n = 0, ex = exactFiveFor(rule, c), x, y;
+  for (y = 0; y < N; y++) for (x = 0; x < N; x++) {
+    if (b[y][x]) continue;
+    if (!nearAnyStone(b, x, y)) continue;
+    if (winAt(b, x, y, c, ex)) {
+      n++;
+      if (n >= 2) return 2;   // Only 0 / 1 / >= 2 needs to be distinguished
+    }
+  }
+  return n;
+}
+// Tactical comparison around one move. before = before the move (side to move), after = after it (opponent to move)
+// won = whether this move completes five (by rule: in renju an overline does not win for Black, but it does for White)
+function rvaRepMoveFacts(m, bBefore, bAfter, rule) {
+  if (!m) return null;
+  var self = m.c, opp = 3 - m.c;
+  return { selfBefore: rvaRepFivePts(bBefore, self, rule),
+           oppBefore:  rvaRepFivePts(bBefore, opp, rule),
+           selfAfter:  rvaRepFivePts(bAfter, self, rule),
+           oppAfter:   rvaRepFivePts(bAfter, opp, rule),
+           won:        rvaFiveOnBoardFor(bAfter, m, rule) || 0 };
+}
+// Read one move into a full evaluation record.
+// facts are computed by rvaRepBuild while the board is replayed incrementally, so no full rebuild per move.
+function rvaRepMove(i, facts) {
   var m = G.moves[i - 1];
   if (!m) return null;
   var d = RVA.res[i] || null;
-  var pj = rvaPrevSameIdx(i, m.c);
-  var prevD = pj ? (RVA.res[pj] || null) : null;
+  var pre = RVA.pos[i - 1] || null;
   var mv = rvaMoverVal(d, m);
-  var mvp = prevD ? rvaMoverVal(prevD, G.moves[pj - 1]) : { wr: null, ev: null };
-  var preBlack = (i > 1 && RVA.res[i - 1] && typeof RVA.res[i - 1].wr === 'number' && isFinite(RVA.res[i - 1].wr))
-    ? RVA.res[i - 1].wr : null;
+  // Black win rate before the move: prefer the value of the position before the move itself. When only one colour is analysed RVA.res[i-1] does not exist,
+  // so the old code treated every move as having no previous value -- the root cause of the blank report in black-only / white-only mode.
+  var preBlack = (pre && typeof pre.wrBlack === 'number' && isFinite(pre.wrBlack)) ? pre.wrBlack
+    : ((i > 1 && RVA.res[i - 1] && typeof RVA.res[i - 1].wr === 'number' && isFinite(RVA.res[i - 1].wr))
+       ? RVA.res[i - 1].wr : null);
   var postBlack = (d && typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
+  var bestWr = (d && typeof d.bestWr === 'number' && isFinite(d.bestWr)) ? d.bestWr
+    : (preBlack == null ? null : (m.c === 1 ? preBlack : 1 - preBlack));
+  var playedWr = (d && typeof d.playedWr === 'number' && isFinite(d.playedWr)) ? d.playedWr : mv.wr;
   var loss = null;
-  if (d && typeof d.lossWr === 'number' && isFinite(d.lossWr)) loss = Math.max(0, d.lossWr);
+  if (bestWr != null && playedWr != null) loss = Math.max(0, bestWr - playedWr);
   else if (d && d.quality && RVA_REP_QLOSS[d.quality] != null) loss = RVA_REP_QLOSS[d.quality];
-  else if (mvp.wr != null && mv.wr != null) loss = Math.max(0, mvp.wr - mv.wr);
-  var grade = '';
+  // Effective loss: engine repeatability noise (about 1 percentage point at a fixed budget) is removed; used for grading and accuracy
+  var lossEff = (loss == null) ? null : Math.max(0, loss - RVA_REP_NOISE);
+  var grade = '', reason = '';
   if (d) {
     if (d.forbid) grade = 'blunder';
     else if (d.forced) grade = 'great';
@@ -11403,22 +11759,77 @@ function rvaRepMove(i) {
       }
     }
   }
+  var f = facts || null;
+  // ---- Tactical override: where statistics are blind, the facts speak ----
+  // A completed five ends the game: whatever the engine said, this move can only be great.
+  if (f && f.won) { grade = 'great'; reason = ''; }
+  // Typical case: in a position already won at 99%, a move that ignores an available five barely moves the win rate,
+  // so the old code graded it great. Here the gomoku rule itself grades it a blunder.
+  else if (grade && f && d && !d.forbid && !d.forced && !d.terminal && !d.ended) {
+    if (f.selfBefore >= 1) { grade = 'blunder'; reason = 'missFive'; }
+    else if (f.oppBefore >= 1 && f.oppAfter >= 1) { grade = 'blunder'; reason = 'missBlock'; }
+    else if (f.selfAfter >= 2 && f.oppAfter === 0 && grade !== 'great') { grade = 'great'; reason = 'madeFour'; }
+    else if (f.selfAfter >= 2 && f.oppAfter === 0) { reason = 'madeFour'; }
+  }
+  // ---- Position weight: how much tension is left ----
+  // Lopsided moves are left out of accuracy (otherwise an opponent's collapse would be scored as your good moves),
+  // but a large loss that throws away a won position is still counted.
+  var decided = (bestWr != null && Math.abs(bestWr - 0.5) >= RVA_REP_DECIDED);
+  // Tactical mistakes must count towards accuracy: win rate is almost insensitive to ignoring an available five (still 99%),
+  // so statistics alone would score it as zero loss; a floor is applied so it leaves a trace in accuracy.
+  if (reason === 'missFive')       lossEff = Math.max(lossEff == null ? 0 : lossEff, 0.12);
+  else if (reason === 'missBlock') lossEff = Math.max(lossEff == null ? 0 : lossEff, 0.25);
+  var tension = (bestWr == null) ? 0.5 : (1 - Math.min(1, Math.abs(bestWr - 0.5) * 1.8));
+  var crit = 0.35 + 0.65 * tension;
+  if (f && (f.selfBefore >= 1 || f.oppBefore >= 1 || f.selfAfter >= 2)) crit = 1;
+  if (decided && !(loss != null && loss >= 0.10)) crit = 0;
+  if (reason === 'missFive' || reason === 'missBlock') crit = Math.max(crit, 0.6);
+  if (!grade) crit = 0;
   var bestX = (d && d.bestX >= 0) ? d.bestX : -1;
   var bestY = (d && d.bestY >= 0) ? d.bestY : -1;
-  return { i: i, m: m, d: d, loss: loss, grade: grade,
+  return { i: i, m: m, d: d, loss: loss, lossEff: lossEff, grade: grade, reason: reason, facts: f,
+    crit: crit, decided: decided,
     wrBlackPre: preBlack, wrBlackPost: postBlack,
     wrPre: (preBlack == null ? null : (m.c === 1 ? preBlack : 1 - preBlack)),
     wrPost: mv.wr, evPost: mv.ev,
-    bestWr: (d && typeof d.bestWr === 'number' && isFinite(d.bestWr)) ? d.bestWr : null,
-    playedWr: (d && typeof d.playedWr === 'number' && isFinite(d.playedWr)) ? d.playedWr : null,
+    bestWr: bestWr, playedWr: playedWr,
     bestX: bestX, bestY: bestY,
     bestTxt: (bestX >= 0 && bestY >= 0) ? coordName(bestX, bestY).toUpperCase() : '',
     line: d && d.pv ? d.pv : '',
     phase: rvaRepPhaseOf(i, G.moves.length) };
 }
-function rvaRepResult() {
+// Chinese/English wording for the tactical facts (shared by the report body and the per-move table)
+// Chinese/English short labels for the tactical facts (used by tables and key-moment headings)
+function rvaRepReasonTag(reason, en) {
+  if (reason === 'missFive') return en ? 'missed five' : '错失成五';
+  if (reason === 'missBlock') return en ? 'unblocked four' : '漏堵冲四';
+  if (reason === 'madeFour') return en ? 'open four' : '做成活四';
+  return '';
+}
+function rvaRepReasonText(reason, s, en) {
+  if (!reason || !s) return '';
+  var f = s.facts || {};
+  if (reason === 'missFive') {
+    return en ? 'There was a five-in-a-row point on the board and it was not played.'
+              : '当时盘面上已经有可以直接成五的点，这一手没有走。';
+  }
+  if (reason === 'missBlock') {
+    return en ? 'The opponent had a four on the board and this move did not block its five point.'
+              : '对手当时已经形成冲四，这一手没有去堵它唯一的成五点。';
+  }
+  if (reason === 'madeFour') {
+    return en ? 'This move creates an open four (two five points): the opponent cannot block both.'
+              : '这一手做出了活四（两个成五点），对手只能堵一处，实际上已经无法防守。';
+  }
+  return '';
+}
+function rvaRepResult(rule) {
   var n = G.moves.length;
-  var end = rvaGameEndAt(n);
+  // The rule must match the one printed at the top of the report: batch entries carry their own rule,
+  // while the old code always used the main window's S.rule, so the result line was wrong for batch games with another rule (forbidden moves / overline).
+  var rl = (rule === 0 || rule === 1 || rule === 2) ? rule
+    : ((+S.rule >= 0 && +S.rule <= 8) ? +S.rule : 0);
+  var end = rvaGameEndAtFor(G.moves, n, rl);
   var lastD = null;
   for (var i = n; i >= 1; i--) {
     if (RVA.res[i] && typeof RVA.res[i].wr === 'number' && isFinite(RVA.res[i].wr)) {
@@ -11460,38 +11871,69 @@ function rvaRepResult() {
     en: n + ' moves played without a decided result' + (finalWr == null ? '.' : '; Black win rate ' +
         rvaWinTxt(finalWr) + ', ' + (finalWr >= 0.5 ? 'Black' : 'White') + ' is favoured.') };
 }
-function rvaRepBuild() {
+function rvaRepBuild(rule) {
   var n = G.moves.length;
-  var model = { n: n, moves: [], analyzed: 0,
+  var rl = (rule === 0 || rule === 1 || rule === 2) ? rule
+    : ((+S.rule >= 0 && +S.rule <= 8) ? +S.rule : 0);
+  var model = { n: n, rule: rl, moves: [], analyzed: 0,
     counts: { 1: {}, 2: {} }, scored: { 1: 0, 2: 0 }, lossSum: { 1: 0, 2: 0 },
     lossSq: { 1: 0, 2: 0 }, good: { 1: 0, 2: 0 }, graded: { 1: 0, 2: 0 },
+    critSum: { 1: 0, 2: 0 }, wLoss: { 1: 0, 2: 0 },
+    critN: { 1: 0, 2: 0 }, critHit: { 1: 0, 2: 0 }, decided: { 1: 0, 2: 0 },
+    tac: { 1: { missFive: 0, missBlock: 0, madeFour: 0 },
+           2: { missFive: 0, missBlock: 0, madeFour: 0 } },
     phases: { opening: { moves: [] }, middle: { moves: [] }, endgame: { moves: [] } },
     swings: [], keyMoves: [], leadChanges: 0, minBlack: null, maxBlack: null };
   RVA_REP_GRADES.forEach(function (g) {
     model.counts[1][g.key] = 0; model.counts[2][g.key] = 0;
   });
+  // Compute the tactical facts while replaying the board: two extra five-point scans per move, and the whole report is still built in one pass.
+  var b = newBoard();
   for (var i = 1; i <= n; i++) {
-    var s = rvaRepMove(i);
+    var m = G.moves[i - 1];
+    if (!m) continue;
+    var b0 = b.map(function (row) { return row.slice(); });
+    b[m.y][m.x] = m.c;
+    var facts = rvaRepMoveFacts(m, b0, b, rl);
+    var s = rvaRepMove(i, facts);
     if (!s) continue;
+    // What exactly makes the engine's first choice good: play it out and count the five-points it creates itself.
+    // That is the only hard evidence for why play there in the report, far more useful than a bare line saying the engine prefers X.
+    if (s.bestX >= 0 && s.bestY >= 0 && s.loss != null && s.loss >= 0.05 && b0[s.bestY][s.bestX] === 0) {
+      var bb = b0.map(function (row) { return row.slice(); });
+      bb[s.bestY][s.bestX] = m.c;
+      s.bestFacts = { selfAfter: rvaRepFivePts(bb, m.c, rl),
+                      oppAfter:  rvaRepFivePts(bb, 3 - m.c, rl) };
+    }
     model.moves.push(s);
     if (s.d) model.analyzed++;
     if (s.grade) {
       model.counts[s.m.c][s.grade]++;
       model.graded[s.m.c]++;
     }
-    var dead = (s.bestWr != null && (s.bestWr <= 0.02 || s.bestWr >= 0.98));
-    var skip = !s.grade || !s.d || s.d.forbid || s.d.forced || s.d.terminal || s.d.ended || dead;
-    if (!skip && s.loss != null) {
+    if (s.reason && model.tac[s.m.c]) model.tac[s.m.c][s.reason] = (model.tac[s.m.c][s.reason] || 0) + 1;
+    var skip = !s.grade || !s.d || s.d.forbid || s.d.forced || s.d.terminal || s.d.ended ||
+               !(s.crit > 0) || s.lossEff == null;
+    if (!skip) {
       model.scored[s.m.c]++;
-      model.lossSum[s.m.c] += s.loss;
-      model.lossSq[s.m.c] += s.loss * s.loss;
+      model.critSum[s.m.c] += s.crit;
+      model.wLoss[s.m.c] += s.crit * s.lossEff;
+      model.lossSum[s.m.c] += s.lossEff;
+      model.lossSq[s.m.c] += s.lossEff * s.lossEff;
+      if (s.crit >= 0.8) {
+        model.critN[s.m.c]++;
+        if (s.lossEff <= 0.02) model.critHit[s.m.c]++;
+      }
       if (s.grade === 'great' || s.grade === 'excellent' || s.grade === 'good') model.good[s.m.c]++;
+    } else if (s.d && s.crit === 0 && s.grade) {
+      model.decided[s.m.c]++;
     }
     if (s.wrBlackPost != null) {
       if (model.minBlack == null || s.wrBlackPost < model.minBlack) model.minBlack = s.wrBlackPost;
       if (model.maxBlack == null || s.wrBlackPost > model.maxBlack) model.maxBlack = s.wrBlackPost;
     }
-    if (s.loss != null && s.loss >= 0.05) model.swings.push(s);
+    // Turning points only count positions still being fought over: 95% dropping to 90% is not a turning point
+    if (s.loss != null && s.loss >= 0.05 && !s.decided) model.swings.push(s);
     model.phases[s.phase].moves.push(s);
   }
   var lastLead = 0;
@@ -11501,7 +11943,7 @@ function rvaRepBuild() {
     if (lastLead && lead !== lastLead) model.leadChanges++;
     lastLead = lead;
   });
-  model.swings.sort(function (a, b) { return (b.loss || 0) - (a.loss || 0); });
+  model.swings.sort(function (a, b2) { return (b2.loss || 0) - (a.loss || 0); });
   model.keyMoves = model.swings.slice(0, 6);
   return model;
 }
@@ -11513,20 +11955,16 @@ function rvaRepSide(model, side) {
     var v = Math.max(0, model.lossSq[side] / sc - avg * avg);
     sd = Math.sqrt(v);
   }
-  var acc = (avg == null) ? null : Math.max(0, Math.min(100, 100 * Math.exp(-2.6 * avg)));
+  // Weighted average: weighted by how much tension the move still had, lopsided moves do not participate
+  var cs = model.critSum[side] || 0;
+  var wAvg = cs > 0 ? model.wLoss[side] / cs : avg;
+  var acc = (wAvg == null) ? null : Math.max(0, Math.min(100, 100 * Math.exp(-2.6 * wAvg)));
   var goodRate = sc ? model.good[side] / sc : null;
-  var rating = (acc == null) ? null : Math.round(800 + 2500 * Math.pow(acc / 100, 1.4));
-  var tier, tierEn;
-  if (acc == null) { tier = '—'; tierEn = '—'; }
-  else if (acc >= 94) { tier = '职业级'; tierEn = 'Professional'; }
-  else if (acc >= 88) { tier = '大师级'; tierEn = 'Master'; }
-  else if (acc >= 80) { tier = '准大师'; tierEn = 'Candidate master'; }
-  else if (acc >= 70) { tier = '业余高级'; tierEn = 'Advanced amateur'; }
-  else if (acc >= 60) { tier = '业余中级'; tierEn = 'Intermediate amateur'; }
-  else if (acc >= 50) { tier = '业余初级'; tierEn = 'Beginner amateur'; }
-  else { tier = '入门'; tierEn = 'Novice'; }
-  return { side: side, scored: sc, avg: avg, sd: sd, acc: acc, goodRate: goodRate,
-    rating: rating, tier: tier, tierEn: tierEn };
+  var critN = model.critN[side] || 0, critHit = model.critHit[side] || 0;
+  return { side: side, scored: sc, avg: avg, wAvg: wAvg, sd: sd, acc: acc,
+    goodRate: goodRate, critN: critN, critHit: critHit,
+    critRate: critN ? critHit / critN : null,
+    decided: model.decided[side] || 0, tac: model.tac[side] };
 }
 function rvaRepPhaseSummary(model, p, en) {
   var arr = model.phases[p].moves;
@@ -11569,21 +12007,43 @@ function rvaRepPhaseSummary(model, p, en) {
 }
 function rvaRepMoveComment(s, en) {
   if (!s || !s.d) return en ? 'Not analyzed.' : '未分析。';
-  var g = s.grade ? rvaRepPick(RVA_REP_TEXT.grade[s.grade][en ? 'en' : 'zh'], s.i * 7 + s.m.c) : '';
-  var extra = '';
-  if (s.d.terminal && s.d.terminal === s.m.c) {
-    extra = en ? ' This move completes five and ends the game.' : '这一手完成五连，直接结束对局。';
-  } else if (s.d.forced) {
-    extra = en ? ' White catches a forbidden move and wins.' : '白方抓禁手成功，黑方判负。';
-  } else if (s.d.forbid) {
-    extra = en ? ' Black makes a forbidden move and loses by the rule.' : '黑方走出禁手，按规则判负。';
-  } else if (s.loss != null && s.loss >= 0.05 && s.bestTxt) {
-    extra = en ? ' The engine preferred ' + s.bestTxt + ' (win-rate loss ' + rvaRepPct(s.loss) + ').'
-               : '引擎更推荐 ' + s.bestTxt + '（胜率损失 ' + rvaRepPct(s.loss) + '）。';
+  var bits = [];
+  // 1) Objective facts first (state them whenever they apply): missed five / missed block of a four / made open four
+  var rt = rvaRepReasonText(s.reason, s, en);
+  if (rt) bits.push(rt);
+  // 2) Then the template sentence for the grade (reproducible: the seed depends only on move index and colour)
+  if (s.grade) {
+    var g = rvaRepPick(RVA_REP_TEXT.grade[s.grade][en ? 'en' : 'zh'], s.i * 7 + s.m.c);
+    if (g) bits.push(g);
   }
-  var phase = rvaRepPick(RVA_REP_TEXT.phase[s.phase][en ? 'en' : 'zh'], s.i * 11 + 3);
-  var sit = rvaRepPick(RVA_REP_TEXT.situation[rvaRepSituationOf(s)][en ? 'en' : 'zh'], s.i * 5 + 7);
-  return g + extra + ' ' + phase + ' ' + sit;
+  if (s.d.terminal && s.d.terminal === s.m.c) {
+    bits.push(en ? 'This move completes five and ends the game.' : '这一手完成五连，直接结束对局。');
+  } else if (s.d.forced) {
+    bits.push(en ? 'White catches a forbidden move and wins.' : '白方抓禁手成功，黑方判负。');
+  } else if (s.d.forbid) {
+    bits.push(en ? 'Black makes a forbidden move and loses by the rule.' : '黑方走出禁手，按规则判负。');
+  } else if (s.bestTxt && s.bestFacts) {
+    // The concrete use of the first choice (objective, verifiable) instead of repeating that the engine prefers X
+    var bf = s.bestFacts;
+    if (bf.selfAfter >= 2) {
+      bits.push(en ? 'The engine\'s ' + s.bestTxt + ' makes an open four, which cannot be blocked.'
+                   : '引擎首选的 ' + s.bestTxt + ' 会直接做出活四，对手挡不住。');
+    } else if (bf.selfAfter >= 1) {
+      bits.push(en ? 'The engine\'s ' + s.bestTxt + ' creates a four and forces the answer.'
+                   : '引擎首选的 ' + s.bestTxt + ' 能做出冲四，逼对手先应。');
+    } else if (s.facts && s.facts.oppBefore >= 1 && bf.oppAfter === 0) {
+      bits.push(en ? 'The engine\'s ' + s.bestTxt + ' is the point that blocks the opponent\'s five.'
+                   : '引擎首选的 ' + s.bestTxt + ' 正好堵住对手的成五点。');
+    }
+  } else if (s.facts && s.facts.selfAfter >= 1 && !s.reason && !s.facts.won) {
+    bits.push(en ? 'This move also creates a four, so the opponent must answer it.'
+                 : '这一手还顺手做出了冲四，对手必须应答。');
+  }
+  // 3) Phase + situation: gives why this move matters some context without stealing the show
+  // Template index alternates with the move number ((i-1) mod n), so adjacent moves never get the same sentence
+  bits.push(rvaRepPick(RVA_REP_TEXT.phase[s.phase][en ? 'en' : 'zh'], (s.i - 1)));
+  bits.push(rvaRepPick(RVA_REP_TEXT.situation[rvaRepSituationOf(s)][en ? 'en' : 'zh'], (s.i - 1) + 1));
+  return bits.filter(function (t) { return !!t; }).join(' ');
 }
 function rvaRepSituationOf(s) {
   var wr = (s.wrBlackPost == null) ? 0.5 : s.wrBlackPost;
@@ -11623,8 +12083,12 @@ function rvaBuildDocx() {
   var BLACK_C = '6C3FA8';
   var WHITE_C = '149BD7';
   var MUTED = '666666';
-  var model = rvaRepBuild();
-  var result = rvaRepResult();
+  // The rule must be fixed first: tactical checks (five points / forbidden moves) depend on it, so the model cannot be built the other way round
+  var repRule = (typeof BATCH !== 'undefined' && BATCH.cur && batchRuleVal(BATCH.cur) != null)
+    ? batchRuleVal(BATCH.cur)
+    : ((+S.rule >= 0 && +S.rule <= 2) ? +S.rule : 0);
+  var model = rvaRepBuild(repRule);
+  var result = rvaRepResult(repRule);
   var side1 = rvaRepSide(model, 1);
   var side2 = rvaRepSide(model, 2);
   var gameName = (typeof BATCH !== 'undefined' && BATCH.cur && BATCH.cur.name) ? BATCH.cur.name : '';
@@ -11638,9 +12102,6 @@ function rvaBuildDocx() {
                         { align: 'center', spaceAfter: 60 }));
   body.push(rvaDocxPara([rvaDocxRun(dateTxt, { size: 20, color: MUTED })],
                         { align: 'center', spaceAfter: 30 }));
-  var repRule = (typeof BATCH !== 'undefined' && BATCH.cur && batchRuleVal(BATCH.cur) != null)
-    ? batchRuleVal(BATCH.cur)
-    : ((+S.rule >= 0 && +S.rule <= 2) ? +S.rule : 0);
   body.push(rvaDocxPara([
     rvaDocxRun(rvaRepT('规则：', 'Rule: '), { bold: true, size: 20, color: '333333' }),
     rvaDocxRun(batchRuleName(repRule), { size: 20, color: '333333' }),
@@ -11724,18 +12185,20 @@ function rvaBuildDocx() {
   body.push(rvaDocxPara([rvaDocxRun(summaryTxt, { size: 21, color: '333333' })], { spaceAfter: 120 }));
   body.push(rvaDocxPageBreak());
 
-  // ---- page two: strength estimate ----
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('棋力评估', 'Playing strength'),
+  // ---- Page 2: global metrics (judging moves, not players) ----
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('全局指标', 'Overall metrics'),
                                     { bold: true, size: 30, color: '1F3A5F' })],
                         { spaceBefore: 0, spaceAfter: 80 }));
   body.push(rvaDocxPara([rvaDocxRun(rvaRepT(
-    '评级模型参考 Rapfi 引擎评估、RenjuNet 等级分分段与 KataGo / Lichess 式损失分级：' +
-    '以每手相对引擎最佳着的胜率损失为尺度，分为极佳、优秀、良好、不精确、失误、败着六档；' +
-    '准确率采用指数衰减模型，并过滤终局手、禁手手等无效评分手。',
-    'The model follows Rapfi engine review, RenjuNet rating bands and KataGo / Lichess-style loss grading: ' +
-    'each move is graded by its win-rate loss against the engine\'s best move into six tiers ' +
-    '(Great, Excellent, Good, Inaccuracy, Mistake, Blunder). Accuracy uses an exponential-decay model ' +
-    'and excludes terminal and forbidden moves.'),
+    '每手只用一把尺：相对引擎最佳着损失了多少胜率。尺上面再叠一层五子棋自己的战术事实' +
+    '（成五点 / 冲四 / 活四的个数）——胜负已定时胜率会钝化，只剩这一层还看得见' +
+    '「明明能成五却没走」。准确率按「这一手还剩多少悬念」加权，已经一边倒的手不计分；' +
+    '本报告只评价棋，不产生任何棋手等级分或段位。',
+    'Every move is measured by a single number: the win rate given up against the engine\'s best move. ' +
+    'On top of that sits the tactical layer that actually decides gomoku — five points, fours and open fours — ' +
+    'because once a game is settled the win rate goes flat and only that layer still shows a missed five. ' +
+    'Accuracy is weighted by how much was still at stake and settled moves are not scored. ' +
+    'No player rating or tier is produced anywhere in this report.'),
     { size: 20, color: '333333' })], { spaceAfter: 100 }));
   var borders = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(function (sd) {
     return '<w:' + sd + ' w:val="single" w:sz="4" w:space="0" w:color="B9C2CC"/>';
@@ -11755,21 +12218,22 @@ function rvaBuildDocx() {
       rvaDocxCell(String(v2), 3300, { align: 'center', color: color2 || '333333' })
     ]));
   }
-  statRow(rvaRepT('综合准确率', 'Accuracy'), side1.acc == null ? '—' : side1.acc.toFixed(1) + '%',
+  statRow(rvaRepT('综合准确率（按悬念加权）', 'Accuracy (stake-weighted)'),
+    side1.acc == null ? '—' : side1.acc.toFixed(1) + '%',
     side2.acc == null ? '—' : side2.acc.toFixed(1) + '%', BLACK_C, WHITE_C);
   statRow(rvaRepT('好手率（极佳+优秀+良好）', 'Good-move rate'), rvaRepPct(side1.goodRate),
     rvaRepPct(side2.goodRate), BLACK_C, WHITE_C);
   statRow(rvaRepT('平均胜率损失', 'Average win-rate loss'), rvaRepPct(side1.avg),
     rvaRepPct(side2.avg), BLACK_C, WHITE_C);
-  statRow(rvaRepT('有效评分手', 'Scored moves'), side1.scored, side2.scored);
+  statRow(rvaRepT('关键手命中（损失 ≤2%）', 'Critical-move hits (loss ≤2%)'),
+    side1.critN ? (side1.critHit + ' / ' + side1.critN) : '—',
+    side2.critN ? (side2.critHit + ' / ' + side2.critN) : '—', BLACK_C, WHITE_C);
   RVA_REP_GRADES.forEach(function (g) {
     statRow(rvaRepGradeName(g.key), model.counts[1][g.key], model.counts[2][g.key],
       g.color, g.color);
   });
-  statRow(rvaRepT('估算等级分 / 分段', 'Estimated rating / tier'),
-    side1.rating == null ? '—' : (side1.rating + ' · ' + (en ? side1.tierEn : side1.tier)),
-    side2.rating == null ? '—' : (side2.rating + ' · ' + (en ? side2.tierEn : side2.tier)),
-    BLACK_C, WHITE_C);
+  statRow(rvaRepT('有效评分手 / 已定势（不计分）', 'Scored / settled (not scored)'),
+    side1.scored + ' / ' + side1.decided, side2.scored + ' / ' + side2.decided);
   statTbl.push('</w:tbl>');
   body.push(statTbl.join(''));
   body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
@@ -11777,25 +12241,32 @@ function rvaBuildDocx() {
   function sideNarrative(side) {
     var st = side === 1 ? side1 : side2;
     var name = side === 1 ? rvaRepT('黑方', 'Black') : rvaRepT('白方', 'White');
-    if (st.acc == null) return en ? name + ': not enough analyzed moves for a rating.'
-                                  : name + '：已分析手数不足，暂不评级。';
+    if (st.acc == null) {
+      return en ? name + ': no moves could be scored (settled positions or too few analysed).'
+                : name + '：没有可评分的手（局面过早定势，或分析手数不足）。';
+    }
     var level = st.acc >= 85 ? '高' : (st.acc >= 65 ? '中' : '偏低');
     var levelEn = st.acc >= 85 ? 'high' : (st.acc >= 65 ? 'moderate' : 'low');
     var txt = en
-      ? name + ' accuracy is ' + st.acc.toFixed(1) + '% (' + levelEn + '), good-move rate ' +
-        rvaRepPct(st.goodRate) + ', average loss ' + rvaRepPct(st.avg) + '. Estimated tier: ' +
-        st.tierEn + '. '
+      ? name + ' accuracy ' + st.acc.toFixed(1) + '% (' + levelEn + '), good-move rate ' +
+        rvaRepPct(st.goodRate) + ', average loss ' + rvaRepPct(st.avg) + ' over ' + st.scored + ' scored moves.'
       : name + '准确率 ' + st.acc.toFixed(1) + '%（' + level + '），好手率 ' + rvaRepPct(st.goodRate) +
-        '，平均胜率损失 ' + rvaRepPct(st.avg) + '，估算分段：' + st.tier + '。';
+        '，平均胜率损失 ' + rvaRepPct(st.avg) + '（共 ' + st.scored + ' 手计分）。';
+    if (st.critN) {
+      txt += en
+        ? ' On the ' + st.critN + ' positions where only a couple of moves were good enough, ' +
+          st.critHit + ' were found.'
+        : '其中 ' + st.critN + ' 个局面只有少数着法不亏，抓住了 ' + st.critHit + ' 个。';
+    }
     var blunders = model.counts[side].blunder || 0;
     var mistakes = model.counts[side].mistake || 0;
     var inacc = model.counts[side].inaccuracy || 0;
     if (en) {
-      if (blunders) txt += 'There were ' + blunders + ' blunder(s)';
-      else if (mistakes) txt += 'There were ' + mistakes + ' mistake(s)';
-      else if (inacc) txt += 'There were ' + inacc + ' inaccuracy(ies)';
-      else txt += 'No serious errors were found';
-      txt += mistakes || inacc ? ', which is the main source of lost accuracy.' : '.';
+      if (blunders) txt += ' There were ' + blunders + ' blunder(s)';
+      else if (mistakes) txt += ' There were ' + mistakes + ' mistake(s)';
+      else if (inacc) txt += ' There were ' + inacc + ' inaccuracy(ies)';
+      else txt += ' No serious errors were found';
+      txt += (mistakes || inacc) ? ', which is the main source of lost accuracy.' : '.';
     } else {
       if (blunders) txt += '本局出现 ' + blunders + ' 次败着';
       else if (mistakes) txt += '本局出现 ' + mistakes + ' 次失误';
@@ -11803,6 +12274,12 @@ function rvaBuildDocx() {
       else txt += '没有出现明显错误';
       txt += (mistakes || inacc) ? '，这是准确率的主要失分来源。' : '。';
     }
+    var tc = st.tac || {};
+    var tbits = [];
+    if (tc.missFive) tbits.push(en ? tc.missFive + ' missed five' : tc.missFive + ' 次错失成五');
+    if (tc.missBlock) tbits.push(en ? tc.missBlock + ' unblocked four' : tc.missBlock + ' 次漏堵冲四');
+    if (tc.madeFour) tbits.push(en ? tc.madeFour + ' open four made' : tc.madeFour + ' 次做成活四');
+    if (tbits.length) txt += (en ? ' Tactical: ' : '战术：') + tbits.join(en ? ', ' : '，') + (en ? '.' : '。');
     return txt;
   }
   body.push(rvaDocxPara([rvaDocxRun(sideNarrative(1), { size: 20, color: '333333' })], { spaceAfter: 40 }));
@@ -11907,6 +12384,8 @@ function rvaBuildDocx() {
                          'Move ' + s.i + ' · ' + sideTxt + ' ' + coordName(s.m.x, s.m.y).toUpperCase() + ' · '),
                    { bold: true, size: 20, color: s.m.c === 1 ? BLACK_C : WHITE_C }),
       rvaDocxRun(rvaRepGradeName(s.grade), { bold: true, size: 20, color: rvaRepGradeColor(s.grade) }),
+      rvaDocxRun(s.reason ? ' · ' + rvaRepReasonTag(s.reason, en) : '',
+                 { bold: true, size: 20, color: 'C0392B' }),
       rvaDocxRun(rvaRepT('（胜率损失 ' + rvaRepPct(s.loss) + '）', ' (win-rate loss ' + rvaRepPct(s.loss) + ')'),
                  { size: 20, color: '333333' })
     ];
@@ -11956,6 +12435,10 @@ function rvaBuildDocx() {
     var chgTxt = (ms && ms.loss != null)
       ? rvaRepT('损失 ', 'Loss ') + rvaRepPct(ms.loss)
       : '—';
+    // In a decided position a few points of win-rate change mean nothing: mark it, so readers do not take noise for a mistake
+    if (ms && ms.decided && !(ms.loss != null && ms.loss >= 0.10)) {
+      chgTxt = rvaRepT('已定势', 'Settled');
+    }
     var anaTxt = '—';
     if (d) {
       if (forced) {
@@ -11980,6 +12463,9 @@ function rvaBuildDocx() {
     }
     if (ms && ms.bestTxt && ms.loss != null && ms.loss >= 0.05) {
       anaTxt += rvaRepT(' · 更优 ', ' · better ') + ms.bestTxt;
+    }
+    if (ms && ms.reason) {
+      anaTxt = rvaRepReasonTag(ms.reason, en) + (anaTxt === '—' ? '' : ' · ' + anaTxt);
     }
     var sideTxt = (m.c === 1) ? rvaRepT('黑', 'Black') : rvaRepT('白', 'White');
     var rowCol = (m.c === 1) ? BLACK_C : WHITE_C;
@@ -12017,9 +12503,9 @@ function rvaBuildDocx() {
     }
     var lvl = st.acc >= 82 ? 'high' : (st.acc >= 62 ? 'mid' : 'low');
     out.push(en
-      ? name + ' accuracy ' + st.acc.toFixed(1) + '% (' + st.tierEn + '), good-move rate ' +
+      ? name + ' accuracy ' + st.acc.toFixed(1) + '%, good-move rate ' +
         rvaRepPct(st.goodRate) + ', scored moves ' + st.scored + '.'
-      : name + '准确率 ' + st.acc.toFixed(1) + '%（' + st.tier + '），好手率 ' +
+      : name + '准确率 ' + st.acc.toFixed(1) + '%，好手率 ' +
         rvaRepPct(st.goodRate) + '，有效评分手 ' + st.scored + ' 手。');
     var c = model.counts[side];
     var bestLossMove = null;
@@ -12063,18 +12549,18 @@ function rvaBuildDocx() {
                         { spaceBefore: 120, spaceAfter: 60 }));
   var methodLines = en
     ? [
-      '1. Engine: Rapfi, ' + RVA.secs + ' seconds per move. Win rates are engine estimates, normalised to Black\'s point of view.',
-      '2. Six tiers: Great ≤0.5%, Excellent ≤2%, Good ≤5%, Inaccuracy ≤10%, Mistake ≤20%, Blunder >20% win-rate loss against the engine\'s best move.',
-      '3. Accuracy: 100 × e^(−2.6 × average win-rate loss) over scored moves. Terminal moves, forbidden moves, forced moves and already-decided positions are excluded.',
-      '4. Estimated rating: accuracy is mapped to an 800–3300 reference scale (3000-point style, inspired by RenjuNet and open-source projects such as KataGo / Lichess); it is not an official rating.',
-      '5. Text generation: the report text is composed by the built-in text model library from grade, phase and situation templates, and is reproducible.'
+      '1. Search: Rapfi, ' + RVA.secs + ' s per move, single-PV at full strength (no multi-PV dilution), TT carried over from the previous position. Both the best move and the played move are valued on the position after they are played, then normalised to the mover\'s view - the post-move position is exactly the next move\'s input, so consecutive moves share one search (the same convention public renju review tools use).',
+      '2. Loss: win rate given up against the engine\'s best move. Bands (1 percentage point of engine repeatability is absorbed): Great ≤1.5%, Excellent ≤3.5%, Good ≤6.5%, Inaccuracy ≤11.5%, Mistake ≤21.5%, Blunder beyond that.',
+      '3. Tactical layer: five-point counts are read straight off the board. A missed five, an unblocked four, or an open four made for yourself overrides the statistical grade — this is where a 99% position hides a real error.',
+      '4. Accuracy: 100 × e^(−2.6 × stake-weighted mean loss). Terminal, forbidden, forced and settled moves carry no weight; settled means the mover was already at ≥95% or ≤5%.',
+      '5. No player rating: the report grades moves, not people. Text is composed from grade / tactical fact / phase templates, so the same game always yields the same report.'
     ]
     : [
-      '1. 引擎与数据：Rapfi，每手思考 ' + RVA.secs + ' 秒；胜率为引擎估计值，统一换算到黑方视角。',
-      '2. 六档评级：以走子方相对引擎最佳着的胜率损失计——极佳 ≤0.5%、优秀 ≤2%、良好 ≤5%、不精确 ≤10%、失误 ≤20%、败着 >20%。',
-      '3. 准确率：100 × e^(−2.6 × 平均胜率损失)，按有效评分手计算；终局手、禁手手、被迫手与已失去悬念的手不参与评分。',
-      '4. 估算等级分：把准确率映射到 800–3300 的参考分段（3000 分制，参考 RenjuNet 与 KataGo / Lichess 等开源项目的评分展示口径），仅用于直观比较，不代表官方等级分。',
-      '5. 文本生成：报告文字由内置文本模型库按「评级 + 阶段 + 态势」组合生成，同一棋局可复现。'
+      '1. 搜索：Rapfi，每手 ' + RVA.secs + ' 秒，单 PV 满强度（不做多 PV 分摊），置换表从上一局面延续。最优着与实战着都以「落子后的局面」估值，再统一翻回走子方视角——同一局里实下点之后的局面正是下一手的输入，相邻两手续用一次搜索（公开的连珠复评工具也是这个口径）。',
+      '2. 损失：相对引擎最佳着少掉的胜率；分档时已吸收 1 个百分点（引擎在固定预算下的重复性误差）——极佳 ≤1.5%、优秀 ≤3.5%、良好 ≤6.5%、不精确 ≤11.5%、失误 ≤21.5%、败着 >21.5%。',
+      '3. 战术层：直接从棋盘上数「下一手能成五的点」。错失成五、漏堵冲四、给对方做出活四，都会直接改写评级——这正是 99% 的局面里还能藏住真失误的地方。',
+      '4. 准确率：100 × e^(−2.6 × 按悬念加权的平均损失)。终局手、禁手手、被迫手与已定势手不计权重；「已定势」指走子方最佳着已在 ≥95% 或 ≤5%。',
+      '5. 不做棋手评级：报告只评棋、不评人。文字由「评级 + 战术事实 + 阶段」模板组合生成，同一局棋永远得到同一份报告。'
     ];
   methodLines.forEach(function (t) {
     body.push(rvaDocxPara([rvaDocxRun(t, { size: 19, color: '333333' })], { spaceAfter: 40 }));
@@ -12833,7 +13319,7 @@ function rvaRuleRenju() {
   return r === 2 || r === 6 || r === 7 || r === 8;
 }
 // Whether the last move makes five under the current rule (an overline does not win; in Renju Black needs exactly five, White may overline)
-function rvaFiveOnBoard(b, m) {
+function rvaFiveOnBoardFor(b, m, rule) {
   if (!m) return 0;
   var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]], best = 0;
   for (var d = 0; d < 4; d++) {
@@ -12847,16 +13333,17 @@ function rvaFiveOnBoard(b, m) {
     if (cnt > best) best = cnt;
   }
   if (best < 5) return 0;
-  if (exactFiveFor(+S.rule, m.c) && best > 5) return 0;
+  if (exactFiveFor(+rule, m.c) && best > 5) return 0;
   return m.c;
 }
+function rvaFiveOnBoard(b, m) { return rvaFiveOnBoardFor(b, m, S.rule); }
 // Whether move i ends the game at once: a five, or a forbidden Black move (White wins).
 // Returns { winner, kind }, kind: 'five' | '33' | '44' | 'overline'; null when the game does not end.
-function rvaTerminalMove(b, m) {
+function rvaTerminalMoveFor(b, m, rule) {
   if (!m) return null;
-  var w = rvaFiveOnBoard(b, m);
+  var w = rvaFiveOnBoardFor(b, m, rule);
   if (w) return { winner: w, kind: 'five' };
-  if (m.c === 1 && rvaRuleRenju()) {
+  if (m.c === 1 && (rule === 2 || rule === 6 || rule === 7 || rule === 8)) {
     b[m.y][m.x] = 0;
     var fk = renjuForbidKind(b, m.x, m.y);
     b[m.y][m.x] = m.c;
@@ -12864,14 +13351,15 @@ function rvaTerminalMove(b, m) {
   }
   return null;
 }
+function rvaTerminalMove(b, m) { return rvaTerminalMoveFor(b, m, S.rule); }
 // Find the first game-ending move from move 1 (a five or a forbidden move). Review stops there and sends nothing after it to the engine.
-function rvaGameEndAt(n) {
+function rvaGameEndAtFor(moves, n, rule) {
   var b = newBoard();
   for (var i = 1; i <= n; i++) {
-    var m = G.moves[i - 1];
+    var m = moves[i - 1];
     if (!m) continue;
     b[m.y][m.x] = m.c;
-    var t = rvaTerminalMove(b, m);
+    var t = rvaTerminalMoveFor(b, m, rule);
     if (t) {
       t.pos = i; t.forced = false;
       if (t.kind !== 'five') { t.forbid = t.kind; t.fx = m.x; t.fy = m.y; }
@@ -12888,14 +13376,15 @@ function rvaGameEndAt(n) {
   }
   return null;
 }
+function rvaGameEndAt(n) { return rvaGameEndAtFor(G.moves, n, S.rule); }
 // Older caches may have stored a forbidden move as a 100% Black win; loading history or review clears those untrustworthy results
 // so the analysis is recomputed under the new verdict (only the ending and what follows is dropped, earlier results stay).
-function rvaSanitizeRes() {
-  var end = rvaGameEndAt(G.moves.length);
+function rvaSanitizeResFor(res, moves, rule) {
+  var end = rvaGameEndAtFor(moves, moves.length, rule);
   if (!end) return false;
   var changed = false;
-  for (var k in RVA.res) {
-    var i = +k, d = RVA.res[k];
+  for (var k in res) {
+    var i = +k, d = res[k];
     if (!(i >= end.pos)) continue;
     var ok;
     if (i === end.pos) {
@@ -12905,10 +13394,11 @@ function rvaSanitizeRes() {
     } else {
       ok = !!(d && d.ended);
     }
-    if (!ok) { delete RVA.res[k]; changed = true; }
+    if (!ok) { delete res[k]; changed = true; }
   }
   return changed;
 }
+function rvaSanitizeRes() { return rvaSanitizeResFor(RVA.res, G.moves, S.rule); }
 function rvaQualityOf(bestEv, playedEv, lossWr) {
   var M = RAPFI_MATE - 1000;
   if (isFinite(bestEv) && isFinite(playedEv)) {
@@ -12974,12 +13464,12 @@ function rvaMakePos(k, r, terminal, termKind, termInfo) {
 }
 
 // Generate move i's result from 'position before the move k-1' and 'position after the move k'
-function rvaBuildMoveRes(i) {
-  var pre = RVA.pos[i - 1], post = RVA.pos[i];
-  var m = G.moves[i - 1];
+function rvaBuildMoveResCtx(i, moves, pos, rule) {
+  var pre = pos[i - 1], post = pos[i];
+  var m = moves[i - 1];
   if (!pre || !post || !m) return null;
   if (post.termKind === 'ended') {
-    var ge = rvaGameEndAt(i);
+    var ge = rvaGameEndAtFor(moves, i, rule);
     return {
       i: i, wr: post.wrBlack, ev: post.evBlack,
       evTxt: isFinite(post.evBlack) ? scoreTxt(post.evBlack) : '-',
@@ -13001,9 +13491,14 @@ function rvaBuildMoveRes(i) {
     playedWr = (post.terminal === m.c) ? 1 : 0;
     playedEv = (post.terminal === m.c) ? RAPFI_MATE : -RAPFI_MATE;
   } else if (post.best) {
-    // The actual move is not in the candidates: flip back from the opponent's viewpoint using 'the position after the move'
-    playedWr = (typeof post.best.winrate === 'number') ? (1 - post.best.winrate) : null;
-    playedEv = -evalNum(post.best.eval);
+    // The played move is not in the candidate list (normal with single-PV analysis, where only the best move is a candidate):
+    // flip the value of the position after the move back to the mover's view -- the opponent answers optimally and what remains is this move's true value.
+    // ★ 2026-12-06: this used to read post.best.winrate (the engine's raw mover-side view,
+    // which may be missing entirely); when missing, loss was null and the move got no grade at all. It now reads the normalised
+    // post.wrBlack / post.evBlack, which fall back to eval.
+    var mvPost = rvaMoverVal({ wr: post.wrBlack, ev: post.evBlack }, m);
+    playedWr = mvPost.wr;
+    playedEv = (mvPost.ev == null) ? NaN : mvPost.ev;
     playedPv = (post.best.line && post.best.line.length) ? pvText(post.best.line) : '';
     playedDepth = post.best.depth || 0;
     playedNodes = post.best.nodes || 0;
@@ -13034,6 +13529,7 @@ function rvaBuildMoveRes(i) {
     terminal: post.terminal || 0
   };
 }
+function rvaBuildMoveRes(i) { return rvaBuildMoveResCtx(i, G.moves, RVA.pos, S.rule); }
 function rvaCheckProblem(i, m, d) {
   if (!d || !d.quality || d.forbid || d.ended) return;
   if (d.quality === 'best' || d.quality === 'good') return;
@@ -13101,157 +13597,555 @@ function rvaRecordAnalysisDone() {
   try { rvaSaveGameSoon(); } catch (e2) {}
 }
 
-async function rvaAnalyzeAll(auto) {
-  // When the user clicks Analyze under the board / in the left dock, first pause the batch queue and analyze only the current game
-  if (BATCH.running && !auto) {
-    BATCH.pause = true; BATCH.paused = true;
-    try { batchStartBtn(); batchMsg(rvaT('bpPauseSingle')); } catch (eB) {}
+// ==================== Review analysis jobs (keeps running in the background when switching entries, remembers progress per entry) ====================
+// Only one engine job runs at a time; clicking another entry switches the view without interrupting it.
+// A job owns its own moves / res / pos / rule; engine results always land in the job object, never straight into the global board.
+var RVA_JOB = null;
+var RVA_JOB_Q = [];
+var RVA_JOB_SEQ = 0;
+
+function rvaJobEngineRule(rule) {
+  var r = +rule;
+  if (r === 6 || r === 7 || r === 8) return 2;
+  return (r === 0 || r === 1 || r === 2 || r === 5) ? r : 0;
+}
+function rvaJobCode(mv) {
+  try { return movesToCode(mv) || ''; } catch (e) { return ''; }
+}
+function rvaJobKeyOf(mv, rule) { return rvaJobCode(mv) + '|' + (+rule || 0); }
+function rvaJobSameBoard(job, spec) {
+  return !!(job && !job.discard && !job.stop && !job.finished && spec && job.key === spec.key);
+}
+function rvaJobForCurrent() {
+  var j = RVA_JOB;
+  if (!j || j.discard || j.stop || j.finished) return null;
+  return (rvaJobKeyOf(G.moves, +S.rule || 0) === j.key) ? j : null;
+}
+function rvaJobAnyForItem(it) {
+  if (!it) return null;
+  var j = RVA_JOB;
+  if (!j || j.discard || j.finished) return null;
+  if (j.item === it) return j;
+  var mv = batchMoves(it);
+  var rule = batchRuleVal(it);
+  if (rule == null) rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+  if (rvaJobKeyOf(mv, rule) === j.key) return j;
+  if (j.hist && it._histFile && j.hist.name === it._histFile &&
+      (!j.hist.date || !it._histDate || j.hist.date === it._histDate)) return j;
+  return null;
+}
+function rvaJobForItem(it) {
+  var j = rvaJobAnyForItem(it);
+  return (j && !j.stop) ? j : null;
+}
+function rvaJobDisplayed(job) {
+  if (!job || job.discard) return false;
+  return rvaJobKeyOf(G.moves, +S.rule || 0) === job.key;
+}
+function rvaJobRenderLists() {
+  try {
+    if (BATCH.open) {
+      if (BATCH.hist) batchRenderHist(); else batchRender();
+    }
+    batchStartBtn();
+  } catch (e) {}
+}
+function rvaJobPersist(job, complete) {
+  var it = job.item;
+  if (!it) return;
+  it.res = job.res;
+  it.running = false;
+  it.analyzed = !!complete;
+  if (complete) {
+    it.ruleDefined = true;
+    it.rule = job.rule;
+    it.date = it.date || batchDate();
+    try { batchMarkGameAnalyzed(it); } catch (e0) {}
   }
-  if (RVA.run) {
-    RVA.stop = true;
-    try { LocalAI.stopLane('main'); } catch (e) {}
-    rvaStatus(rvaT('statusStopping'));
+  try { batchSave(); } catch (e1) {}
+  if (complete) { try { batchHistWrite(it); } catch (e2) {} }
+  // Entries of the same game in the history list are kept in sync (the history file itself is only written in batchHistWrite above)
+  var date = it._histDate || it.date;
+  var fname = it._histFile ? String(it._histFile).replace(/\.(tsv|sgf)$/i, '') : '';
+  for (var i = 0; i < BATCH.histItems.length; i++) {
+    var h = BATCH.histItems[i];
+    if (h === it) continue;
+    var sameFile = !!fname && h.date === date &&
+      String(h.name || '').replace(/\.(tsv|sgf)$/i, '') === fname;
+    var sameGame = false;
+    try { sameGame = batchSameEval(h, it); } catch (e3) {}
+    if (!sameFile && !sameGame) continue;
+    h.running = false;
+    h.analyzed = !!complete;
+    if (complete) {
+      h.rule = job.rule;
+      h.ruleDefined = true;
+      h.res = job.res;
+      h.code = it.code;
+      h._mv = it._mv;
+    }
+  }
+  if (BATCH.open) {
+    if (BATCH.hist) batchRenderHist(); else batchRender();
+  }
+}
+function rvaJobQueueFind(spec) {
+  for (var i = 0; i < RVA_JOB_Q.length; i++) {
+    var q = RVA_JOB_Q[i];
+    if (q && q.spec && q.spec.key === spec.key) return q;
+  }
+  return null;
+}
+function rvaJobQueue(spec) {
+  var old = rvaJobQueueFind(spec);
+  if (old) return old.promise;
+  var q = { spec: spec, job: null };
+  q.promise = new Promise(function (res) { q.resolve = res; });
+  RVA_JOB_Q.push(q);
+  return q.promise;
+}
+function rvaJobCancelQueuedFor(key, item) {
+  if (!key && !item) return;
+  var keep = [];
+  RVA_JOB_Q.forEach(function (q) {
+    var hit = !!(q && q.spec && ((key && q.spec.key === key) || (item && q.spec.item === item)));
+    if (!hit) { keep.push(q); return; }
+    q.canceled = true;
+    try { q.resolve(null); } catch (e) {}
+  });
+  RVA_JOB_Q = keep;
+}
+function rvaJobCancelQueueOnly() {
+  var qs = RVA_JOB_Q;
+  RVA_JOB_Q = [];
+  qs.forEach(function (q) {
+    if (!q) return;
+    q.canceled = true;
+    if (!q.job) { try { q.resolve(null); } catch (e) {} }
+  });
+}
+function rvaJobCancelQueuedItem(it) {
+  if (!it) return;
+  var key = '';
+  try {
+    var rule = batchRuleVal(it);
+    if (rule == null) rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+    key = rvaJobKeyOf(batchMoves(it), rule);
+  } catch (e) {}
+  rvaJobCancelQueuedFor(key, it);
+}
+function rvaJobFinish(job) {
+  if (!job || job.finished) return;
+  job.finished = true;
+  job.run = false;
+  job.stop = false;
+  if (job.runStart) { job.anaMs = (+job.anaMs || 0) + (Date.now() - job.runStart); job.runStart = 0; }
+  if (RVA_JOB === job) RVA_JOB = null;
+  var disp = !!job.ui && !job.discard;
+  job.ui = false;
+  if (!job.discard) {
+    try { rvaJobPersist(job, !!job.completed); } catch (e0) {}
+  }
+  try {
+  if (disp) {
+    RVA.run = false; RVA.stop = false;
+    RVA.runStart = 0;
+    RVA.anaMs = (+RVA.anaMs || 0) + (+job.anaMs || 0);
+    RVA.lastCompleted = !!job.completed;
+    RVA.everRan = true;
     rvaSyncPane();
-    return;
+    rvaStatusRender();
+    rvaSetHover(0);
+    if (job.completed) {
+      var shortTxt = rvaT('statusDoneShort');
+      if (job.failCount) shortTxt += ' · ' + rvaT('failPart', { n: job.failCount });
+      var left = 0;
+      try { left = rvaMissingIndex(); } catch (e1) {}
+      if (left) shortTxt += ' · ' + rvaT('leftPart', { n: left });
+      rvaStatus(shortTxt);
+      rvaLog(rvaT('logDone', { n: job.doneCount,
+        fail: job.failCount ? rvaT('failPart', { n: job.failCount }) : '' }));
+      try { rvaRecordAnalysisDone(); } catch (e2) {}
+    } else if (!job.discard) {
+      rvaStatus(rvaT('statusStoppedShort') + ' · ' + rvaT('logStopped', { n: job.doneCount }));
+      rvaLog(rvaT('logStopped', { n: job.doneCount }));
+      try { rvaSaveGameSoon(); } catch (e3) {}
+    }
+  } else if (job.item && !job.discard) {
+    try {
+      batchMsg(rvaT(job.completed ? 'bpBgDone' : 'bpBgStopped', { name: job.item.name || '' }));
+    } catch (e4) {}
   }
-  if (RVA.anaOpen) {
-    rvaStatus(rvaT('statusAnaOpenPause'));
-    return;
+  } catch (eFinish) {}
+  if (job.resolve) { try { job.resolve(job); } catch (e5) {} }
+  try { rvaJobRenderLists(); } catch (e6) {}
+  rvaJobPump();
+}
+function rvaJobPump() {
+  while (!RVA_JOB && RVA_JOB_Q.length) {
+    var q = RVA_JOB_Q.shift();
+    if (!q) continue;
+    if (q.canceled) { try { q.resolve(null); } catch (e0) {} continue; }
+    var job = rvaJobStart(q.spec);
+    if (!job) { try { q.resolve(null); } catch (e1) {} continue; }
+    q.job = job;
+    (function (qq, jj) {
+      jj.promise.then(function (r) { try { qq.resolve(r); } catch (e) {} });
+    })(q, job);
   }
-  rvaStopLiveAna();
-  var n = G.moves.length;
-  if (!n) { rvaStatus(rvaT('statusBoardEmpty')); return; }
-  // A forbidden move may have been cached as a Black win: drop the ending and everything after it first
-  if (rvaSanitizeRes()) { RVA.lastCompleted = false; RVA.everRan = false; }
-  // The first game-ending move (a five or a forbidden Black move). No engine calls from there on:
-  // a forbidden position handed to the engine returns a wrong Black-is-winning evaluation (White has in fact won).
-  var gameEnd = rvaGameEndAt(n);
+}
+function rvaJobDetachUI(job) {
+  if (!job || !job.ui) return;
+  job.ui = false;
+  RVA.run = false; RVA.stop = false; RVA.runStart = 0;
+  try { rvaSyncPane(); rvaStatusRender(); } catch (e) {}
+}
+function rvaJobStop(job, discard) {
+  if (!job) return;
+  if (discard) job.discard = true;
+  if (job.stop) return;
+  job.stop = true;
+  if (job === RVA_JOB) {
+    try { LocalAI.stopLane('main'); } catch (e0) {}
+  }
+  if (job.ui && !job.discard) {
+    // Detach the UI from the analysing state at once: the board may be played on or undone afterwards, so the finishing callback must not touch it.
+    job.ui = false;
+    if (job.runStart) { job.anaMs = (+job.anaMs || 0) + (Date.now() - job.runStart); job.runStart = 0; }
+    RVA.run = false; RVA.stop = false; RVA.runStart = 0;
+    RVA.anaMs = (+RVA.anaMs || 0) + (+job.anaMs || 0);
+    RVA.lastCompleted = false;
+    try { rvaSyncPane(); rvaStatusRender(); rvaSetHover(0); } catch (eU) {}
+    rvaStatus(rvaT('statusStoppedShort') + ' · ' + rvaT('logStopped', { n: job.doneCount }));
+    rvaLog(rvaT('logStopped', { n: job.doneCount }));
+    try { rvaSaveGameSoon(); } catch (eS) {}
+  }
+  // Clear the analysing state from the list immediately after stopping (a history row and the current entry may be different objects).
+  if (!job.discard) { try { rvaJobRenderLists(); } catch (eRL) {} }
+}
+function rvaJobStopCurrent() {
+  var j = rvaJobForCurrent();
+  if (j && j.run) rvaJobStop(j, false);
+  return j;
+}
+function rvaJobStopAll() {
+  var qs = RVA_JOB_Q;
+  RVA_JOB_Q = [];
+  qs.forEach(function (q) {
+    if (!q) return;
+    q.canceled = true;
+    if (!q.job) { try { q.resolve(null); } catch (e) {} }
+  });
+  if (RVA_JOB) rvaJobStop(RVA_JOB, false);
+}
+function rvaJobSpecFromCurrent(auto) {
+  var mv = [];
+  for (var i = 0; i < G.moves.length; i++) {
+    var m = G.moves[i];
+    mv.push({ x: m.x, y: m.y, c: m.c });
+  }
+  var rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
   var secs = rvaClampSecs(rvaEl('rvaSecs') ? rvaEl('rvaSecs').value : RVA.secs);
   RVA.secs = secs;
   var from = rvaClampFrom(rvaEl('rvaFrom') ? rvaEl('rvaFrom').value : RVA.from);
   RVA.from = from;
   rvaSavePrefs();
-
-  // Analyse by 'position': k=0 empty board, k=1 after move 1 ... each position is analysed only once.
-  // Move i's displayed value = position value after move i; quality = gap between best move and actual move before the move.
+  var item = (BATCH.cur && batchCurMatches()) ? BATCH.cur : null;
+  var hist = null;
+  if (item && item._histFile) {
+    hist = { date: item._histDate || item.date, name: item._histFile };
+  }
+  return { key: rvaJobKeyOf(mv, rule), moves: mv, res: RVA.res || {}, pos: RVA.pos || {},
+           from: from, secs: secs, rule: rule, item: item, hist: hist, auto: !!auto };
+}
+function rvaJobStart(spec) {
+  if (!spec || !spec.moves || !spec.moves.length) return null;
+  var job = {
+    id: ++RVA_JOB_SEQ, key: spec.key, moves: spec.moves, res: spec.res || {}, pos: spec.pos || {},
+    from: spec.from, secs: spec.secs, rule: spec.rule, item: spec.item || null, hist: spec.hist || null,
+    auto: !!spec.auto, run: true, stop: false, discard: false, finished: false, completed: false,
+    doneCount: 0, failCount: 0, total: 0, k: 0, curPos: 0, ui: false,
+    runStart: Date.now(), anaMs: 0, promise: null, resolve: null
+  };
+  job.promise = new Promise(function (res) { job.resolve = res; });
+  job.ui = rvaJobDisplayed(job);
+  RVA_JOB = job;
+  if (job.item) {
+    job.item.res = job.res;
+    job.item.running = true;
+    if (!job.item.date) job.item.date = batchDate();
+    try { batchSave(); } catch (e0) {}
+  }
+  if (job.ui) {
+    RVA.res = job.res;
+    RVA.pos = job.pos;
+    RVA.run = true; RVA.stop = false;
+    RVA.runStart = job.runStart;
+    RVA.lastCompleted = false;
+    RVA.everRan = true;
+    rvaCancelAuto();
+    rvaStatusTickStart();
+    rvaSyncPane();
+    var st = rvaT(spec.auto ? 'logContinue' : 'logStart');
+    rvaStatus(st);
+    rvaLog(st);
+  }
+  rvaJobRenderLists();
+  setTimeout(function () { rvaJobRun(job); }, 0);
+  return job;
+}
+async function rvaJobRun(job) {
+  if (!job) return;
+  var moves = job.moves, n = moves.length, from = job.from, secs = job.secs;
+  function ui() { return rvaJobDisplayed(job); }
+  var gameEnd = rvaGameEndAtFor(moves, n, job.rule);
+  // Start from the position of the given first move: the from-1 position is what the best move for move `from` is judged on,
+  // earlier moves never reach the engine and the board is only replayed once from the move list.
   var needPos = {};
   for (var ti = from; ti <= n; ti++) {
-    if (RVA.res[ti]) continue;
-    if (!RVA.pos[ti - 1]) needPos[ti - 1] = 1;
-    if (!RVA.pos[ti]) needPos[ti] = 1;
+    if (job.res[ti]) continue;
+    if (!job.pos[ti - 1]) needPos[ti - 1] = 1;
+    if (!job.pos[ti]) needPos[ti] = 1;
   }
   var todo = Object.keys(needPos).map(Number).sort(function (a, b) { return a - b; });
-  function rvaBuildMissing() {
+  function buildMissing() {
     var built = 0;
     for (var bi = from; bi <= n; bi++) {
-      if (RVA.res[bi] || !G.moves[bi - 1]) continue;
-      var rr = rvaBuildMoveRes(bi);
+      if (job.res[bi] || !moves[bi - 1]) continue;
+      var rr = rvaBuildMoveResCtx(bi, moves, job.pos, job.rule);
       if (!rr) continue;
-      RVA.res[bi] = rr;
+      job.res[bi] = rr;
       built++;
-      rvaLogResult(bi, G.moves[bi - 1], rr, (RVA.pos[bi - 1] && RVA.pos[bi - 1].best) || null);
-      rvaCheckProblem(bi, G.moves[bi - 1], rr);
+      if (ui()) {
+        try {
+          rvaLogResult(bi, moves[bi - 1], rr, (job.pos[bi - 1] && job.pos[bi - 1].best) || null);
+          rvaCheckProblem(bi, moves[bi - 1], rr);
+        } catch (eL) {}
+      }
     }
     return built;
   }
   if (!todo.length) {
-    var built0 = rvaBuildMissing();
-    if (built0) { paint(); rvaDrawChart(); }
-    RVA.lastCompleted = true;
-    rvaSyncPane();
-    rvaStatus(rvaT('statusUpToDate'));
-    rvaRecordAnalysisDone();
+    var built0 = buildMissing();
+    job.completed = true;
+    if (ui() && built0) { try { paint(); rvaDrawChart(); } catch (eP) {} }
+    rvaJobFinish(job);
     return;
   }
-
-  rvaCancelAuto();
-  RVA.run = true; RVA.stop = false;
-  RVA.runStart = Date.now();
-  RVA.lastCompleted = false;
-  rvaStatusTickStart();
-  rvaSyncPane();
-  var done = 0, failed = 0;
-  rvaLog(rvaT(auto ? 'logContinue' : 'logStart') +
-         rvaT('logTodo', { n: todo.length, s: secs }));
+  job.total = todo.length;
+  if (ui()) {
+    rvaLog(rvaT(job.auto ? 'logContinue' : 'logStart') +
+           rvaT('logTodo', { n: todo.length, s: secs }));
+  }
   try {
     for (var k = 0; k < todo.length; k++) {
-      if (RVA.stop) break;
+      if (job.stop) break;
       var pos = todo[k];
+      job.k = k + 1;
+      job.curPos = pos;
       var b = newBoard();
-      for (var q = 1; q <= pos; q++) { var mm = G.moves[q - 1]; b[mm.y][mm.x] = mm.c; }
+      for (var q = 1; q <= pos; q++) {
+        var mm = moves[q - 1];
+        if (mm) b[mm.y][mm.x] = mm.c;
+      }
       var terminal = 0, termKind = '';
       if (gameEnd && pos >= gameEnd.pos) {
         terminal = gameEnd.winner;
         termKind = (pos === gameEnd.pos) ? gameEnd.kind : 'ended';
       }
-      rvaStatus(rvaT('statusProgress', {
-        i: Math.max(1, pos), n: n, k: k + 1, t: todo.length, s: secs
-      }));
-      var pr = null;
+      if (ui()) {
+        rvaStatus(rvaT('statusProgress', {
+          i: Math.max(1, pos), n: n, k: k + 1, t: todo.length, s: secs
+        }));
+      }
+      var pr = null, failed = false;
       if (!terminal) {
+        // ★ 2026-12-06 (engine-link optimisation): the batch no longer clears the transposition table here.
+        // The old code sent clearHash=true for the first move, i.e. STOP + wait for wind-down + YXHASHCLEAR (1.5 GB),
+        // so the first moves all started cold; yet a review walks down from the first move, so the entries already in the table are exactly
+        // the neighbouring positions of this very game -- clearing them is pure loss. Rule changes are handled by the host (see DoAsk).
         try {
-          // Send the board and clear the TT for each position separately, so the previous position's search state cannot affect this one
+          // ★ 2026-12-06 (user request to squeeze Rapfi to the limit): the review now runs single-PV at full strength.
+          // · Rapfi only does best-thread selection (picking the deepest thread under Lazy SMP) when multiPV == 1;
+          // multi-PV spreads the same budget over 8-12 lines, typically 2-4 plies shallower for the same 2 s;
+          // · topN == 1 is also the only switch for the host's incremental TURN channel: when neighbouring positions differ by one stone,
+          // the host sends just a TURN x,y line instead of the whole board, keeping the transposition table and board history intact;
+          // · the value of the played move comes from a single-PV search of the next position (the opponent's best reply, i.e. this move's minimax value);
+          // two searches of equal strength and adjacent depth make the loss estimate steadier than a multi-PV candidate list.
+          // deep:1 = offline analysis, free of the match-level MAX_DEPTH / MAX_NODE caps.
           pr = await LocalAI.analyze({
             board: b, moveList: [], matchMs: 600000, turnMs: Math.round(secs * 1000), timeUsedMs: 0,
-            dyn: 0, topN: 12, rule: engineRule(), cid: 'rvap-' + pos, lane: 'main',
-            side: (pos % 2 === 0) ? 1 : 2, liveId: LocalAI.nextLiveId(), tag: 'rva',
-            exclusive: true, noPonder: true, clearHash: true
+            dyn: 0, topN: 1, deep: 1, rule: rvaJobEngineRule(job.rule), cid: 'rvap-' + job.id + '-' + pos,
+            lane: 'main', side: (pos % 2 === 0) ? 1 : 2, liveId: LocalAI.nextLiveId(), tag: 'rva',
+            exclusive: true, noPonder: true, clearHash: false, noTick: true
           }, Math.max(9000, Math.round(secs * 1000) + 9000));
         } catch (e) {
-          failed++;
-          rvaLog(rvaT('logMoveFail', { i: Math.max(1, pos) }));
-          continue;
+          failed = true;
+          job.failCount++;
+          if (ui()) rvaLog(rvaT('logMoveFail', { i: Math.max(1, pos) }));
         }
-        if (RVA.stop) break;
+        if (job.stop) break;
+        if (failed) continue;
       }
       var pobj = rvaMakePos(pos, pr, terminal, termKind, gameEnd);
       if (!pobj) {
-        failed++;
-        rvaLog(rvaT('logMoveFail', { i: Math.max(1, pos) }));
-        rvaStatus(rvaT('statusMoveFail', { i: Math.max(1, pos) }));
+        job.failCount++;
+        if (ui()) {
+          rvaLog(rvaT('logMoveFail', { i: Math.max(1, pos) }));
+          rvaStatus(rvaT('statusMoveFail', { i: Math.max(1, pos) }));
+        }
         continue;
       }
-      RVA.pos[pos] = pobj;
+      job.pos[pos] = pobj;
       // Move pos's result = this position after the move
-      if (pos >= from && pos >= 1 && !RVA.res[pos]) {
-        var rr = rvaBuildMoveRes(pos);
+      if (pos >= from && pos >= 1 && !job.res[pos]) {
+        var rr = rvaBuildMoveResCtx(pos, moves, job.pos, job.rule);
         if (rr) {
-          RVA.res[pos] = rr;
-          done++;
-          paint();
-          rvaDrawChart();
-          rvaLogResult(pos, G.moves[pos - 1], rr, (RVA.pos[pos - 1] && RVA.pos[pos - 1].best) || null);
-          rvaCheckProblem(pos, G.moves[pos - 1], rr);
-          var wrTxt = (rr.wr == null) ? '-' : (Math.round(rr.wr * 100) + '%');
-          rvaStatus(rvaT('statusMoveDone', { i: pos, wr: wrTxt, ev: rr.evTxt }));
+          job.res[pos] = rr;
+          job.doneCount++;
+          if (ui()) {
+            try {
+              paint();
+              rvaDrawChart();
+              rvaLogResult(pos, moves[pos - 1], rr, (job.pos[pos - 1] && job.pos[pos - 1].best) || null);
+              rvaCheckProblem(pos, moves[pos - 1], rr);
+              var wrTxt = (rr.wr == null) ? '-' : (Math.round(rr.wr * 100) + '%');
+              rvaStatus(rvaT('statusMoveDone', { i: pos, wr: wrTxt, ev: rr.evTxt }));
+              rvaSaveGameSoon();
+            } catch (eUi) {}
+          }
+          // A silent background analysis also stores its progress in the batch list periodically (localStorage only, not the history file)
+          if (job.item && job.doneCount % 5 === 0) {
+            try { batchSave(); } catch (eS) {}
+          }
         }
       }
     }
-  } finally {
-    var wasStop = RVA.stop;
-    if (RVA.runStart) { RVA.anaMs = (+RVA.anaMs || 0) + (Date.now() - RVA.runStart); RVA.runStart = 0; }
-    RVA.run = false; RVA.stop = false;
-    if (!wasStop) {
-      RVA.everRan = true;
-      RVA.lastCompleted = true;
+    // ---- Second pass: refine the key moves ----
+    // Once every move has been analysed at the base budget, only the two or three costliest moves really decide the grades, and their values
+    // come from separate before and after searches -- doubling the budget for each keeps the grade from flickering between
+    // inaccurate and mistake on one or two points of noise. The extra cost is roughly 20% of the total run time.
+    if (!job.stop && !job.discard && (n - from + 1) >= 8 && secs >= 1) {
+      // Refinement is a bonus: no failure in it may wreck the first pass that is already complete.
+      try { await rvaJobRefine(job, ui, gameEnd); } catch (eRef) {
+        if (ui()) { try { rvaLog(rvaT('logRefineFail')); } catch (eLf) {} }
+      }
     }
-    rvaSyncPane();
-    rvaStatusRender();
-    rvaSetHover(0);
-    var left = rvaMissingIndex();
-    if (wasStop) {
-      rvaStatus(rvaT('statusStoppedShort') + ' · ' + rvaT('logStopped', { n: done }));
-      rvaLog(rvaT('logStopped', { n: done }));
-    } else {
-      var shortTxt = rvaT('statusDoneShort');
-      if (failed) shortTxt += ' · ' + rvaT('failPart', { n: failed });
-      if (left) shortTxt += ' · ' + rvaT('leftPart', { n: left });
-      rvaStatus(shortTxt);
-      rvaLog(rvaT('logDone', { n: done, fail: failed ? rvaT('failPart', { n: failed }) : '' }));
-      // After this game's analysis (started under the board / left dock) finishes, record it in the batch list or history
-      rvaRecordAnalysisDone();
+  } finally {
+    job.completed = !job.stop && !job.discard;
+    rvaJobFinish(job);
+  }
+}
+// Refine the key moves: find the largest losses in positions still being fought over, and re-run both the before and after position at double budget.
+// Only job.pos / job.res are modified; UI callbacks and persistence keep the existing path, never a new state branch.
+async function rvaJobRefine(job, ui, gameEnd) {
+  if (!job || !job.res || !job.pos) return;
+  var moves = job.moves, n = moves.length;
+  var end = gameEnd || rvaGameEndAtFor(moves, n, job.rule);
+  var cand = [];
+  for (var i = Math.max(2, job.from); i <= n; i++) {
+    var r = job.res[i];
+    if (!r || r.lossWr == null || !isFinite(r.lossWr)) continue;
+    if (r.forbid || r.forced || r.terminal || r.ended) continue;
+    // A lopsided position is not worth more time (unless it threw away a winning position)
+    if (r.bestWr != null && Math.abs(r.bestWr - 0.5) >= RVA_REP_DECIDED && r.lossWr < 0.10) continue;
+    if (r.lossWr >= 0.06) cand.push({ i: i, loss: r.lossWr });
+  }
+  if (!cand.length) return;
+  cand.sort(function (a, b) { return b.loss - a.loss; });
+  var picks = cand.slice(0, 2);
+  var extraMs = Math.max(1500, Math.round(job.secs * 1000 * 2));
+  var cap = Math.round(job.secs * 1000 * 8);   // At most four doubled searches (two key moves x before and after)
+  var spent = 0;
+  for (var c = 0; c < picks.length; c++) {
+    if (job.stop || job.discard || spent >= cap) break;
+    var ps = [picks[c].i - 1, picks[c].i];   // Both the position before and after the move get the deeper search
+    for (var t = 0; t < ps.length; t++) {
+      var pos = ps[t];
+      if (pos < 0 || pos > n) continue;
+      if (job.stop || job.discard || spent >= cap) break;
+      if (end && pos >= end.pos) continue;
+      var b = newBoard();
+      for (var q = 1; q <= pos; q++) { var mm = moves[q - 1]; if (mm) b[mm.y][mm.x] = mm.c; }
+      if (ui()) rvaStatus(rvaT('statusRefine', { i: pos, s: Math.round(extraMs / 1000) }));
+      var pr = null;
+      try {
+        pr = await LocalAI.analyze({
+          board: b, moveList: [], matchMs: 600000, turnMs: extraMs, timeUsedMs: 0,
+          dyn: 0, topN: 1, deep: 1, rule: rvaJobEngineRule(job.rule),
+          cid: 'rvar-' + job.id + '-' + pos,
+          lane: 'main', side: (pos % 2 === 0) ? 1 : 2, liveId: LocalAI.nextLiveId(), tag: 'rva',
+          exclusive: true, noPonder: true, clearHash: false, noTick: true
+        }, Math.max(9000, extraMs + 9000));
+      } catch (e) { pr = null; }
+      spent += extraMs;
+      if (!pr) continue;
+      var pobj = rvaMakePos(pos, pr, 0, '', null);
+      if (!pobj) continue;
+      job.pos[pos] = pobj;
+      rvaJobRebuildRes(job);
     }
   }
+  if (spent > 0 && ui()) {
+    try { paint(); rvaDrawChart(); } catch (eP) {}
+    rvaLog(rvaT('logRefined', { n: Math.round(spent / 1000) }));
+  }
+}
+// A deepened position affects more than one move: pos[i] is both the result of move i and the best move for move i+1,
+// so every move is recomputed from the position table (O(n), far safer than book-keeping each affected move).
+function rvaJobRebuildRes(job) {
+  if (!job || !job.res || !job.pos) return;
+  for (var i = Math.max(1, job.from); i <= job.moves.length; i++) {
+    var rr = rvaBuildMoveResCtx(i, job.moves, job.pos, job.rule);
+    if (rr) job.res[i] = rr;
+  }
+}
+async function rvaAnalyzeAll(auto) {
+  // Manual start / continue / re-analyse: pause the batch first and analyse only the current game.
+  // Switching entries already paused the batch; do not set paused again here (otherwise the button sticks at continue).
+  if (BATCH.running && !auto && !BATCH.pause) batchPauseForManual();
+  var curJob = rvaJobForCurrent();
+  if (curJob && curJob.run && !auto) {
+    rvaJobStop(curJob, false);
+    rvaSyncPane();
+    return curJob.promise;
+  }
+  if (RVA.anaOpen) {
+    rvaStatus(rvaT('statusAnaOpenPause'));
+    return null;
+  }
+  if (!auto) {
+    // The user analyses the current position: other positions yield at once (finished moves are kept) and queued old requests are voided.
+    if (RVA_JOB && !rvaJobForCurrent()) rvaJobStop(RVA_JOB, false);
+    rvaJobCancelQueueOnly();
+  }
+  // For a fully analysed position the button reads re-analyse: it clears the old analysis first and recomputes from move one.
+  if (!auto && RVA.lastCompleted) {
+    var curIt = (BATCH.cur && batchCurMatches()) ? BATCH.cur : null;
+    if (curIt) batchClearAnalysis(curIt, null);
+    else batchClearBoardAnalysis();
+  }
+  rvaStopLiveAna();
+  var n = G.moves.length;
+  if (!n) { rvaStatus(rvaT('statusBoardEmpty')); return null; }
+  // A forbidden move may have been cached as a Black win: drop the ending and everything after it first
+  if (rvaSanitizeRes()) {
+    RVA.lastCompleted = false; RVA.everRan = false;
+    try { paint(); rvaDrawChart(); } catch (eP0) {}
+  }
+  var spec = rvaJobSpecFromCurrent(auto);
+  if (RVA_JOB && !rvaJobSameBoard(RVA_JOB, spec)) {
+    // Another entry is being analysed in the background: queue up, do not interrupt or write across
+    var qp = rvaJobQueue(spec);
+    if (!auto) {
+      var nm = (RVA_JOB.item && RVA_JOB.item.name) ? RVA_JOB.item.name : rvaT('statusRunLine');
+      rvaStatus(rvaT('statusQueued', { name: nm }));
+    }
+    return qp;
+  }
+  if (RVA_JOB) return RVA_JOB.promise;
+  var job = rvaJobStart(spec);
+  return job ? job.promise : null;
 }
 
 function rvaStopLiveAna() {
@@ -13262,6 +14156,18 @@ function rvaStopLiveAna() {
       if (typeof liveAnaUI === 'function') liveAnaUI();
     }
   } catch (e) {}
+  // The balance point also uses the main engine: entering a review analysis or collapsing the evaluation card must stop it and clear its marker,
+  // otherwise a half-finished marker from the previous game is left behind and only a move number remains visible.
+  try {
+    if (typeof BAL !== 'undefined' && BAL && BAL.on) balAbort();
+    if (G.ana && G.ana.kind === 'bal') {
+      G.ana.gen++;
+      G.ana.busy = false; G.ana.kind = '';
+      G.ana.marks = []; G.ana.rows = []; G.ana.balBase = null;
+      try { if (typeof rtClear === 'function') rtClear(); } catch (eRt) {}
+      try { paint(); } catch (ePt) {}
+    }
+  } catch (eBal) {}
 }
 
 // Evaluate between Start analysis / Restart: insert the main software's whole analysis card below the key row.
@@ -13272,12 +14178,21 @@ function rvaToggleAna(force) {
   var btn = rvaEl('rvaAnaBtn');
   if (!host || !card) return;
   var open = (typeof force === 'boolean') ? force : !RVA.anaOpen;
+  // Another entry is being analysed in the background: the evaluation also needs the main engine, so do not expand yet, else the background job gets displaced.
+  if (open && RVA_JOB && !rvaJobDisplayed(RVA_JOB)) {
+    try { rvaStatus(rvaT('statusAnaBgBusy')); } catch (eBg) {}
+    return;
+  }
   RVA.anaOpen = open;
   if (open) {
     rvaCancelAuto();
+    // The evaluation and the balance point go through the main engine too, so the batch background job must be stopped first,
+    // otherwise the batch loop starts the next game immediately after expanding, displacing the balance search and leaving a half-finished marker.
+    if (BATCH.running && !BATCH.pause) batchPauseForManual();
     if (RVA.run) {
-      RVA.stop = true;
-      try { LocalAI.stopLane('main'); } catch (e) {}
+      var jAna = rvaJobForCurrent();
+      if (jAna) rvaJobStop(jAna, false);
+      else { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e) {} }
     }
     card.hidden = false;
     card.style.display = '';
@@ -13301,8 +14216,38 @@ function rvaToggleAna(force) {
   }
 }
 
+// Clear analysis: only reset to the unanalysed state, keeping the current board / record / rule.
+function rvaClearAnalysis() {
+  var it = (BATCH.cur && batchCurMatches()) ? BATCH.cur : null;
+  var code = rvaJobCode(G.moves);
+  var rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+  if (!it && code) {
+    var sameCode = null;
+    for (var i = 0; i < BATCH.items.length; i++) {
+      var x = BATCH.items[i];
+      var xc = '';
+      try { xc = movesToCode(batchMoves(x)) || ''; } catch (e0) {}
+      if (xc !== code) continue;
+      var xr = batchRuleVal(x);
+      if (xr == null) xr = rule;
+      if (xr === rule) { sameCode = x; break; }
+      if (!sameCode) sameCode = x;
+    }
+    it = sameCode;
+  }
+  var hasJob = !!(RVA_JOB && !RVA_JOB.discard && RVA_JOB.key === rvaJobKeyOf(G.moves, rule));
+  var hasRes = !!(RVA.res && Object.keys(RVA.res).length);
+  if (!it && !hasJob && !hasRes && !RVA.lastCompleted && !RVA.everRan) {
+    rvaStatus(rvaT('statusNoClear'));
+    return;
+  }
+  if (it) batchClearAnalysis(it, null);
+  else batchClearBoardAnalysis();
+  rvaStatus(rvaT('statusAnaCleared'));
+}
+
 function rvaClearAll() {
-  if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e) {} }
+  rvaJobStopCurrent();
   rvaCancelAuto();
   RVA.res = {};
   RVA.pos = {};
@@ -13329,7 +14274,7 @@ function rvaClearAll() {
 
 // New game: first save the current position into 'History and batch analysis', then clear the board and start a new game.
 function rvaNewGame() {
-  if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e0) {} }
+  rvaJobStopCurrent();
   rvaCancelAuto();
   var had = !!(G.moves && G.moves.length);
   if (had) {
@@ -13447,8 +14392,10 @@ function rvaOnBoardClick(ev) {
   if (G.board[hit.y][hit.x]) return;
   // Clicking an empty point during analysis: interrupt the current analysis immediately and place the stone, do not swallow the click.
   if (RVA.run) {
-    RVA.stop = true;
-    try { LocalAI.stopLane('main'); } catch (eStop) {}
+    if (!rvaJobStopCurrent()) {
+      RVA.stop = true;
+      try { LocalAI.stopLane('main'); } catch (eStop) {}
+    }
   }
   rvaCancelAuto();
   if (!place(hit.x, hit.y)) return;
@@ -13496,7 +14443,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.52';
+  document.title = 'Chart · Meter Gomoku 4.53';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -13527,7 +14474,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.52';
+  document.title = 'Chart · Meter Gomoku 4.53';
 
   // Detached chart window: top info bar + the whole chart (including the in-chart slider), no keys / log.
   document.body.innerHTML =
@@ -13646,7 +14593,12 @@ function bootReviewAnalyze() {
       var r = +b.getAttribute('data-rvar');
       if (r !== 0 && r !== 1 && r !== 2) r = 0;
       if (r === +S.rule) return;
-      if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (eR) {} }
+      if (RVA.run) {
+        if (!rvaJobStopCurrent()) {
+          RVA.stop = true;
+          try { LocalAI.stopLane('main'); } catch (eR) {}
+        }
+      }
       if (BATCH.running) { BATCH.pause = true; BATCH.paused = true; try { batchStartBtn(); } catch (eBP) {} }
       rvaCancelAuto();
       S.rule = r;
@@ -13741,7 +14693,7 @@ function bootReviewAnalyze() {
   var anaB = rvaEl('rvaAnaBtn');
   if (anaB) anaB.onclick = function () { rvaToggleAna(); };
   var clrB = rvaEl('rvaClear');
-  if (clrB) clrB.onclick = rvaClearAll;
+  if (clrB) clrB.onclick = rvaClearAnalysis;
 
   // ---- Review control bar under the board (same buttons as the trainer) ----
   var rfoot = rvaEl('rvaFoot');
@@ -13975,7 +14927,15 @@ try {
     },
     drop: function (x, y) { return place(x, y, false); },
     analyze: function () { return rvaAnalyzeAll(); },
-    stop: function () { if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e) {} } return true; },
+    stop: function () {
+      if (RVA.run) {
+        if (!rvaJobStopCurrent()) {
+          RVA.stop = true;
+          try { LocalAI.stopLane('main'); } catch (e) {}
+        }
+      }
+      return true;
+    },
     clear: function () { rvaClearAll(); return true; },
     state: RVA
   };
@@ -20480,6 +21440,11 @@ function balToggle() {
     return;
   }
   if (!anaGuard(0)) return;
+  // The balance search takes the main engine exclusively: stop review / batch jobs first, so the first version is not displaced by the next game,
+  // leaving a bare move-number marker with no win rate or score.
+  if (BATCH.running && !BATCH.pause) batchPauseForManual();
+  if (RVA_JOB) { try { rvaJobStopAll(); } catch (eJB) {} }
+  else { try { rvaJobCancelQueueOnly(); } catch (eJQ) {} }
   anaSolo('bal');
   aiStandDown();
   BAL.on = true; BAL.acc = []; BAL.cur = []; BAL.depth = 0; BAL.curLine = null;
@@ -20522,8 +21487,11 @@ function balSetMarks(arr) {
     return { sc: sc, wrNum: wrNum };
   });
   G.ana.marks = arr.map(function (m, i) {
-    return { x: m.x, y: m.y, badge: m.seq, label: (vals[i].wrNum == null) ? ''
-             : (Math.round(vals[i].wrNum * 100) + '%'), sub: vals[i].sc, tier: -1, inline: true,
+    var wrv = vals[i].wrNum, scv = vals[i].sc;
+    return { x: m.x, y: m.y, badge: m.seq || String(i + 1),
+             label: (wrv == null) ? '…' : (Math.round(wrv * 100) + '%'),
+             sub: scv || (wrv == null ? '' : '–'),
+             tier: -1, inline: true,
              color: (m.color === 'w') ? 'w' : 'b',
              col: m.color === 'b' ? null : WHITE_DISC };
   });

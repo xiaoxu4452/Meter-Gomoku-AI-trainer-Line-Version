@@ -71,6 +71,12 @@ struct AskRequest {
   // Time semantics use only the two official piskvork limits; the host **invents no coefficients**:
   // - dynTime=true -> `INFO TIMEOUT_MATCH matchMs` (game total limit, see below), leaving sharing to
   bool     clearHash = false;
+  // Review batch: only the final reply is needed, no progress ticks. The host skips the 333 ms snapshot pushes,
+  // avoiding serialising the whole candidate JSON and posting it across WebView on every search.
+  bool     noTick = false;
+  // Review / batch analysis: an offline, accuracy-first search that should skip the multi-PN
+  // MAX_DEPTH / MAX_NODE match caps (see BuildAskCmds). The match path never carries this flag.
+  bool     deep = false;
   // search/timecontrol.cpp's official split (ample when time is plentiful => each move uses
   // `advanced_stop_ratio * (turn - turnTimeReserved)`; when tight => non-ample branch, wrapping up by
   // moveImportance / move stability / eval drop).

@@ -32,7 +32,7 @@ $RC = Join-Path $SDKB 'rc.exe'
 # 1) resources (icon + manifest + version 4.516)
 Push-Location $SRC
 try {
-  & $RC /nologo "/fo$OBJ\icon.res" 'icon.rc'
+  & $RC /nologo /dGB_REVIEW_APP "/fo$OBJ\icon.res" 'icon.rc'
   if ($LASTEXITCODE -ne 0) { throw 'rc.exe failed' }
 } finally { Pop-Location }
 Write-Host '[review] resources built'
