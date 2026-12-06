@@ -383,7 +383,8 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     reset: '重新开始', redo: '重来',
     play: '播放', pause: '暂停',
     recite: '背诵复盘', replay: '回顾复盘', exit: '退出复盘',
-    review: '复盘', prev: '上一步', next: '下一步', savePos: '保存局面',
+    review: '复盘', prev: '上一步', next: '下一步', first: '首步', last: '尾步',
+    prev5: '前移动 5 步', next5: '后移动 5 步', savePos: '保存局面',
     rotTtl: '整体棋子顺时针旋转 90°（坐标轴不动）', mirrorTtl: '翻转棋子布局',
     shiftTtl: '局面平移', shiftBtnTtl: '局面步进（整体平移一格）',
     mvFv: '左右', mvFh: '上下', mvD1: '╲', mvD2: '╱',
@@ -393,7 +394,9 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     mvLeftT: '整体向左平移一格', mvRightT: '整体向右平移一格', closeTtl: '关闭',
     layoutRV: '复盘模式下不能调整布局', layoutBusy: 'AI 思考中，请稍候再调整布局',
     shiftOOB: '有棋子会被移出棋盘，无法向该方向平移',
-    posSaved: '局面已保存为 PNG 图片', posSaveFail: '局面保存失败',
+    posSaved: '局面已保存为 SGF 棋谱', posSaveFail: '局面保存失败',
+    posEmpty: '当前没有可保存的着法', posMapped: '已映射到训练器历史：{name}',
+    posImport: '导入局面代码/SGF', posImportBad: '文件里没有可用局面（SGF 需 15×15）',
     pause: '暂停', resume: '继续', assistHint: '点击：AI 辅助计算一次并落子一着',
     reciteHint: '背诵复盘：凭记忆把下一手落在棋盘上，错了会用粉红圈标出。',
     miss: '背错', turnBlack: '轮到黑棋', turnWhite: '轮到白棋',
@@ -431,6 +434,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     cpTheme: '主题', cpTarget: '调色对象', cpBoard: '棋盘', cpPage: '背景',
     cpHex: 'RGB 代码', cpPreset: '预制色',
     cpCustom: '自定义', cpBackThemes: '返回主题',
+    cpApply: '确定', cpApplyTtl: '采用当前自定义配色', cpApplyDone: '已应用自定义主题',
     cpThLight: '浅色', cpThDark: '深色',
     cpThPaper: '宣纸', cpThCeladon: '青瓷', cpThMist: '雾蓝', cpThBluegray: '蓝灰',
     cpThDune: '沙丘', cpThTundra: '苔原', cpThDusk: '暮蓝', cpThWalnut: '炭棕',
@@ -441,6 +445,8 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     cpThApricot: '杏色', cpThJade: '青玉', cpThClay: '陶土', cpThFog: '雾灰',
     cpThGlacier: '冰川', cpThWheat: '麦黄', cpThPlum: '梅子', cpThForest: '松林',
     cpThIndigo: '靛蓝', cpThCocoa: '可可', cpThRosewood: '花梨', cpThOcean: '深海',
+    cpThSky: '晴空', cpThAzure: '蔚蓝', cpThAqua: '水色', cpThMint: '薄荷',
+    cpThPeach: '蜜桃', cpThLemon: '柠檬', cpThLilac: '丁香', cpThRose: '蔷薇',
     cpHintB: '调的是棋盘底色；网格线、星位、坐标轴会自动跟着深浅变化',
     cpHintP: '调的是页面底色；卡片与文字会自动按明暗跟随',
     cpBad: '色值读不出来：要 #rrggbb，或 rgb(r,g,b)',
@@ -639,6 +645,10 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     ruleKept: '规则已切换为「{r}」：保留当前棋盘布局，直接按新规则继续（终局判定与禁手标记已重算）',
 
     fbBlocked: '禁手：黑方不能下在这里（三三 / 四四 / 长连）—— 盘上画红叉的点就是禁手点',
+    fbKind33: '三三禁手', fbKind44: '四四禁手', fbKindOL: '长连禁手',
+    fbPlayed: '黑方 {xy} 走出{k}，黑方判负，白方胜',
+    fbCaught: '白方抓禁手：下一手 {xy} 成五，黑方 {xy} 为{k}，黑方判负，白方胜',
+    fbCaughtMulti: '白方下一手有 {n} 个成五点，黑方无法全部防守，白方胜',
   },
   en: {
     title: 'Meter Gomoku',
@@ -974,7 +984,8 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     reset: 'Restart', redo: 'Redo',
     play: 'Play', pause: 'Pause',
     recite: 'Recite', replay: 'Replay', exit: 'Exit review',
-    review: 'Review', prev: 'Back', next: 'Forward', savePos: 'Save position',
+    review: 'Review', prev: 'Back', next: 'Forward', first: 'First move', last: 'Last move',
+    prev5: 'Back 5 moves', next5: 'Forward 5 moves', savePos: 'Save position',
     rotTtl: 'Rotate stones 90° clockwise (axes stay put)', mirrorTtl: 'Flip stone layout',
     shiftTtl: 'Shift position', shiftBtnTtl: 'Shift position (move all stones by one cell)',
     mvFv: 'L·R', mvFh: 'U·D', mvD1: '╲', mvD2: '╱',
@@ -985,7 +996,9 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     closeTtl: 'Close',
     layoutRV: 'Cannot change layout in review mode', layoutBusy: 'AI is thinking — try again shortly',
     shiftOOB: 'A stone would leave the board — cannot shift that way',
-    posSaved: 'Position saved as PNG', posSaveFail: 'Save failed',
+    posSaved: 'Position saved as SGF', posSaveFail: 'Save failed',
+    posEmpty: 'There are no moves to save', posMapped: 'Copied to trainer history: {name}',
+    posImport: 'Import position code / SGF', posImportBad: 'No usable position in the file (SGF must be 15×15)',
     pause: 'Pause', resume: 'Resume', assistHint: 'Click: AI computes and plays one move for you',
     reciteHint: 'Recite mode: place the next move from memory; mistakes get a pink ring.',
     miss: 'Missed', turnBlack: 'Black to move', turnWhite: 'White to move',
@@ -1018,6 +1031,7 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     cpTheme: 'Theme', cpTarget: 'Apply to', cpBoard: 'Board', cpPage: 'Background',
     cpHex: 'RGB code', cpPreset: 'Presets',
     cpCustom: 'Custom', cpBackThemes: 'Back to themes',
+    cpApply: 'OK', cpApplyTtl: 'Apply the current custom colours', cpApplyDone: 'Custom theme applied',
     cpThLight: 'Light', cpThDark: 'Dark',
     cpThPaper: 'Paper', cpThCeladon: 'Celadon', cpThMist: 'Mist', cpThBluegray: 'Blue Gray',
     cpThDune: 'Dune', cpThTundra: 'Tundra', cpThDusk: 'Dusk', cpThWalnut: 'Walnut',
@@ -1028,6 +1042,8 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     cpThApricot: 'Apricot', cpThJade: 'Jade', cpThClay: 'Clay', cpThFog: 'Fog',
     cpThGlacier: 'Glacier', cpThWheat: 'Wheat', cpThPlum: 'Plum', cpThForest: 'Forest',
     cpThIndigo: 'Indigo', cpThCocoa: 'Cocoa', cpThRosewood: 'Rosewood', cpThOcean: 'Ocean',
+    cpThSky: 'Sky', cpThAzure: 'Azure', cpThAqua: 'Aqua', cpThMint: 'Mint',
+    cpThPeach: 'Peach', cpThLemon: 'Lemon', cpThLilac: 'Lilac', cpThRose: 'Rose',
     cpHintB: 'Tuning the board colour; grid, star points and axes follow automatically',
     cpHintP: 'Tuning the page background; cards and text follow the brightness',
     cpBad: 'Cannot read that colour: use #rrggbb or rgb(r,g,b)',
@@ -1222,6 +1238,10 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     },
     ruleKept: 'Rule switched to "{r}": the current board is kept as-is and play continues under the new rule (result and forbidden marks recomputed)',
     fbBlocked: 'Forbidden: Black may not play here (3-3 / 4-4 / overline) - the red crosses on the board are exactly those points',
+    fbKind33: 'double-three', fbKind44: 'double-four', fbKindOL: 'overline',
+    fbPlayed: 'Black played {xy} ({k}) - Black loses, White wins',
+    fbCaught: 'White catches a forbidden move: next {xy} makes five, but {xy} is a {k} for Black - Black loses, White wins',
+    fbCaughtMulti: 'White has {n} immediate five points - Black cannot block all, White wins',
   },
 };
 function T(k) { var d = I18N[S.lang] || I18N.zh; return d[k] !== undefined ? d[k] : k; }
@@ -1293,6 +1313,9 @@ var G = {
   sideSettleWasBusy: false,
   reconBoost: false,
   over: false,
+  overWinner: 0,
+  overKind: '',
+  overForbid: '',
   lastStat: null,
   curve: [],
   heat: [],
@@ -1357,7 +1380,7 @@ function resetGame(keepLoaded) {
   G.ana.autoDefend = false;
   if (els.swapPop) els.swapPop.hidden = true;
   G.missRings = []; G.redo = []; G.review = null; G.lastStat = null;
-  G.over = false;
+  G.over = false; G.overWinner = 0; G.overKind = ''; G.overForbid = '';
 
   S.egLocked = false; S.egBase = null;
   if (!keepLoaded) G.loaded = null;
@@ -1396,13 +1419,13 @@ var els = {};
 function grab() {
   ['t_title','t_ver','btn_history','btn_lang','btn_color','btn_about','about','ab_body','ab_close','t_about',
    'board','boardWrap',
-   'btn_pause','btn_prev','btn_next','btn_reset','btn_save','boardBtns',
+   'btn_pause','btn_first','btn_prev','btn_next','btn_last','btn_reset','btn_save','boardBtns',
    'btn_rot','btn_mirror','btn_shift','mirrorPop','shiftPop','t_mirrorTtl','t_shiftTtl',
    'btn_mv_fv','btn_mv_fh','btn_mv_d1','btn_mv_d2','btn_mv_close',
    'btn_mv_up','btn_mv_down','btn_mv_left','btn_mv_right','btn_shift_close',
    'btn_ten','btn_balcall','yamaDecl','taraSwap','btn_tara_yes','btn_tara_no',
    'openBar','openHint','boardFoot','swapPop','t_swapTtl','btn_swap_first','btn_swap_second',
-   't_code','inp_code','btn_copy','btn_paste','btn_load',
+   't_code','inp_code','btn_copy','btn_paste','btn_import_code','inp_code_file','btn_load',
    'btn_review','rvBar','rvGroup','btn_recite','btn_replay','rvMiss',
    'btn_rv_prev','btn_rv_next','btn_rv_exit','rvPos','btn_redo_rv','btn_save_rv','btn_rv_hist',
    'btn_rv_play','rvSpeed',
@@ -2808,6 +2831,35 @@ function findWinLine(b, rule) {
 var FB_MARKS = null, FB_KEY = '';
 
 function renjuRule() { var r = ruleForRender(); return r === 2 || r === 6 || r === 7 || r === 8; }
+// Whether the current settings use Renju (forbidden moves for Black); independent of RV_MODE, used for loss detection and review.
+function renjuRulesOn() { var r = +S.rule; return r === 2 || r === 6 || r === 7 || r === 8; }
+
+// Whether Black has already been caught dead: it is Black's turn, White has a five point next move, and Black has no legal defence.
+// Returns null or { kind: '33'|'44'|'overline'|'multi', x, y } (x,y is White's five point):
+// - 33/44/overline: the only defence is itself forbidden, so Black blocks and loses, or does not block and White makes five;
+// - multi: White has two or more five points, one Black move cannot cover them all, so White makes five next move.
+// When Black has a five point of its own (an exact five) that counts as a Black win first, not as being caught dead.
+// Per RIF Renju rule 9.2: a forbidden move loses for Black; White has no restriction, so an overline also wins.
+function renjuForcedLoss(b, side) {
+  if (side !== 1 || RV_MODE || !renjuRulesOn()) return null;
+  var x, y, fives = [];
+  for (y = 0; y < N; y++) for (x = 0; x < N; x++) {
+    if (b[y][x]) continue;
+    b[y][x] = 1;
+    var bWin = winAt(b, x, y, 1, true);        // winAt expects the stone of that colour to be already placed at (x,y)
+    b[y][x] = 0;
+    if (bWin) return null;                     // Black makes five first -> Black wins
+    b[y][x] = 2;
+    var wWin = winAt(b, x, y, 2, false);
+    b[y][x] = 0;
+    if (wWin) fives.push([x, y]);
+  }
+  if (!fives.length) return null;
+  if (fives.length > 1) return { kind: 'multi', x: fives[0][0], y: fives[0][1], n: fives.length };
+  var k = renjuForbidKind(b, fives[0][0], fives[0][1]);
+  if (!k) return null;
+  return { kind: k, x: fives[0][0], y: fives[0][1] };
+}
 
 function forbiddenMarks() {
   if (RV_MODE || !renjuRule() || G.over) return [];
@@ -3414,6 +3466,12 @@ function engineRule() {
 async function analyze(turnMs, topN, lane, side, tag, opt) {
 
   if (linkSessionOn()) return Promise.reject(new Error('link session: main analyze paused'));
+  // Black has been caught dead: the position has no legal defence and Rapfi crashes or plays nonsense here, so never hand it to the engine.
+  var guardBoard = (opt && opt.board) || G.board;
+  var guardSide = (side === 1 || side === 2) ? side : curColor();
+  if (guardSide === 1 && renjuForcedLoss(guardBoard, 1)) {
+    return { candidates: [], best: null, forbidLoss: true, side: 1 };
+  }
   try { bgThinkStop(); } catch (eBG) {}
   // A one-shot ask must own the engine. Persistent analysis (live) is a 1-hour task; if it does not yield,
   // its re-send every ~350 ms keeps pre-empting that ask (measured acks all [superseded], depth 16-19 while a hot TT reaches 24-26)
@@ -3554,6 +3612,9 @@ async function refreshCoach() {
 var gAiGen = 0;
 async function aiMove() {
   if (G.busy) return;
+  // Black has been caught dead: do not call Rapfi (it crashes on this position), declare Black the loser
+  var fkAI = renjuForcedLoss(G.board, curColor());
+  if (fkAI) { endForcedLoss(fkAI); return; }
   if (G.moves.length === 0 && curColor() === 1) {
     // (4.47 fix) the tengen open: G.size never existed, so an empty-board AI-black used to
     // throw "reading 'NaN'" inside place() and the engine never moved at all
@@ -3637,6 +3698,9 @@ async function aiAssistOnce() {
 
   if (G.busy || G.review || G.over || openActive() ||
       S.mode === 'place' || S.mode === 'endgame') return;
+  // Black has been caught dead: no engine call, declare Black the loser
+  var fkA = renjuForcedLoss(G.board, curColor());
+  if (fkA) { endForcedLoss(fkA); return; }
 
   if (S.mode === 'pve' && isAiColor(curColor())) { aiMove(); return; }
   var myGen = ++gAiGen;
@@ -3768,21 +3832,68 @@ function onBoardClick(ev) {
   if (S.mode === 'pve' && curColor() === 1 && renjuRule() && forbiddenAt(x, y)) {
     setStat(null, T('fbBlocked')); paint(); return;
   }
+  // Black has been caught dead: no further moves allowed, declare Black the loser at once (keeps the AI and the engine from crashing here)
+  if (S.mode !== 'place' && S.mode !== 'endgame') {
+    var fkNow = renjuForcedLoss(G.board, curColor());
+    if (fkNow) { endForcedLoss(fkNow); paint(); return; }
+  }
   if (!place(x, y)) return;
   G.redo = [];
   afterMove();
 }
 
+function forbidKindName(kind) {
+  if (kind === '33') return T('fbKind33');
+  if (kind === '44') return T('fbKind44');
+  return T('fbKindOL');
+}
+function forbidPlayedText(kind, x, y) {
+  var xy = coordName(x, y).toUpperCase();
+  return T('fbPlayed').replace(/\{xy\}/g, xy).replace('{k}', forbidKindName(kind));
+}
+function forbidLossText(fk) {
+  if (!fk) return T('fbBlocked');
+  if (fk.kind === 'multi') return T('fbCaughtMulti').replace('{n}', String(fk.n || 2));
+  var xy = (fk.x >= 0 && fk.y >= 0) ? coordName(fk.x, fk.y).toUpperCase() : '-';
+  return T('fbCaught').replace(/\{xy\}/g, xy).replace('{k}', forbidKindName(fk.kind));
+}
+// White's forbidden-move win is confirmed: stop asking the AI about Black (Rapfi crashes or plays nonsense here) and declare Black the loser.
+function endForcedLoss(fk) {
+  if (!fk) return false;
+  G.over = true;
+  G.overWinner = 2;
+  G.overKind = 'forbidloss';
+  G.overForbid = fk.kind;
+  G.think = [];
+  clearHeat();
+  setStat(G.lastStat, T('over') + ' · ' + forbidLossText(fk));
+  persistGame();
+  refreshUI();
+  return true;
+}
+
 function settleMove() {
   var last = G.moves[G.moves.length - 1];
-  if (last && winCheck(G.board, last.x, last.y, last.c)) {
+  var term = last ? rvaTerminalMove(G.board, last) : null;
+  var editMode = (S.mode === 'place' || S.mode === 'endgame');
+  // In setup and endgame editing only a five ends the position; a forbidden placement must not abort the edit
+  if (term && (term.kind === 'five' || !editMode)) {
     G.over = true;
+    G.overWinner = term.winner;
+    G.overKind = term.kind;
+    G.overForbid = (term.kind === 'five') ? '' : term.kind;
     G.think = [];
     clearHeat();
-    setStat(G.lastStat, T('over') + ' · ' + winTextFor(last.c));
+    setStat(G.lastStat, T('over') + ' · ' +
+      ((term.kind === 'five') ? winTextFor(term.winner) : forbidPlayedText(term.kind, last.x, last.y)));
     persistGame();
     refreshUI();
     return true;
+  }
+  // White has just moved and Black is caught by the forbidden-move rule (the only defence is forbidden, or several five points cannot all be blocked) - Black loses at once
+  if (S.mode !== 'place' && S.mode !== 'endgame') {
+    var fk = renjuForcedLoss(G.board, curColor());
+    if (fk) return endForcedLoss(fk);
   }
   persistGame();
   return false;
@@ -3895,6 +4006,11 @@ function applyGameState(o) {
   try { if (els.num_turn) els.num_turn.value = turnSecs(); } catch (e) {}
   try { syncSideUI(); } catch (e) {}
   recomputeOver();
+  // If the loaded position already has Black caught dead, show the loss verdict straight away (no engine call)
+  if (!RVA_MODE && G.over && G.overKind === 'forbidloss') {
+    var fkLoad = renjuForcedLoss(G.board, (G.moves.length % 2 === 0) ? 1 : 2);
+    if (fkLoad) setStat(null, T('over') + ' · ' + forbidLossText(fkLoad));
+  }
   paint();
   refreshCoach();
   return !!G.moves.length;
@@ -3930,12 +4046,30 @@ try {
 } catch (e) {}
 
 function recomputeOver() {
-  var over = false;
+  var over = false, winner = 0;
   for (var i = G.moves.length - 1; i >= 0 && !over; i--) {
     var m = G.moves[i];
-    if (winCheck(G.board, m.x, m.y, m.c)) over = true;
+    if (winCheck(G.board, m.x, m.y, m.c)) { over = true; winner = m.c; }
+  }
+  if (!over) {
+    // If the last move was a forbidden Black move (a historical position or an AI slip), Renju makes it a White win
+    var lm = G.moves[G.moves.length - 1];
+    var tm = lm ? rvaTerminalMove(G.board, lm) : null;
+    if (tm && tm.kind !== 'five') {
+      over = true; winner = 2;
+      G.overKind = tm.kind; G.overForbid = tm.kind;
+    }
+  }
+  if (!over) {
+    var fk = renjuForcedLoss(G.board, (G.moves.length % 2 === 0) ? 1 : 2);
+    if (fk) {
+      over = true; winner = 2;
+      G.overKind = 'forbidloss'; G.overForbid = fk.kind;
+    }
   }
   G.over = over;
+  if (over) G.overWinner = winner;
+  else { G.overKind = ''; G.overForbid = ''; }
   return over;
 }
 
@@ -4706,6 +4840,8 @@ function refreshUI() {
   }
   els.btn_prev.disabled = openActive() || G.moves.length === 0;
   els.btn_next.disabled = openActive() || !G.redo.length;
+  if (els.btn_first) els.btn_first.disabled = openActive() || G.moves.length === 0;
+  if (els.btn_last) els.btn_last.disabled = openActive() || !G.redo.length;
 
   syncCodeUI();
   drawCurve();
@@ -7233,9 +7369,36 @@ var RVA_I18N = {
     exporting: '正在生成分析报告…',
     exportOk: '分析报告已保存：{p}',
     exportFail: '导出已取消或保存失败',
-    prev: '上一步', next: '下一步', restart: '新建一局',
+    prev: '上一步', next: '下一步', first: '首步', last: '尾步',
+    prev5: '前移动 5 步', next5: '后移动 5 步', restart: '新建一局',
     batch: '历史与批量', batchCancel: '取消历史与批量',
+    batchStart: '批量分析', batchPause: '暂停分析', batchResume: '继续分析',
     indep: '独立板块', indepCancel: '取消独立板块', histTitle: '历史与批量分析',
+    bpImport: '导入', bpHistory: '历史', bpBack: '返回', bpFile: '文件', bpCode: '代码',
+    bpCodeClose: '关闭代码', bpPaste: '粘贴', bpLoad: '加载', bpSelAll: '全选', bpExport: '导出', bpDelete: '删除',
+    bpExportAll: '全部导出', bpClear: '清除', bpDblRename: '双击重命名', bpMoves: '{n} 手',
+    bpEmpty: '还没有局面：用「文件」导入 txt/tsv/csv/json，或点「代码」输入。',
+    bpRename: '重命名', bpReport: '生成分析报告', bpCopy: '复制 (Ctrl+C)',
+    bpLoadBoard: '载入棋盘', bpReportOff: '还没有分析：先分析这盘棋，才能生成分析报告',
+    bpAnalyzing: '正在分析：{name}', bpPaused: '已暂停，可继续分析', bpDone: '批量分析完成',
+    bpPausing: '正在暂停…', bpListEmpty: '列表为空', bpPauseSingle: '已暂停批量分析，当前局面单独分析',
+    bpImportBad: '导入失败：格式有误', bpTooManyImport: '局面代码数量过多，单次最多 500 个，不能导入',
+    bpImported: '已导入 {n} 个局面', bpImportedBad: '已导入 {n} 个局面；{b} 个文件格式有误',
+    bpSelectExport: '请先选中要导出的条目', bpSelectDelete: '请先选中要删除的条目',
+    bpDeleted: '已删除 {n} 个条目', bpCopied: '已复制 {n} 个条目', bpCleared: '已清除列表',
+    bpLoadingHist: '正在读取历史：{name}', bpHistDeleteReq: '已请求删除 {n} 个历史文件',
+    bpSelectHist: '请先选择历史条目', bpHistLoaded: '已载入历史：{name}',
+    bpHistBad: '历史文件格式有误：{name}', bpHistDeleted: '已删除历史文件',
+    bpExporting: '正在导出 {n} 个已分析局面…', bpExported: '已导出：{name}',
+    bpHistSaveFail: '历史保存失败：{name}', bpCsvSaved: 'CSV 已保存',
+    bpClipFail: '无法读取剪贴板，请重试', bpClipNo: '当前环境不支持剪贴板读取',
+    bpCodeBad: '局面代码无效', bpCodeSplit: '已按空格/换行分成 {n} 块，按「加载」加入列表',
+    bpNoAnalyzed: '没有已分析的条目', bpAdded: '已加入 {n} 个局面', bpSavedPrev: '已保存上一局：{name}',
+    bpAnalyzedTag: '已分析', bpPendingTag: '未分析',
+    bpTrainerHist: '训练器历史', bpTrainerHistTtl: '只看训练器保存的棋谱（Trainer-…）',
+    bpTrainerEmpty: '训练器历史为空：训练器里点「保存局面」后会映射到这里。',
+    bpExportSgf: '导出为sgf', bpExportingSgf: '正在读取历史并导出 SGF…',
+    bpSgfSaved: 'SGF 已保存：{name}', bpSgfBad: '这条历史没有可导出的着法',
     rotTtl: '整体棋子顺时针旋转 90°（坐标轴不动）',
     mirrorTtl: '翻转棋子布局', shiftBtnTtl: '局面步进（整体平移一格）',
     shiftTtl: '局面平移', mvFv: '左右', mvFh: '上下', mvD1: '╲', mvD2: '╱', closeTtl: '关闭',
@@ -7244,6 +7407,8 @@ var RVA_I18N = {
     log: '分析日志', code: '局面代码', codePh: 'h8h9g7…', chartEmpty: '在棋盘上落子后开始分析',
     codeTtl: '局面代码：小写列字母 + 行号，逐手拼接',
     copyTtl: '复制局面代码 (Ctrl+C)', pasteTtl: '粘贴并载入 (Ctrl+V)',
+    importTtl: '导入局面代码/SGF', importBad: '导入失败：文件里没有有效局面',
+    importDone: '已导入第一个局面（仅取一个）',
     lgBlack: '黑', lgWhite: '白',
     lang: 'EN', langTtl: '切换到英文 / Switch to English',
     statusInit: '在棋盘上落子，然后点「开始分析」',
@@ -7279,6 +7444,15 @@ var RVA_I18N = {
     logLoaded: '已载入局面代码 · {n} 手',
     logProblem: '问题手 第 {i} 手 {c} · {a}% → {b}%（-{d}%）',
     logResult: '第 {i} 手 {c} · d{depth} · {nodes} · 黑胜率 {wr} · 评估 {ev}{pv}',
+    forbid33: '三三禁手', forbid44: '四四禁手', forbidOverline: '长连禁手',
+    blackWin: '黑方胜', whiteWin: '白方胜',
+    logForbidden: '第 {i} 手 {c} {xy} · {k} · 白方胜（黑方禁手判负）· 黑胜率 {wr} · 评估 {ev}',
+    logEnded: '第 {i} 手 {c} · 对局已在第 {e} 手结束（{r}），本手不再评估',
+    forbidWin: '{k}，白方胜',
+    forbidMulti: '双成五点',
+    caughtWin: '白方抓禁手（{fx} 为{k}），白方胜',
+    logCaught: '第 {i} 手 {c} {xy} · 白方抓禁手：黑方唯一防点 {fx} 为{k} · 白方胜 · 黑胜率 {wr} · 评估 {ev}',
+    logCaughtMulti: '第 {i} 手 {c} {xy} · 白方下一手有 {n} 个成五点（含 {fx}），黑方无法全防 · 白方胜',
     logStart: '开始分析', logContinue: '继续分析（新手增量）',
     logTodo: ' · 待算 {n} 手 · 每手 {s} 秒',
     logMoveFail: '第 {i} 手没有拿到引擎结果，已跳过',
@@ -7323,9 +7497,38 @@ var RVA_I18N = {
     exporting: 'Preparing the analysis report…',
     exportOk: 'Report saved: {p}',
     exportFail: 'Export cancelled or failed',
-    prev: 'Previous', next: 'Next', restart: 'New game',
+    prev: 'Previous', next: 'Next', first: 'First move', last: 'Last move',
+    prev5: 'Back 5 moves', next5: 'Forward 5 moves', restart: 'New game',
     batch: 'History & Batch', batchCancel: 'Close history & batch',
+    batchStart: 'Batch Analysis', batchPause: 'Pause Analysis', batchResume: 'Resume Analysis',
     indep: 'Independent', indepCancel: 'Merge panels', histTitle: 'History & Batch Analysis',
+    bpImport: 'Import', bpHistory: 'History', bpBack: 'Back', bpFile: 'File', bpCode: 'Code',
+    bpCodeClose: 'Close code', bpPaste: 'Paste', bpLoad: 'Load', bpSelAll: 'Select all', bpExport: 'Export',
+    bpDelete: 'Delete', bpExportAll: 'Export all', bpClear: 'Clear',
+    bpDblRename: 'Double-click to rename', bpMoves: '{n} moves',
+    bpEmpty: 'No positions yet: import txt/tsv/csv/json with “File”, or type a code with “Code”.',
+    bpRename: 'Rename', bpReport: 'Generate report', bpCopy: 'Copy (Ctrl+C)',
+    bpLoadBoard: 'Load to board', bpReportOff: 'Not analyzed yet — run analysis before generating a report',
+    bpAnalyzing: 'Analyzing: {name}', bpPaused: 'Paused — you can resume', bpDone: 'Batch analysis complete',
+    bpPausing: 'Pausing…', bpListEmpty: 'The list is empty',
+    bpPauseSingle: 'Batch analysis paused; analyzing the current position only',
+    bpImportBad: 'Import failed: invalid format', bpTooManyImport: 'Too many positions: at most 500 per import',
+    bpImported: 'Imported {n} positions', bpImportedBad: 'Imported {n} positions; {b} files were invalid',
+    bpSelectExport: 'Select the items to export first', bpSelectDelete: 'Select the items to delete first',
+    bpDeleted: 'Deleted {n} items', bpCopied: 'Copied {n} items', bpCleared: 'List cleared',
+    bpLoadingHist: 'Loading history: {name}', bpHistDeleteReq: 'Requested deleting {n} history files',
+    bpSelectHist: 'Select history entries first', bpHistLoaded: 'History loaded: {name}',
+    bpHistBad: 'Invalid history file: {name}', bpHistDeleted: 'History file deleted',
+    bpExporting: 'Exporting {n} analyzed games…', bpExported: 'Exported: {name}',
+    bpHistSaveFail: 'Could not save history: {name}', bpCsvSaved: 'CSV saved',
+    bpClipFail: 'Could not read the clipboard — try again', bpClipNo: 'Clipboard reading is not supported here',
+    bpCodeBad: 'Invalid position code', bpCodeSplit: 'Split into {n} blocks by spaces/new lines — press “Load” to add them',
+    bpNoAnalyzed: 'No analyzed items', bpAdded: 'Added {n} positions', bpSavedPrev: 'Saved the previous game: {name}',
+    bpAnalyzedTag: 'Analyzed', bpPendingTag: 'Pending',
+    bpTrainerHist: 'Trainer history', bpTrainerHistTtl: 'Show only games saved from the trainer (Trainer-…)',
+    bpTrainerEmpty: 'Trainer history is empty: use “Save position” in the trainer to map a game here.',
+    bpExportSgf: 'Export as SGF', bpExportingSgf: 'Reading the history item and exporting SGF…',
+    bpSgfSaved: 'SGF saved: {name}', bpSgfBad: 'This history item has no exportable moves',
     rotTtl: 'Rotate all stones 90° clockwise (grid stays fixed)',
     mirrorTtl: 'Flip stone layout', shiftBtnTtl: 'Shift the whole position by one grid',
     shiftTtl: 'Shift position', mvFv: 'L/R', mvFh: 'U/D', mvD1: '╲', mvD2: '╱', closeTtl: 'Close',
@@ -7334,6 +7537,8 @@ var RVA_I18N = {
     log: 'Analysis log', code: 'Position code', codePh: 'h8h9g7…', chartEmpty: 'Place stones, then start analysis',
     codeTtl: 'Position code: lower-case column letter + row number, one per move',
     copyTtl: 'Copy position code (Ctrl+C)', pasteTtl: 'Paste and load (Ctrl+V)',
+    importTtl: 'Import position code / SGF', importBad: 'Import failed: no valid position in the file',
+    importDone: 'Imported the first position only',
     lgBlack: 'Black', lgWhite: 'White',
     lang: '中', langTtl: '切换到中文 / Switch to Chinese',
     statusInit: 'Place stones on the board, then click "Analyze"',
@@ -7369,6 +7574,15 @@ var RVA_I18N = {
     logLoaded: 'Loaded position code · {n} moves',
     logProblem: 'Problem move {i} {c} · {a}% → {b}% (-{d}%)',
     logResult: 'Move {i} {c} · d{depth} · {nodes} · Black {wr} · Eval {ev}{pv}',
+    forbid33: 'Double-three', forbid44: 'Double-four', forbidOverline: 'Overline',
+    blackWin: 'Black wins', whiteWin: 'White wins',
+    logForbidden: 'Move {i} {c} {xy} · {k} · White wins (Black forbidden move) · Black {wr} · Eval {ev}',
+    logEnded: 'Move {i} {c} · Game already decided on move {e} ({r}); move not evaluated',
+    forbidWin: '{k}; White wins',
+    forbidMulti: 'multiple five points',
+    caughtWin: 'White catches a forbidden move ({fx} is a {k}); White wins',
+    logCaught: 'Move {i} {c} {xy} · White catches a forbidden move: Black\'s only block {fx} is a {k} · White wins · Black {wr} · Eval {ev}',
+    logCaughtMulti: 'Move {i} {c} {xy} · White has {n} immediate five points (incl. {fx}); Black cannot block all · White wins',
     logStart: 'Starting analysis', logContinue: 'Continuing analysis (new moves)',
     logTodo: ' · {n} moves pending · {s}s each',
     logMoveFail: 'Move {i} has no engine result - skipped',
@@ -7407,9 +7621,14 @@ function rvaApplyLang() {
   var ls = rvaEl('rvaLabelSw'); if (ls) ls.title = rvaT('labelTtl');
   var cp = rvaEl('rvaCopy'); if (cp) cp.title = rvaT('copyTtl');
   var ps = rvaEl('rvaPaste'); if (ps) ps.title = rvaT('pasteTtl');
+  var ip = rvaEl('rvaImport'); if (ip) ip.title = rvaT('importTtl');
   // Review control bar under the board
   var bp = rvaEl('rvaPrev'); if (bp) bp.title = rvaT('prev');
   var bn = rvaEl('rvaNext'); if (bn) bn.title = rvaT('next');
+  var bf = rvaEl('rvaFirst'); if (bf) bf.title = rvaT('first');
+  var bl = rvaEl('rvaLast'); if (bl) bl.title = rvaT('last');
+  var bp5 = rvaEl('rvaPrev5'); if (bp5) bp5.title = rvaT('prev5');
+  var bn5 = rvaEl('rvaNext5'); if (bn5) bn5.title = rvaT('next5');
   var br = rvaEl('rvaRot'); if (br) br.title = rvaT('rotTtl');
   var bm = rvaEl('rvaMirror'); if (bm) bm.title = rvaT('mirrorTtl');
   var bs = rvaEl('rvaShift'); if (bs) bs.title = rvaT('shiftBtnTtl');
@@ -7430,12 +7649,10 @@ function rvaApplyLang() {
   var det = rvaEl('rvaDetach');
   if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
   try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.52）'; } catch (e1) {}
-  var ib2 = rvaEl('bpIndep');
-  if (ib2) ib2.textContent = RVA.indep ? rvaT('indepCancel') : rvaT('indep');
+  rvaSyncPin();
   var htitle = rvaEl('rvaHistTitle');
   if (htitle) htitle.textContent = rvaT('histTitle');
-  var bbtn = rvaEl('rvaBatchBtn');
-  if (bbtn) bbtn.textContent = BATCH.open ? rvaT('batchCancel') : rvaT('batch');
+  try { batchApplyLang(); } catch (eBL) {}
   rvaSyncPane();
   if (!RVA.hover) {
     rvaStatus(RVA.run ? rvaT('statusRunning')
@@ -7445,6 +7662,14 @@ function rvaApplyLang() {
   try { if (typeof rtRender === 'function') rtRender(); } catch (eRT) {}
   if (RVA.chartWin && HOST) { try { tellHost({ type: 'chartTitle', lang: en ? 'en' : 'zh' }); } catch (eCT) {} }
   RVA.uiLang = S.lang;
+  // After a language switch in detached-pane mode, re-measure the side panes and the board so the right pane is not stretched and the board does not shrink
+  if (RVA.indep) {
+    try { rvaIndepSyncDocks(); } catch (eIS) {}
+    try { rvaIndepAutoFit(); } catch (eIA) {}
+    try { rvaIndepLayout(); } catch (eIL) {}
+    try { layoutBoard(); } catch (eLB) {}
+    try { rvaDrawChart(); } catch (eRD) {}
+  }
 }
 var RVA_PANE_HTML =
   '<section class="card rva-card" id="rvaPane">' +
@@ -7495,11 +7720,17 @@ var RVA_PANE_HTML =
       '<div class="rva-chartfoot">' +
         '<div class="rva-legend"><span class="lg"><i style="background:#7a5af8"></i><span data-rva="lgBlack">黑</span></span>' +
           '<span class="lg"><i style="background:#a4d7f5"></i><span data-rva="lgWhite">白</span></span></div>' +
-        '<div class="rva-foot-mid"><span class="rva-batchbox" id="rvaBatchBox">' +
-          '<button type="button" id="rvaBatchBtn" class="btn rva-more">历史与批量</button>' +
-          '<button type="button" id="rvaBatchStart" class="btn rva-more" style="display:none" disabled>开始分析</button>' +
-        '</span></div>' +
-        '<button type="button" id="rvaDetach" class="btn rva-more">独立窗口</button></div>' +
+        '<button type="button" id="rvaDetach" class="btn rva-more">独立窗口</button>' +
+        '</div>' +
+      // 2026-12-05 (user): the batch and history buttons get a row of their own, keeping the sky-blue hairline frame:
+      // history and batch / batch analysis / detached pane; the separate window moved onto the legend row (outside the frame).
+      '<div class="rva-batchrow"><span class="rva-batchbox" id="rvaBatchBox">' +
+        '<button type="button" id="bpIndep" class="btn rva-more rva-pin" style="display:none" title="独立板块" aria-label="独立板块" aria-pressed="false">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 6 3 3v2H5v-2l3-3 1-6z"/><path d="M12 14v7"/></svg>' +
+        '</button>' +
+        '<button type="button" id="rvaBatchBtn" class="btn rva-more">历史与批量</button>' +
+        '<button type="button" id="rvaBatchStart" class="btn rva-more" style="display:none" disabled>批量分析</button>' +
+      '</span></div>' +
       '<div class="rva-batchp" id="rvaBatchP" style="display:none"></div>' +
       '<div class="rva-logbox" id="rvaLogBox">' +
         '<div class="rva-log-h"><span data-rva="log">引擎日志</span><span class="grow"></span></div>' +
@@ -7512,6 +7743,8 @@ var RVA_PANE_HTML =
         '<div class="rva-code-h"><label data-rva="code">局面代码</label><span class="grow"></span>' +
           '<button type="button" id="rvaCopy" class="btn sq2 sym" title="复制局面代码 (Ctrl+C)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.4" y="5.4" width="8.2" height="8.2" rx="1.5"/><path d="M10.6 5.4V3.8a1.5 1.5 0 0 0-1.5-1.5H3.8a1.5 1.5 0 0 0-1.5 1.5v5.3a1.5 1.5 0 0 0 1.5 1.5h1.6"/></svg></button>' +
           '<button type="button" id="rvaPaste" class="btn sq2 sym" title="粘贴并载入 (Ctrl+V)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.2" y="3.4" width="9.6" height="10.8" rx="1.6"/><path d="M6.1 3.4V2.7c0-.6.5-1.1 1.1-1.1h1.6c.6 0 1.1.5 1.1 1.1v.7"/></svg></button>' +
+          '<button type="button" id="rvaImport" class="btn sq2 sym" title="导入局面代码/SGF"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2v7.2"/><path d="M5.1 6.6L8 9.5l2.9-2.9"/><path d="M2.8 11.3v1.6c0 .6.5 1.1 1.1 1.1h8.2c.6 0 1.1-.5 1.1-1.1v-1.6"/></svg></button>' +
+          '<input type="file" id="rvaCodeFile" accept=".sgf,.txt,.tsv,.csv,text/plain,text/csv" style="display:none">' +
         '</div>' +
         '<textarea id="rvaCode" rows="2" spellcheck="false" placeholder="h8h9g7…" title="局面代码：小写列字母 + 行号，逐手拼接"></textarea>' +
       '</div>' +
@@ -7561,6 +7794,22 @@ function rvaSaveGameSoon() {
   if (__rvaGameTimer) clearTimeout(__rvaGameTimer);
   __rvaGameTimer = setTimeout(function () { __rvaGameTimer = 0; rvaSaveGameNow(); try { batchBoardHistory(false); } catch (eBH) {} }, 120);
 }
+// Once the user has changed the rule by hand, stop switching rules per position; single and batch analysis then keep the user's choice
+function markRuleManual() {
+  S.ruleManual = true;
+  try {
+    var st = JSON.parse(localStorage.getItem('gbcalc.settings.v1') || '{}') || {};
+    st.ruleManual = true;
+    localStorage.setItem('gbcalc.settings.v1', JSON.stringify(st));
+  } catch (e) {}
+}
+function ruleManualOn() {
+  if (S.ruleManual) return true;
+  try {
+    var st = JSON.parse(localStorage.getItem('gbcalc.settings.v1') || '{}') || {};
+    return !!st.ruleManual;
+  } catch (e) { return false; }
+}
 function rvaSaveRuleSetting(r) {
   S.rule = r;
   try {
@@ -7598,7 +7847,8 @@ function rvaRestoreGame() {
       if (idx >= 1 && idx <= mv.length && o.res[k]) RVA.res[idx] = o.res[k];
     }
   }
-  RVA.lastCompleted = !!o.lastCompleted && Object.keys(RVA.res).length > 0;
+  var stale = rvaSanitizeRes();
+  RVA.lastCompleted = !stale && !!o.lastCompleted && Object.keys(RVA.res).length > 0;
   RVA.everRan = RVA.lastCompleted;
   RVA.hover = 0; RVA.hoverText = ''; RVA.hoverPart = ''; RVA.hoverSeries = ''; RVA._hoverKey = '';
   RVA.vA = 0; RVA.vB = 0; RVA.rangeN = 0; RVA.rangeUser = false;
@@ -7667,6 +7917,14 @@ function rvaSyncPane() {
   if (prev) prev.disabled = !!RVA.run || !n;
   var next = rvaEl('rvaNext');
   if (next) next.disabled = !!RVA.run || !(G.redo && G.redo.length);
+  var first = rvaEl('rvaFirst');
+  if (first) first.disabled = !!RVA.run || !n;
+  var prev5 = rvaEl('rvaPrev5');
+  if (prev5) prev5.disabled = !!RVA.run || !n;
+  var last = rvaEl('rvaLast');
+  if (last) last.disabled = !!RVA.run || !(G.redo && G.redo.length);
+  var next5 = rvaEl('rvaNext5');
+  if (next5) next5.disabled = !!RVA.run || !(G.redo && G.redo.length);
   var rst = rvaEl('rvaRestart');
   if (rst) rst.textContent = rvaT('restart');
 }
@@ -7703,6 +7961,11 @@ function rvaInfoTextFor(i) {
     w: (wr == null ? '-' : (100 - wr) + '%'),
     ev: ev
   });
+  if (d.forced) {
+    var fxH = (d.fx >= 0) ? coordName(d.fx, d.fy).toUpperCase() : '-';
+    txt += ' · ' + (d.forbid === 'multi' ? rvaT('forbidMulti') + rvaT('whiteWin')
+      : rvaT('caughtWin', { fx: fxH, k: rvaForbidName(d.forbid) }));
+  } else if (d.forbid) txt += ' · ' + rvaT('forbidWin', { k: rvaForbidName(d.forbid) });
   if (d.quality && d.quality !== 'best' && d.quality !== 'good')
     txt += ' · ' + rvaQualityText(d.quality);
   return txt;
@@ -8183,6 +8446,12 @@ function drawRvaStoneLabels(ctx, pad, gap, r) {
 // Generated entirely in the front end: 1000x1000 board render (stones / move numbers / win rate or score below the number) + WordprocessingML,
 // packaged as a stored ZIP (Word fully accepts uncompressed entries). The host only shows the save dialog and writes the file.
 function rvaRepT(zh, en) { return (typeof S !== 'undefined' && S.lang === 'en') ? en : zh; }
+function rvaRepForbid(kind) {
+  if (kind === 'overline') return rvaRepT('长连禁手', 'Overline');
+  if (kind === '44') return rvaRepT('四四禁手', 'Double-four');
+  if (kind === '33') return rvaRepT('三三禁手', 'Double-three');
+  return '';
+}
 
 function rvaExportBoardPng() {
   var SZ = 1000;
@@ -8294,6 +8563,13 @@ function rvaExportBoardPng() {
         ctx.font = '700 ' + vf.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
       }
       ctx.fillStyle = (vw == null) ? '#8a8a8a' : rvaColorFor(vw);
+      if (m.c === 2) {
+        // Report page one: the win rate / eval under the White stones gets a darker outline so it stays clear on light boards
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(1.4, vf * 0.22);
+        ctx.strokeStyle = 'rgba(0,0,0,.82)';
+        ctx.strokeText(vt, sx, showNum ? (sy + r * 0.42) : sy);
+      }
       ctx.fillText(vt, sx, showNum ? (sy + r * 0.42) : sy);
     }
   });
@@ -8622,8 +8898,10 @@ var BATCH = {
   open: false, hist: false, items: [], sel: {}, anchor: '',
   running: false, pause: false, paused: false,
   cur: null, curHist: null,
-  histItems: [], histSel: {}, histExportQueue: [], histFilter: 'all',
-  exportQueue: null, _init: false, sessName: '', sessDate: '', _boardT: 0
+  histItems: [], histSel: {}, histExportQueue: [], histActionQueue: null, histFilter: 'all',
+  trainerSync: false, trainerQ: [], trainerCur: null,
+  exportQueue: null, _init: false, sessName: '', sessDate: '', _boardT: 0,
+  codeOpen: false, lastClipText: '', lastClipAt: 0, trainerInsert: 0
 };
 
 function batchEsc(s) {
@@ -8693,6 +8971,22 @@ function batchNewBlock(txt) {
   b.textContent = txt || '';
   return b;
 }
+// The inner block itself takes focus unreliably (nested contenteditable), so focus the outer editor and put the caret at the end of the block.
+function batchFocusBlock(blk) {
+  var codeIn = rvaEl('bpCodeIn');
+  if (!codeIn) return;
+  if (!blk || blk.parentNode !== codeIn) blk = codeIn.lastElementChild;
+  if (!blk) { blk = batchNewBlock(''); codeIn.appendChild(blk); }
+  try { codeIn.focus(); } catch (e0) {}
+  try {
+    var rg = document.createRange();
+    rg.selectNodeContents(blk);
+    rg.collapse(false);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(rg);
+  } catch (e1) {}
+}
 function batchMoves(it) {
   if (it && it._mv) return it._mv;
   var mv = [];
@@ -8740,6 +9034,45 @@ function batchRuleClass(r) {
   r = batchRuleVal(r);
   return r === 1 ? 'long' : (r === 2 ? 'renju' : 'free');
 }
+// History saved by the trainer (file name Trainer-...); shown interleaved with ordinary entries in the default list
+function batchIsTrainerItem(it) {
+  return !!(it && (it._trainerHist || /^Trainer-/i.test(String(it.name || ''))));
+}
+// When unanalysed, does the entry already carry a definite rule: only trainer history and manually created positions show a rule badge;
+// imported entries show none while unanalysed and rule-less, so the default rule cannot mislead.
+function batchRuleKnown(it) {
+  return !!(it && (it.analyzed || it.ruleDefined || batchIsTrainerItem(it)));
+}
+function batchVisibleItem(it) {
+  return !BATCH.trainerOnly || batchIsTrainerItem(it);
+}
+// The default list also pulls in trainer history (Trainer-*.sgf): read from disk, shown as ordinary entries that can join batch analysis.
+function batchHasTrainerHist(h) {
+  if (!h) return true;
+  var nm = String(h.name || '').replace(/\.(tsv|sgf)$/i, '');
+  for (var i = 0; i < BATCH.items.length; i++) {
+    var it = BATCH.items[i];
+    if (it._trainerHist && it._histDate === h.date && it._histFile === h.name) return true;
+    if (batchNameKey(it.name) === batchNameKey(nm)) return true;
+  }
+  return false;
+}
+function batchSyncTrainerHist() {
+  if (!HOST || BATCH.hist || !BATCH.open) return;
+  BATCH.trainerSync = true; BATCH.trainerQ = []; BATCH.trainerCur = null;
+  try { tellHost({ type: 'batchHistList' }); } catch (e) {}
+}
+function batchTrainerSyncNext() {
+  if (!BATCH.trainerSync) return;
+  if (!BATCH.trainerQ.length) {
+    BATCH.trainerSync = false; BATCH.trainerCur = null;
+    if (BATCH.open && !BATCH.hist) { batchSave(); batchRender(); batchStartBtn(); }
+    return;
+  }
+  var h = BATCH.trainerQ.shift();
+  BATCH.trainerCur = { date: h.date, name: h.name };
+  try { tellHost({ type: 'batchHistRead', date: h.date, name: h.name }); } catch (e) {}
+}
 function batchRuleText(it) {
   var r = batchRuleVal(it);
   if (r == null) r = batchRuleVal(+S.rule);
@@ -8758,7 +9091,9 @@ function batchSave() {
   try {
     var arr = BATCH.items.slice(0, 500).map(function (it) {
       return { id: it.id, name: it.name, code: it.code, res: it.res || null,
-               analyzed: !!it.analyzed, rule: batchRuleVal(it),
+               analyzed: !!it.analyzed, rule: batchRuleVal(it), ruleDefined: !!it.ruleDefined,
+               _trainerHist: !!it._trainerHist, _histFile: it._histFile || '',
+               _histDate: it._histDate || '',
                created: it.created || Date.now(), date: it.date || '' };
     });
     localStorage.setItem(BATCH_KEY, JSON.stringify(arr));
@@ -8777,8 +9112,14 @@ function batchLoadPref() {
         : ((+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0);
       BATCH.items.push({ id: o.id || batchNewId(), name: batchLimitName(o.name || batchNowName()),
         code: o.code, _mv: mv, res: o.res || null, analyzed: !!o.analyzed, rule: rr,
+        ruleDefined: (o.ruleDefined !== undefined) ? !!o.ruleDefined
+          : /^\d{4}-\d{2}-\d{2}_\d{4}/.test(String(o.name || '')),
+        _trainerHist: !!o._trainerHist,
+        _histFile: o._histFile || '', _histDate: o._histDate || '',
         created: +o.created || Date.now(), date: o.date || '' });
     });
+    // Newest first: the most recently added entry sits at the top.
+    BATCH.items.sort(function (a, b) { return (+b.created || 0) - (+a.created || 0); });
   } catch (e) {}
 }
 // CSV cell: quote it when it holds a comma, a quote or a newline, and double the inner quotes (RFC 4180).
@@ -8984,6 +9325,7 @@ function batchParseTsv(text, fallbackName) {
   var analyzed = !!res || /已分析|analyzed/i.test(meta.status);
   return { name: batchLimitName(meta.name || fallbackName || batchNowName()), code: code,
     _mv: mv, res: res, analyzed: analyzed, rule: meta.rule,
+    ruleDefined: meta.rule != null,
     created: Date.now(), date: batchDate() };
 }
 function batchCodesFromTxt(text) {
@@ -9027,10 +9369,12 @@ function batchParseJson(text, fallbackName) {
     try { mv = parseCode(code) || []; } catch (eP) {}
     if (mv.length < 5) return;
     var rr = batchRuleVal(o.rule);
-    if (rr == null) rr = ruleNow;
     var res = (o.res && typeof o.res === 'object') ? o.res : null;
+    var hasAnalysis = !!o.analyzed || !!res;
+    if (!hasAnalysis || rr == null) rr = ruleNow;
     out.push({ name: batchLimitName(o.name || (arr.length > 1 ? fallbackName + '（' + (i + 1) + '）' : fallbackName)),
-      code: code, _mv: mv, res: res, analyzed: !!o.analyzed || !!res, rule: rr,
+      code: code, _mv: mv, res: res, analyzed: hasAnalysis, rule: rr,
+      ruleDefined: hasAnalysis && batchRuleVal(o.rule) != null,
       created: Date.now(), date: batchDate() });
   });
   return out;
@@ -9043,8 +9387,20 @@ function batchImportFiles(files) {
     return f.text().then(function (txt) {
       var base = String(f.name || '').replace(/\.[^.]+$/, '') || batchNowName();
       var items = [];
+      // SGF game record: 15x15 only, the whole file is imported as one game
+      if (/\.sgf$/i.test(f.name)) {
+        var sg = sgfParse(txt);
+        if (sg && sg.moves.length) {
+          items.push({ name: base, code: movesToCode(sg.moves), _mv: sg.moves, res: null, analyzed: false,
+            // File import does not guess the rule: it keeps the current one and records the rule label once analysis finishes.
+            rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
+            ruleDefined: false,
+            created: Date.now(), date: batchDate() });
+        }
+        return { bad: !items.length, items: items };   // An invalid SGF is not retried as ordinary code
+      }
       // JSON: a bare array, an object with items / games / records, or a single {code|position|moves} object.
-      if (/\.json$/i.test(f.name) || /^\s*[\[{]/.test(txt.replace(/^\uFEFF/, ''))) {
+      if (!items.length && (/\.json$/i.test(f.name) || /^\s*[\[{]/.test(txt.replace(/^\uFEFF/, '')))) {
         items = batchParseJson(txt, base);
       }
       // TSV and CSV share the same table parser, whether the fields are tab- or comma-separated.
@@ -9052,7 +9408,13 @@ function batchImportFiles(files) {
           (/\.(tsv|csv)$/i.test(f.name) || txt.indexOf('\t') >= 0 || /^\s*[^,\n]+,[^,\n]+/.test(txt))) {
         var one = batchParseTsv(txt, base);
         if (one) {
-          if (one.rule == null) one.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+          if (one.analyzed) {
+            if (one.rule == null) one.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+            one.ruleDefined = true;
+          } else {
+            one.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+            one.ruleDefined = false;
+          }
           items.push(one);
         }
       }
@@ -9060,7 +9422,7 @@ function batchImportFiles(files) {
         var codes = batchCodesFromTxt(txt);
         codes.forEach(function (code, i) {
           items.push({ name: batchLimitName(codes.length > 1 ? base + '（' + (i + 1) + '）' : base),
-            code: code, _mv: parseCode(code), res: null, analyzed: false,
+            code: code, _mv: parseCode(code), res: null, analyzed: false, ruleDefined: false,
             rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
             created: Date.now(), date: batchDate() });
         });
@@ -9071,14 +9433,15 @@ function batchImportFiles(files) {
   Promise.all(tasks).then(function (all) {
     var add = [], bad = 0;
     all.forEach(function (r) { if (r.bad) bad++; add = add.concat(r.items || []); });
-    if (!add.length) { batchMsg('导入失败：格式有误'); return; }
+    if (!add.length) { batchMsg(rvaT('bpImportBad')); return; }
     if (BATCH.items.length + add.length > 500) {
-      batchMsg('局面代码数量过多，单次最多 500 个，不能导入');
+      batchMsg(rvaT('bpTooManyImport'));
       return;
     }
-    add.forEach(function (it) { it.id = batchNewId(); it.name = batchUniqueName(it.name); BATCH.items.push(it); batchHistWrite(it); });
+    add.forEach(function (it) { it.id = batchNewId(); it.name = batchUniqueName(it.name); batchHistWrite(it); });
+    BATCH.items = add.concat(BATCH.items);
     BATCH.hist = false; batchSave(); batchRender(); batchStartBtn();
-    batchMsg('已导入 ' + add.length + ' 个局面' + (bad ? '；' + bad + ' 个文件格式有误' : ''));
+    batchMsg(bad ? rvaT('bpImportedBad', { n: add.length, b: bad }) : rvaT('bpImported', { n: add.length }));
   });
 }
 function batchMsg(txt) {
@@ -9092,8 +9455,47 @@ function batchStartBtn() {
   b.style.display = BATCH.open ? '' : 'none';
   b.disabled = !can && !BATCH.running;
   b.classList.toggle('ready', can || BATCH.running);
-  b.textContent = BATCH.running ? (BATCH.pause ? '继续分析' : '暂停分析')
-    : (BATCH.paused ? '继续分析' : '开始分析');
+  b.textContent = BATCH.running ? (BATCH.pause ? rvaT('batchResume') : rvaT('batchPause'))
+    : (BATCH.paused ? rvaT('batchResume') : rvaT('batchStart'));
+  // The detached pane shows and hides with the batch panel and stays inside the sky-blue frame
+  var ib = rvaEl('bpIndep');
+  if (ib) ib.style.display = BATCH.open ? '' : 'none';
+}
+// On a language switch, refresh every static label and list text inside the history and batch panel
+function batchApplyLang() {
+  function tx(id, key) {
+    var b = rvaEl(id);
+    if (b && key) b.textContent = rvaT(key);
+  }
+  tx('bpFileBtn', 'bpFile');
+  tx('bpCodeBtn', (function () {
+    var w = rvaEl('bpCodeWrap');
+    return (w && w.classList.contains('on')) ? 'bpCodeClose' : 'bpCode';
+  })());
+  tx('bpCodeLoad', 'bpLoad');
+  tx('bpCodePaste', 'bpPaste');
+  tx('bpSelAllH', 'bpSelAll');
+  tx('bpExpH', 'bpExport');
+  tx('bpDelH', 'bpDelete');
+  tx('bpExpAll', 'bpExportAll');
+  tx('bpSelAll', 'bpSelAll');
+  tx('bpClear', 'bpClear');
+  var tb = rvaEl('bpTrainerHist');
+  if (tb) { tb.textContent = rvaT('bpTrainerHist'); tb.title = rvaT('bpTrainerHistTtl'); }
+  var ttl = rvaEl('bpTtl');
+  if (ttl) ttl.textContent = BATCH.hist ? rvaT('bpHistory') : rvaT('bpImport');
+  var hb = rvaEl('bpHistBtn');
+  if (hb) hb.textContent = BATCH.hist ? rvaT('bpBack') : rvaT('bpHistory');
+  rvaSyncPin();
+  var ioff2 = rvaEl('rvaIndepOff');
+  if (ioff2) { ioff2.title = rvaT('indepCancel'); ioff2.setAttribute('aria-label', rvaT('indepCancel')); }
+  var bbtn = rvaEl('rvaBatchBtn');
+  if (bbtn) bbtn.textContent = BATCH.open ? rvaT('batchCancel') : rvaT('batch');
+  if (rvaEl('bpList')) {
+    if (BATCH.hist) batchRenderHist(); else batchRender();
+  }
+  try { batchDatePopRender(); } catch (eD) {}
+  batchStartBtn();
 }
 function batchToggle(force) {
   BATCH.open = (force == null) ? !BATCH.open : !!force;
@@ -9113,6 +9515,7 @@ function batchToggle(force) {
   // Reopening the pane falls back to "Start analysis"; "Resume analysis" appears only after the user clicks.
   BATCH.paused = false;
   batchRender(); batchStartBtn();
+  setTimeout(batchSyncTrainerHist, 350);   // The default list also pulls in trainer history
 }
 
 // ==================== Standalone panes: review analysis and history/batch analysis are draggable ====================
@@ -9257,12 +9660,21 @@ function rvaIndepBuild() {
   hist.id = 'rvaHistPane';
   hist.innerHTML =
     '<div class="card-h rva-hd">' +
+      '<button type="button" class="btn rva-indep-off" id="rvaIndepOff" title="' + rvaT('indepCancel') +
+        '" aria-label="' + rvaT('indepCancel') + '">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 6 3 3v2H5v-2l3-3 1-6z"/><path d="M12 14v7"/><path d="M3.2 3.2l17.6 17.6"/></svg>' +
+      '</button>' +
       '<span class="ttl" id="rvaHistTitle">' + rvaT('histTitle') + '</span>' +
       '<span class="grow"></span>' +
       '<span id="rvaHistStartSlot"></span>' +
     '</div>' +
     '<div class="card-b rva-histbody" id="rvaHistBody"></div>';
   document.body.classList.add('rvaIndep');
+  // Detaching removes the whole sky-blue frame including the pin; the slashed pin left of the title is what undoes it
+  var brow = document.querySelector('.rva-batchrow');
+  if (brow) brow.style.display = 'none';
+  var ioff = hist.querySelector('#rvaIndepOff');
+  if (ioff) ioff.onclick = function () { rvaIndepToggle(); };
   var start = rvaEl('rvaBatchStart');
   if (start) hist.querySelector('#rvaHistStartSlot').appendChild(start);
   hist.querySelector('#rvaHistBody').appendChild(bp);
@@ -9270,6 +9682,7 @@ function rvaIndepBuild() {
   els.dockR.classList.add('has');
   els.dockR.style.setProperty('--dock-w', '324px');
   els.dockR.appendChild(hist);
+  rvaSyncPin();
   var ob = rvaEl('rvaBatchBtn');
   if (ob) ob.style.display = 'none';
   try { batchToggle(true); } catch (e0) {}
@@ -9283,6 +9696,8 @@ function rvaIndepTeardown() {
   var start = rvaEl('rvaBatchStart'), box = rvaEl('rvaBatchBox');
   RVA.indepAuto = false;
   document.body.classList.remove('rvaIndep');
+  var brow = document.querySelector('.rva-batchrow');
+  if (brow) brow.style.display = '';
   if (BATCH.hist) { try { batchHistShow(false); } catch (eH) {} }
   try { batchToggle(false); } catch (eT) {}
   if (bp && rev) {
@@ -9302,11 +9717,20 @@ function rvaIndepTeardown() {
   try { layoutBoard(); } catch (eL) {}
   try { rvaDrawChart(); } catch (eC) {}
 }
+function rvaSyncPin() {
+  var b = rvaEl('bpIndep');
+  if (!b) return;
+  var on = !!RVA.indep;
+  var t = rvaT(on ? 'indepCancel' : 'indep');
+  b.title = t;
+  b.setAttribute('aria-label', t);
+  b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  b.classList.toggle('on', on);
+}
 function rvaIndepToggle() {
   RVA.indep = !RVA.indep;
   if (RVA.indep) rvaIndepBuild(); else rvaIndepTeardown();
-  var b = rvaEl('bpIndep');
-  if (b) b.textContent = RVA.indep ? rvaT('indepCancel') : rvaT('indep');
+  rvaSyncPin();
   if (RVA.indep) { try { rvaIndepAutoFit(); } catch (e0) {} }
   try { if (RVA.indep) rvaIndepLayout(); } catch (e1) {}
   try { layoutBoard(); } catch (e2) {}
@@ -9318,20 +9742,22 @@ function batchRender() {
   var stick = list.scrollTop;
   if (BATCH.hist) { batchRenderHist(); return; }
   var html = '';
-  BATCH.items.forEach(function (it) {
+  var vis = BATCH.items.filter(batchVisibleItem);
+  vis.forEach(function (it) {
     var an = !!it.analyzed;
     var rr = batchRuleVal(it);
-    var ruleTag = rr == null ? '' : '<span class="bp-rule ' + batchRuleClass(rr) + '">' +
+    var ruleTag = (rr == null || !batchRuleKnown(it)) ? '' : '<span class="bp-rule ' + batchRuleClass(rr) + '">' +
       batchEsc(batchRuleName(rr)) + '</span>';
     html += '<div class="bp-item" data-id="' + batchEsc(it.id) + '">' +
-      '<div class="bp-nm" title="双击重命名">' + batchEsc(it.name) + '</div>' +
-      '<div class="bp-meta"><span>' + batchMoves(it).length + ' 手</span>' +
+      '<div class="bp-nm" title="' + batchEsc(rvaT('bpDblRename')) + '">' + batchEsc(it.name) + '</div>' +
+      '<div class="bp-meta"><span>' + rvaT('bpMoves', { n: batchMoves(it).length }) + '</span>' +
       batchStatusChip(it) +
       ruleTag + '<span class="grow"></span>' +
-      (an ? '<button type="button" class="bp-exp" data-exp="1">导出</button>' : '') +
+      (an ? '<button type="button" class="bp-exp" data-exp="1">' + rvaT('bpExport') + '</button>' : '') +
       '<span class="bp-date">' + batchEsc(it.date || '') + '</span></div></div>';
   });
-  list.innerHTML = html || '<div class="bp-msg">还没有局面：用「文件」导入 txt/tsv/csv/json，或点「代码」输入。</div>';
+  list.innerHTML = html || '<div class="bp-msg">' +
+    (BATCH.trainerOnly ? rvaT('bpTrainerEmpty') : rvaT('bpEmpty')) + '</div>';
   list.scrollTop = stick;
   batchPaintSel();
   batchStartBtn();
@@ -9347,13 +9773,16 @@ function batchHistDates() {
 function batchHistFilterText(f) {
   f = f || BATCH.histFilter || 'all';
   var en = S.lang === 'en';
-  if (f === 'all') return en ? 'All' : '全部';
-  if (f === 'month') return en ? 'Last month' : '近1个月';
-  if (f === 'week') return en ? 'Last week' : '近一周';
-  return f;
+  var base = (f === 'all') ? (en ? 'All' : '全部')
+    : (f === 'month') ? (en ? 'Last month' : '近1个月')
+    : (f === 'week') ? (en ? 'Last week' : '近一周') : f;
+  return BATCH.trainerOnly ? rvaT('bpTrainerHist') + (f === 'all' ? '' : ' + ' + base) : base;
 }
 function batchHistFiltered() {
   var f = BATCH.histFilter || 'all', arr = BATCH.histItems.slice();
+  if (BATCH.trainerOnly) {
+    arr = arr.filter(function (it) { return batchIsTrainerItem(it); });
+  }
   if (f === 'month' || f === 'week') {
     var d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -9364,7 +9793,11 @@ function batchHistFiltered() {
     if (batchHistDates().indexOf(f) < 0) { BATCH.histFilter = 'all'; return BATCH.histItems.slice(); }
     arr = arr.filter(function (it) { return it.date === f; });
   }
-  arr.sort(function (a, b) { return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); });
+  arr.sort(function (a, b) {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    var an = String(a.name || ''), bn = String(b.name || '');
+    return an < bn ? 1 : (an > bn ? -1 : 0);
+  });
   return arr;
 }
 function batchDatePopRender() {
@@ -9375,18 +9808,29 @@ function batchDatePopRender() {
     return '<button type="button" class="bp-dopt' + (f === v ? ' on' : '') +
       '" data-dv="' + batchEsc(v) + '">' + batchEsc(t) + '</button>';
   }
-  var h = opt('all', en ? 'All' : '全部') + opt('month', en ? 'Last month' : '近1个月') +
+  var h = '<button type="button" class="bp-dopt bp-dopt-trainer' + (BATCH.trainerOnly ? ' on' : '') +
+    '" data-dv="__trainer">' + batchEsc(rvaT('bpTrainerHist')) + '</button>' +
+    opt('all', en ? 'All' : '全部') + opt('month', en ? 'Last month' : '近1个月') +
     opt('week', en ? 'Last week' : '近一周') + '<div class="bp-dsplit"></div>';
   batchHistDates().forEach(function (d) { h += opt(d, d); });
   pop.innerHTML = h;
   var txt = rvaEl('bpDateTxt');
   if (txt) txt.textContent = batchHistFilterText(f);
+  var btn = rvaEl('bpDateBtn');
+  if (btn && txt) btn.title = txt.textContent;
 }
 function batchDateClose() {
   var p = rvaEl('bpDatePop');
   if (p) p.hidden = true;
 }
 function batchDatePick(v) {
+  if (v === '__trainer') {
+    // The trainer-history and date filters stack: clicking one only toggles that filter, the dropdown stays open so a date can follow.
+    BATCH.trainerOnly = !BATCH.trainerOnly;
+    BATCH.histSel = {};
+    batchRenderHist();
+    return;
+  }
   BATCH.histFilter = v || 'all';
   BATCH.histSel = {};
   batchDateClose();
@@ -9405,18 +9849,20 @@ function batchRenderHist() {
       last = it.date;
     }
     var rr = batchRuleVal(it);
-    var ruleTag = rr == null ? '' : '<span class="bp-rule ' + batchRuleClass(rr) + '">' +
+    var ruleTag = (rr == null || !batchRuleKnown(it)) ? '' : '<span class="bp-rule ' + batchRuleClass(rr) + '">' +
       batchEsc(batchRuleName(rr)) + '</span>';
     html += '<div class="bp-item" data-hid="' + batchEsc(id) + '" data-date="' + batchEsc(it.date) +
       '" data-name="' + batchEsc(it.name) + '">' +
-      '<div class="bp-nm">' + batchEsc(it.name.replace(/\.tsv$/i, '')) + '</div>' +
+      '<div class="bp-nm">' + batchEsc(it.name.replace(/\.(tsv|sgf)$/i, '')) + '</div>' +
       '<div class="bp-meta">' + ruleTag + '<span class="grow"></span>' +
-      '<span class="bp-date">历史</span>' + batchStatusChip(it) + '</div></div>';
+      '<span class="bp-date">' + rvaT('bpHistory') + '</span>' + batchStatusChip(it) + '</div></div>';
   });
   if (!html) {
-    html = '<div class="bp-msg">' + (BATCH.histItems.length
-      ? (S.lang === 'en' ? 'No games in the selected date range.' : '当前日期范围内没有局面。')
-      : (S.lang === 'en' ? 'Analyze history is empty.' : 'Analyze history 文件夹还是空的。')) + '</div>';
+    html = '<div class="bp-msg">' + (BATCH.trainerOnly
+      ? rvaT('bpTrainerEmpty')
+      : (BATCH.histItems.length
+        ? (S.lang === 'en' ? 'No games in the selected date range.' : '当前日期范围内没有局面。')
+        : (S.lang === 'en' ? 'Analyze history is empty.' : 'Analyze history 文件夹还是空的。'))) + '</div>';
   }
   list.innerHTML = html;
   batchPaintSel();
@@ -9442,13 +9888,17 @@ function batchLoadBoard(it) {
   if (!it) return;
   BATCH.cur = it;
   BATCH.curHist = it._histFile ? { date: it._histDate || it.date, name: it._histFile } : null;
-  // Each entry records its own evaluation rule; loading syncs the rule buttons to avoid miscomputing another rule's result under the current rule.
+  // After the user has changed the rule by hand, entries no longer switch it; single and batch analysis keep the current choice.
+  // Entries imported from a file or from code without analysis carry no rule either: opening one keeps the current rule and the label is written back only after analysis.
   var rr = batchRuleVal(it);
-  if (rr == null) rr = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
-  it.rule = rr;
-  if (+S.rule !== rr) {
-    S.rule = rr;
-    try { rvaSaveRuleSetting(rr); } catch (eR) {}
+  if (rr == null || (!it.analyzed && !it.ruleDefined && !batchIsTrainerItem(it)))
+    rr = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+  if (!ruleManualOn()) {
+    it.rule = rr;
+    if (+S.rule !== rr) {
+      S.rule = rr;
+      try { rvaSaveRuleSetting(rr); } catch (eR) {}
+    }
   }
   try {
     if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e0) {} }
@@ -9462,6 +9912,7 @@ function batchLoadBoard(it) {
     mv.forEach(function (m) { G.board[m.y][m.x] = m.c; });
     RVA.res = (it.analyzed && it.res) ? JSON.parse(JSON.stringify(it.res)) : {};
     RVA.pos = {}; RVA.run = false; RVA.stop = false; RVA.lastCompleted = !!it.analyzed;
+    if (rvaSanitizeRes()) { RVA.lastCompleted = false; RVA.everRan = false; }
     RVA.everRan = !!it.analyzed; RVA._openKey = '';
     RVA.hover = 0; RVA.hoverPart = ''; RVA.hoverSeries = ''; RVA.hoverText = '';
     RVA.vA = 0; RVA.vB = 0; RVA.rangeN = 0; RVA.rangeUser = false;
@@ -9476,6 +9927,8 @@ function batchLoadBoard(it) {
 }
 function batchHistWrite(it) {
   if (!HOST || !it) return;
+  // Trainer history is already SGF on disk and cannot be rewritten as TSV (that would overwrite the record); analysis results live in the local list.
+  if (it._trainerHist) return;
   it.date = it.date || batchDate();
   try { tellHost({ type: 'batchHistSave', name: it._histFile || batchFileBase(it), date: it.date, data: batchTsv(it) }); } catch (e) {}
 }
@@ -9506,6 +9959,7 @@ function batchMarkGameAnalyzed(src) {
   function apply(x) {
     if (!x || x === src || !batchSameEval(x, src)) return;
     x.analyzed = true;
+    x.ruleDefined = true;
     if (res) x.res = JSON.parse(JSON.stringify(res));
   }
   BATCH.items.forEach(apply);
@@ -9519,7 +9973,7 @@ function batchReconcileLists() {
     if (h.rule != null) return;
     for (var i = 0; i < BATCH.items.length; i++) {
       var x = BATCH.items[i];
-      if (x.rule == null) continue;
+      if (x.rule == null || !batchRuleKnown(x)) continue;
       if (batchNameKey(x.name) === batchNameKey(h.name) || batchSameGame(x, h)) {
         h.rule = x.rule; changed = true; break;
       }
@@ -9569,6 +10023,7 @@ function batchSyncSelected() {
   try { it.code = movesToCode(G.moves) || it.code; } catch (e0) {}
   it.res = JSON.parse(JSON.stringify(RVA.res));
   it.analyzed = true;
+  it.ruleDefined = true;
   it.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : (batchRuleVal(it) == null ? 0 : it.rule);
   if (BATCH.curHist) { it.date = BATCH.curHist.date; it._histFile = BATCH.curHist.name; }
   else it.date = it.date || batchDate();
@@ -9606,7 +10061,7 @@ function batchBoardHistory(force) {
     ? JSON.parse(JSON.stringify(RVA.res)) : null;
   var it = { name: BATCH.sessName, date: BATCH.sessDate, code: code,
     _mv: G.moves.map(function (m) { return [m.x, m.y, m.c]; }),
-    res: res, analyzed: !!res,
+    res: res, analyzed: !!res, ruleDefined: true,
     rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0 };
   try { tellHost({ type: 'batchHistSave', name: batchFileBase(it), date: it.date, data: batchTsv(it) }); } catch (e2) {}
 }
@@ -9626,32 +10081,50 @@ function batchExportOne(it) {
   if (!it) return;
   batchSaveCsv(batchFileBase(it) + '.csv', batchExportData(it));
 }
+function batchExportSgf(it) {
+  if (!it) return;
+  var mv = batchMoves(it);
+  if (!mv || !mv.length) { batchMsg(rvaT('bpSgfBad')); return; }
+  var name = batchFileBase(it) + '.sgf';
+  var data = sgfOfMoves(mv, batchRuleVal(it), it.name);
+  if (HOST) {
+    try { tellHost({ type: 'saveSgf', map: false, name: name, data: data }); } catch (e) {}
+  } else {
+    try {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([data], { type: 'application/x-go-sgf' }));
+      a.download = name; a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    } catch (e2) {}
+  }
+  batchMsg(rvaT('bpExportingSgf'));
+}
 // Merge several entries into one CSV (the host only accepts a .tsv extension for its own writer, so CSV goes through the save-file dialog).
 function batchExportMany(arr) {
   if (!arr || !arr.length) return;
   var data = arr.map(batchExportData).join('\r\n');
   var base = (S.lang === 'en' ? 'batch-export' : '全部导出') + '_' + batchNowName();
   batchSaveCsv(base + '.csv', data);
-  batchMsg((S.lang === 'en' ? 'Exporting ' : '正在导出 ') + arr.length +
-    (S.lang === 'en' ? ' games…' : ' 个已分析局面…'));
+  batchMsg(rvaT('bpExporting', { n: arr.length }));
 }
 function batchExportSelected() {
   var arr = BATCH.items.filter(function (it) { return BATCH.sel[it.id]; });
-  if (!arr.length) { batchMsg('请先选中要导出的条目'); return; }
+  if (!arr.length) { batchMsg(rvaT('bpSelectExport')); return; }
   if (arr.length === 1) { batchExportOne(arr[0]); return; }
   batchExportMany(arr);
 }
 function batchDeleteSelected() {
   var ids = Object.keys(BATCH.sel).filter(function (id) { return BATCH.sel[id]; });
-  if (!ids.length) { batchMsg('请先选中要删除的条目'); return; }
+  if (!ids.length) { batchMsg(rvaT('bpSelectDelete')); return; }
   ids.forEach(function (id) {
     var it = batchFind(id);
     if (!it) return;
-    if (HOST) try { tellHost({ type: 'batchHistDelete', date: it.date || batchDate(), name: batchFileBase(it) + '.tsv' }); } catch (e) {}
+    var hname = it._histFile || (batchFileBase(it) + '.tsv');
+    if (HOST) try { tellHost({ type: 'batchHistDelete', date: it._histDate || it.date || batchDate(), name: hname }); } catch (e) {}
   });
   BATCH.items = BATCH.items.filter(function (it) { return !BATCH.sel[it.id]; });
   BATCH.sel = {}; batchSave(); batchRender(); batchStartBtn();
-  batchMsg('已删除 ' + ids.length + ' 个条目');
+  batchMsg(rvaT('bpDeleted', { n: ids.length }));
 }
 function batchCopySelected() {
   var arr = BATCH.items.filter(function (it) { return BATCH.sel[it.id]; });
@@ -9659,7 +10132,7 @@ function batchCopySelected() {
   var txt = arr.map(function (it) { return batchExportData(it); }).join('\n');
   try { if (navigator.clipboard) navigator.clipboard.writeText(txt); } catch (e) {}
   if (HOST) try { tellHost({ type: 'copy', text: txt }); } catch (e2) {}
-  batchMsg('已复制 ' + arr.length + ' 个条目');
+  batchMsg(rvaT('bpCopied', { n: arr.length }));
 }
 function batchRenameInline(id) {
   var list = rvaEl('bpList');
@@ -9683,46 +10156,104 @@ function batchRenameInline(id) {
     else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
   };
 }
-function batchContextMenu(ev, id) {
+// One context menu for both ordinary and history entries, with the same six items.
+// While unanalysed, generate report is greyed out (paler and not clickable) and asks for analysis first.
+function batchMenuShow(ev, items, onAct) {
   var menu = rvaEl('bpMenu');
   if (!menu) return;
-  if (!BATCH.sel[id]) batchSelectOnly(id);
-  menu.innerHTML =
-    '<button type="button" data-act="rename">重命名</button>' +
-    '<button type="button" data-act="export">导出</button>' +
-    '<button type="button" data-act="report">导出分析报告</button>' +
-    '<button type="button" data-act="del">删除</button>' +
-    '<button type="button" data-act="copy">复制 (Ctrl+C)</button>';
-  menu.style.left = Math.min(ev.clientX, window.innerWidth - 180) + 'px';
-  menu.style.top = Math.min(ev.clientY, window.innerHeight - 180) + 'px';
+  var html = '';
+  items.forEach(function (it) {
+    var dis = !!it.disabled;
+    html += '<button type="button" data-act="' + batchEsc(it.act) + '"' +
+      (dis ? ' class="dis" disabled aria-disabled="true"' : '') +
+      (it.title ? ' title="' + batchEsc(it.title) + '"' : '') +
+      '>' + batchEsc(it.label) + '</button>';
+  });
+  menu.innerHTML = html;
+  menu.style.left = '0px'; menu.style.top = '0px';
   menu.classList.add('on');
+  var mw = menu.offsetWidth, mh = menu.offsetHeight;
+  menu.style.left = Math.max(4, Math.min(ev.clientX, window.innerWidth - mw - 6)) + 'px';
+  menu.style.top = Math.max(4, Math.min(ev.clientY, window.innerHeight - mh - 6)) + 'px';
   menu.onclick = function (e) {
-    var b = e.target.closest('button[data-act]');
-    if (!b) return;
-    var act = b.getAttribute('data-act');
+    var b = e.target && e.target.closest ? e.target.closest('button[data-act]') : null;
+    if (!b || b.disabled) return;
     menu.classList.remove('on');
-    if (act === 'rename') batchRenameInline(id);
+    onAct(b.getAttribute('data-act'));
+  };
+}
+function batchMenuReportItem(it) {
+  var ok = !!(it && it.analyzed);
+  return { act: 'report', label: rvaT('bpReport'), disabled: !ok, title: ok ? '' : rvaT('bpReportOff') };
+}
+function batchContextMenu(ev, id) {
+  var it = batchFind(id);
+  if (!it) return;
+  if (!BATCH.sel[id]) batchSelectOnly(id);
+  batchMenuShow(ev, [
+    { act: 'load', label: rvaT('bpLoadBoard') },
+    { act: 'rename', label: rvaT('bpRename') },
+    { act: 'copy', label: rvaT('bpCopy') },
+    { act: 'export', label: rvaT('bpExport') },
+    { act: 'sgf', label: rvaT('bpExportSgf') },
+    batchMenuReportItem(it),
+    { act: 'del', label: rvaT('bpDelete') }
+  ], function (act) {
+    if (act === 'load') { batchLoadBoard(it); batchStartBtn(); }
+    else if (act === 'rename') batchRenameInline(id);
     else if (act === 'export') batchExportSelected();
+    else if (act === 'sgf') batchExportSgf(it);
     else if (act === 'del') batchDeleteSelected();
     else if (act === 'copy') batchCopySelected();
     else if (act === 'report') {
-      var it = batchFind(id);
-      if (it) { batchLoadBoard(it); setTimeout(function () { try { rvaExportAnalysis(); } catch (e) {} }, 60); }
+      if (!it.analyzed) { batchMsg(rvaT('bpReportOff')); return; }
+      batchLoadBoard(it);
+      setTimeout(function () { try { rvaExportAnalysis(); } catch (e) {} }, 80);
     }
-  };
+  });
+}
+function batchHistMenu(ev, hid) {
+  var idx = batchHistIndex(hid);
+  var h = BATCH.histItems[idx];
+  if (!h) return;
+  if (!BATCH.histSel[hid]) { BATCH.histSel = {}; BATCH.histSel[hid] = 1; batchPaintSel(); }
+  batchMenuShow(ev, [
+    { act: 'load', label: rvaT('bpLoadBoard') },
+    { act: 'sgf', label: rvaT('bpExportSgf') },
+    { act: 'copy', label: rvaT('bpCopy') },
+    { act: 'csv', label: rvaT('bpExport') },
+    batchMenuReportItem(h),
+    { act: 'del', label: rvaT('bpDelete') }
+  ], function (act) {
+    if (act === 'load') { batchHistLoad(h.date, h.name); return; }
+    if (act === 'sgf') { batchHistExportSgf(h); return; }
+    if (act === 'del') { batchHistDeleteSel(); return; }
+    BATCH.histActionQueue = { date: h.date, name: h.name, act: act };
+    batchHistLoad(h.date, h.name);
+  });
+}
+function batchHistExportSgf(h) {
+  if (!h) return;
+  BATCH.sgfExportQueue = { date: h.date, name: h.name };
+  batchMsg(rvaT('bpExportingSgf'));
+  batchHistLoad(h.date, h.name);
 }
 function batchHistShow(on) {
   BATCH.hist = !!on;
   var ttl = rvaEl('bpTtl'), acts = rvaEl('bpActs'), norm = rvaEl('bpNormActs'),
       histB = rvaEl('bpHistBtn'), foot = rvaEl('bpFoot'), dateBar = rvaEl('bpDateBar');
-  if (ttl) ttl.textContent = on ? '历史' : '导入';
+  if (ttl) ttl.textContent = on ? rvaT('bpHistory') : rvaT('bpImport');
   if (acts) acts.hidden = !on;
   if (norm) norm.hidden = on;
-  if (histB) histB.textContent = on ? '返回' : '历史';
-  if (foot) foot.hidden = on;
+  if (histB) histB.textContent = on ? rvaT('bpBack') : rvaT('bpHistory');
   if (dateBar) dateBar.hidden = !on;
   batchDateClose();
+  if (foot) foot.hidden = !!on;               // History mode: the bottom bar shows no buttons (same as the old behaviour)
+  if (!on) BATCH.trainerOnly = false;
+  var tb = rvaEl('bpTrainerHist');
+  if (tb) tb.classList.toggle('on', !!BATCH.trainerOnly);
   if (on) {
+    BATCH.trainerSync = false; BATCH.trainerQ = []; BATCH.trainerCur = null;
     try { batchCodeShow(false); } catch (eC) {}
     try { batchBoardHistory(true); } catch (eBH) {}
     if (HOST) setTimeout(function () { try { tellHost({ type: 'batchHistList' }); } catch (e) {} }, 280);
@@ -9732,6 +10263,7 @@ function batchHistShow(on) {
     BATCH.histFilter = 'all';
     batchReconcileLists();
     batchRender();
+    setTimeout(batchSyncTrainerHist, 250);
   }
 }
 function batchSelectAll() {
@@ -9740,23 +10272,26 @@ function batchSelectAll() {
     batchHistFiltered().forEach(function (it) { BATCH.histSel[it.date + '/' + it.name] = 1; });
   } else {
     BATCH.sel = {};
-    BATCH.items.forEach(function (it) { BATCH.sel[it.id] = 1; });
+    BATCH.items.forEach(function (it) { if (batchVisibleItem(it)) BATCH.sel[it.id] = 1; });
   }
   batchPaintSel();
 }
 function batchClear() {
   if (!BATCH.items.length) return;
   BATCH.items = []; BATCH.sel = {}; batchSave(); batchRender(); batchStartBtn();
-  batchMsg('已清除列表');
+  batchMsg(rvaT('bpCleared'));
 }
 function batchSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function batchSelectFirstUnanalyzed() {
-  for (var i = 0; i < BATCH.items.length; i++) if (!BATCH.items[i].analyzed) return BATCH.items[i];
+  for (var i = 0; i < BATCH.items.length; i++) {
+    var it = BATCH.items[i];
+    if (!it.analyzed && batchVisibleItem(it)) return it;
+  }
   return null;
 }
 async function batchRun() {
   if (BATCH.running) return;
-  if (!BATCH.items.length) { batchMsg('列表为空'); return; }
+  if (!BATCH.items.length) { batchMsg(rvaT('bpListEmpty')); return; }
   BATCH.running = true; BATCH.pause = false; BATCH.paused = false;
   BATCH.items.forEach(function (x) { x.running = false; });
   batchStartBtn(); batchRender();
@@ -9767,7 +10302,7 @@ async function batchRun() {
     batchSelectOnly(it.id);
     batchLoadBoard(it);
     batchRender();
-    batchMsg('正在分析：' + it.name);
+    batchMsg(rvaT('bpAnalyzing', { name: it.name }));
     try {
       if (RVA.run) { RVA.stop = true; try { LocalAI.stopLane('main'); } catch (e0) {} }
       if (RVA.anaOpen) { try { rvaToggleAna(); } catch (e1) {} }
@@ -9776,6 +10311,7 @@ async function batchRun() {
       if (RVA.lastCompleted && RVA.res && Object.keys(RVA.res).length) {
         it.res = JSON.parse(JSON.stringify(RVA.res));
         it.analyzed = true;
+        it.ruleDefined = true;
         it.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : it.rule;
         it.date = it.date || batchDate();
         batchMarkGameAnalyzed(it);
@@ -9787,20 +10323,20 @@ async function batchRun() {
   }
   BATCH.items.forEach(function (x) { x.running = false; });
   BATCH.running = false; batchStartBtn(); batchRender();
-  batchMsg(BATCH.pause ? '已暂停，可继续分析' : '批量分析完成');
+  batchMsg(rvaT(BATCH.pause ? 'bpPaused' : 'bpDone'));
 }
 function batchToggleRun() {
   if (BATCH.running) {
     BATCH.pause = true; BATCH.paused = true;
     try { RVA.stop = true; LocalAI.stopLane('main'); } catch (e) {}
-    batchStartBtn(); batchMsg('正在暂停…'); return;
+    batchStartBtn(); batchMsg(rvaT('bpPausing')); return;
   }
   BATCH.paused = false;
   batchRun();
 }
 function batchHistLoad(date, name) {
   if (HOST) { try { tellHost({ type: 'batchHistRead', date: date, name: name }); } catch (e) {} }
-  batchMsg('正在读取历史：' + name);
+  batchMsg(rvaT('bpLoadingHist', { name: name }));
 }
 function batchHistDeleteSel() {
   var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
@@ -9810,11 +10346,11 @@ function batchHistDeleteSel() {
     if (!it || !HOST) return;
     try { tellHost({ type: 'batchHistDelete', date: it.date, name: it.name }); } catch (e) {}
   });
-  batchMsg('已请求删除 ' + ids.length + ' 个历史文件');
+  batchMsg(rvaT('bpHistDeleteReq', { n: ids.length }));
 }
 function batchHistExportSel() {
   var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
-  if (!ids.length) { batchMsg('请先选择历史条目'); return; }
+  if (!ids.length) { batchMsg(rvaT('bpSelectHist')); return; }
   BATCH.histExportQueue = ids.map(function (id) {
     var it = BATCH.histItems.filter(function (x) { return x.date + '/' + x.name === id; })[0];
     return it ? { date: it.date, name: it.name } : null;
@@ -9826,14 +10362,74 @@ function batchOnHost(d) {
   if (!d || !d.type) return;
   if (d.type === 'batchHistList') {
     BATCH.histItems = Array.isArray(d.items) ? d.items : [];
-    // When a history list has no rule field, first try to recognise it from suffixes in the filename such as '(Renju)'.
-    BATCH.histItems.forEach(function (h) {
-      if (h.rule == null) h.rule = batchRuleFromText(h.name || '');
-    });
+    // History files are not classified by name or content: no rule badge until analysed,
+    // and only then is the rule actually used written back to the entry.
     batchReconcileLists();
     if (BATCH.hist) batchRenderHist();
+    else if (BATCH.trainerSync) {
+      BATCH.trainerQ = BATCH.histItems.filter(function (h) {
+        return /^Trainer-/i.test(String(h.name || '')) && /\.sgf$/i.test(String(h.name || '')) &&
+          !batchHasTrainerHist(h);
+      });
+      BATCH.trainerInsert = 0;
+      batchTrainerSyncNext();
+    }
   } else if (d.type === 'batchHistText') {
-    var it = batchParseTsv(d.text, String(d.name || '').replace(/\.tsv$/i, ''));
+    var bname = String(d.name || '').replace(/\.(tsv|sgf)$/i, '');
+    var isSgf = /\.sgf$/i.test(d.name || '');
+    // The default list syncs trainer history: entries are read and added, the current board is left alone.
+    if (BATCH.trainerSync && BATCH.trainerCur &&
+        BATCH.trainerCur.date === d.date && BATCH.trainerCur.name === d.name) {
+      BATCH.trainerCur = null;
+      if (isSgf) {
+        var sgT = sgfParse(d.text);
+        if (sgT && sgT.moves.length && !batchHasTrainerHist(d)) {
+          var syncIt = { id: batchNewId(), name: bname, code: movesToCode(sgT.moves),
+            _mv: sgT.moves, res: null, analyzed: false, rule: sgT.rule, ruleDefined: true,
+            _trainerHist: true, _histFile: d.name, _histDate: d.date,
+            created: Date.now(), date: d.date || batchDate() };
+          // The queue runs newest to oldest: insert at 0, 1, 2... so entries synced in also read newest first.
+          BATCH.items.splice(BATCH.trainerInsert || 0, 0, syncIt);
+          BATCH.trainerInsert = (BATCH.trainerInsert || 0) + 1;
+          batchSave();
+          if (BATCH.open && !BATCH.hist) { batchRender(); batchStartBtn(); }
+        }
+      }
+      batchTrainerSyncNext();
+      return;
+    }
+    var nowRule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+    var trainerSgf = /^Trainer-/i.test(String(d.name || ''));
+    var it = null;
+    if (isSgf) {
+      var sg = sgfParse(d.text);
+      if (sg && sg.moves.length) {
+        it = { name: bname, code: movesToCode(sg.moves), _mv: sg.moves, res: null, analyzed: false,
+          // File and history imports do not guess the rule; only records saved by the trainer keep their own.
+          rule: trainerSgf ? sg.rule : nowRule,
+          ruleDefined: trainerSgf };
+      }
+    } else {
+      it = batchParseTsv(d.text, bname);
+      if (it) {
+        if (it.analyzed) {
+          if (it.rule == null) it.rule = nowRule;
+          it.ruleDefined = true;
+        } else {
+          it.rule = nowRule;
+          it.ruleDefined = false;
+        }
+      }
+    }
+    // Export as SGF in the context menu: load the record first, then let the user choose where to save
+    if (BATCH.sgfExportQueue && BATCH.sgfExportQueue.date === d.date && BATCH.sgfExportQueue.name === d.name) {
+      BATCH.sgfExportQueue = null;
+      if (it) {
+        try { tellHost({ type: 'saveSgf', map: false, name: bname + '.sgf',
+          data: sgfOfMoves(it._mv || parseCode(it.code), it.rule, bname) }); } catch (eS) {}
+      } else batchMsg(rvaT('bpSgfBad'));
+      return;
+    }
     if (BATCH.histExportQueue && BATCH.histExportQueue.length &&
         BATCH.histExportQueue[0].date === d.date && BATCH.histExportQueue[0].name === d.name) {
       var q = BATCH.histExportQueue.shift();
@@ -9844,9 +10440,49 @@ function batchOnHost(d) {
       }
       return;
     }
+    // Copy / export / generate report on a history entry: read the file first, then act.
+    var hq = BATCH.histActionQueue;
+    if (hq && hq.date === d.date && hq.name === d.name) {
+      BATCH.histActionQueue = null;
+      if (!it) { batchMsg(rvaT('bpHistBad', { name: d.name })); return; }
+      it.id = 'h:' + d.date + ':' + d.name;
+      it.name = bname || it.name;
+      it.date = d.date; it._histFile = d.name; it._histDate = d.date;
+      if (it.rule == null) it.rule = nowRule;
+      var hiR = null;
+      for (var zr = 0; zr < BATCH.histItems.length; zr++) {
+        var hzr = BATCH.histItems[zr];
+        if (hzr.date === d.date && hzr.name === d.name) { hiR = hzr; break; }
+      }
+      // A history file may not store its analysis (a trainer SGF for instance): prefer the results already in the list.
+      if (hiR && hiR.res && !it.res) {
+        it.res = JSON.parse(JSON.stringify(hiR.res));
+        it.analyzed = true;
+        if (it.rule == null && hiR.rule != null) it.rule = hiR.rule;
+      }
+      if (hq.act === 'copy') {
+        var cpTxt = batchExportData(it);
+        try { if (navigator.clipboard) navigator.clipboard.writeText(cpTxt); } catch (eCP) {}
+        if (HOST) try { tellHost({ type: 'copy', text: cpTxt }); } catch (eCP2) {}
+        batchMsg(rvaT('bpCopied', { n: 1 }));
+        return;
+      }
+      if (hq.act === 'csv') { batchExportOne(it); return; }
+      if (hq.act === 'report') {
+        if (!it.analyzed) { batchMsg(rvaT('bpReportOff')); return; }
+        if (hiR) {
+          hiR.analyzed = it.analyzed; hiR.rule = it.rule; hiR.code = it.code;
+          hiR._mv = it._mv; hiR.res = it.res ? JSON.parse(JSON.stringify(it.res)) : null;
+        }
+        batchLoadBoard(it);
+        if (BATCH.hist) batchRenderHist();
+        setTimeout(function () { try { rvaExportAnalysis(); } catch (eRPT) {} }, 120);
+        return;
+      }
+    }
     if (it) {
       it.id = 'h:' + d.date + ':' + d.name;
-      it.name = String(d.name || '').replace(/\.tsv$/i, '') || it.name;
+      it.name = bname || it.name;
       it.date = d.date;
       it._histFile = d.name;
       it._histDate = d.date;
@@ -9866,14 +10502,14 @@ function batchOnHost(d) {
       batchReconcileLists();
       batchLoadBoard(it);
       if (BATCH.hist) batchRenderHist();
-      batchMsg('已载入历史：' + d.name);
-    } else batchMsg('历史文件格式有误：' + d.name);
+      batchMsg(rvaT('bpHistLoaded', { name: d.name }));
+    } else batchMsg(rvaT('bpHistBad', { name: d.name }));
   } else if (d.type === 'batchHistDeleted') {
     if (d.ok) {
       BATCH.histItems = BATCH.histItems.filter(function (x) { return !(x.date === d.date && x.name === d.name); });
       delete BATCH.histSel[d.date + '/' + d.name];
       if (BATCH.hist) batchRenderHist();
-      batchMsg('已删除历史文件');
+      batchMsg(rvaT('bpHistDeleted'));
     }
   } else if (d.type === 'batchFolderPicked') {
     if (!d.path || !BATCH.exportQueue) { BATCH.exportQueue = null; return; }
@@ -9881,31 +10517,41 @@ function batchOnHost(d) {
     q2.forEach(function (it) {
       try { tellHost({ type: 'batchWriteToFolder', path: d.path, name: batchFileBase(it) + '.csv', data: batchExportData(it) }); } catch (e) {}
     });
-    batchMsg('正在导出 ' + q2.length + ' 个已分析局面…');
+    batchMsg(rvaT('bpExporting', { n: q2.length }));
   } else if (d.type === 'batchFileSaved') {
-    if (d.ok) batchMsg('已导出：' + (d.name || ''));
+    if (d.ok) batchMsg(rvaT('bpExported', { name: (d.name || '') }));
   } else if (d.type === 'batchHistSaved') {
-    if (!d.ok) batchMsg('历史保存失败：' + (d.name || ''));
+    if (!d.ok) batchMsg(rvaT('bpHistSaveFail', { name: (d.name || '') }));
   } else if (d.type === 'batchClip') {
-    if (BATCH.open) batchInsertCodeText(d.text || '');
+    if (BATCH.open) batchPasteText(d.text || '', !!d.auto, !!d.auto);
   } else if (d.type === 'tsvSaved') {
-    if (d.ok) batchMsg('CSV 已保存');
+    if (d.ok) batchMsg(rvaT('bpCsvSaved'));
+  } else if (d.type === 'sgfSaved') {
+    if (d.ok !== false) batchMsg(rvaT('bpSgfSaved', { name: d.name || '' }));
+    else batchMsg(rvaT('bpSgfBad'));
   }
 }
 function batchCodeShow(on) {
   var w = rvaEl('bpCodeWrap');
   if (!w) return;
-  w.classList.toggle('on', !!on);
+  on = !!on;
+  if (on !== BATCH.codeOpen && HOST) {
+    BATCH.codeOpen = on;
+    try { tellHost({ type: on ? 'batchClipWatchOn' : 'batchClipWatchOff' }); } catch (eW) {}
+  }
+  w.classList.toggle('on', on);
   var b = rvaEl('bpCodeBtn');
-  if (b) b.textContent = on ? '关闭代码' : '代码';
+  if (b) b.textContent = on ? rvaT('bpCodeClose') : rvaT('bpCode');
   var l = rvaEl('bpCodeLoad');
   if (l) l.style.display = on ? '' : 'none';
+  var p = rvaEl('bpCodePaste');
+  if (p) p.style.display = on ? '' : 'none';
   if (on) {
     var c = rvaEl('bpCodeIn');
     if (c) {
       var blk = c.lastElementChild;
       if (!blk) { blk = batchNewBlock(''); c.appendChild(blk); }
-      blk.focus();
+      batchFocusBlock(blk);
     }
   }
 }
@@ -9918,16 +10564,16 @@ function batchReadClipboard() {
   if (navigator.clipboard && navigator.clipboard.readText) {
     navigator.clipboard.readText().then(function (t) {
       batchInsertCodeText(t);
-    }).catch(function () { batchMsg('无法读取剪贴板，请重试'); });
-  } else batchMsg('当前环境不支持剪贴板读取');
+    }).catch(function () { batchMsg(rvaT('bpClipFail')); });
+  } else batchMsg(rvaT('bpClipNo'));
 }
-function batchCodeNewAfter(cb) {
+function batchCodeNewAfter(cb, noFocus) {
   var codeIn = rvaEl('bpCodeIn');
   if (!codeIn) return null;
   var nb = batchNewBlock('');
   if (cb && cb.nextSibling) codeIn.insertBefore(nb, cb.nextSibling);
   else codeIn.appendChild(nb);
-  try { nb.focus(); } catch (e) {}
+  if (!noFocus) batchFocusBlock(nb);
   return nb;
 }
 function batchSanitizeCode(raw, keepPartial) {
@@ -9960,17 +10606,27 @@ function batchSanitizeCode(raw, keepPartial) {
   }
   return out;
 }
-function batchInsertCodeText(txt) {
+function batchInsertCodeText(txt, quiet, noFocus) {
   var codeIn = rvaEl('bpCodeIn');
   if (!codeIn) return;
   var parts = String(txt || '').split(/\s+/).filter(Boolean);
   parts = parts.map(function (p) { return batchSanitizeCode(p, false); }).filter(Boolean);
-  if (!parts.length) { batchMsg('局面代码无效'); return; }
+  if (!parts.length) { if (!quiet) batchMsg(rvaT('bpCodeBad')); return; }
+  BATCH.lastClipText = String(txt || '');
+  BATCH.lastClipAt = Date.now();
   var cb = null;
   try {
-    cb = (document.activeElement && document.activeElement.closest)
-      ? document.activeElement.closest('.bp-cb') : null;
+    var sel = window.getSelection();
+    var node = sel && sel.anchorNode;
+    var el = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+    cb = (el && el.closest) ? el.closest('.bp-cb') : null;
   } catch (e0) {}
+  if (!cb) {
+    try {
+      cb = (document.activeElement && document.activeElement.closest)
+        ? document.activeElement.closest('.bp-cb') : null;
+    } catch (e1) {}
+  }
   if (!cb) cb = codeIn.lastElementChild;
   if (!cb) { cb = batchNewBlock(''); codeIn.appendChild(cb); }
   cb.textContent = parts.shift() || '';
@@ -9981,13 +10637,25 @@ function batchInsertCodeText(txt) {
     ref = nb;
   });
   // After pasting, automatically open the next empty chunk (previous chunk gets a sky-blue dashed outline), cursor left in the empty chunk
-  batchCodeNewAfter(ref);
-  batchMsg('已按空格/换行分成 ' + (parts.length + 1) + ' 块，按「加载」加入列表');
+  batchCodeNewAfter(ref, noFocus);
+  if (!quiet) batchMsg(rvaT('bpCodeSplit', { n: parts.length + 1 }));
+}
+// Host polling and the native paste can arrive together: de-duplicate briefly so the same code is not pasted twice.
+function batchPasteText(txt, quiet, noFocus) {
+  var s = String(txt == null ? '' : txt);
+  if (!s) return;
+  if (s === BATCH.lastClipText && Date.now() - BATCH.lastClipAt < 1200) return;
+  batchInsertCodeText(s, quiet, noFocus);
 }
 function rvaBatchInit() {
   var p = rvaEl('rvaBatchP');
   if (!p || BATCH._init) return;
   BATCH._init = true;
+  window.addEventListener('pagehide', function () {
+    if (BATCH.codeOpen && HOST) {
+      try { tellHost({ type: 'batchClipWatchOff' }); } catch (eU) {}
+    }
+  });
   p.innerHTML =
     '<div class="bp-top">' +
       '<div class="bp-src">' +
@@ -9995,6 +10663,7 @@ function rvaBatchInit() {
           '<span class="bp-src-btns" id="bpNormActs">' +
             '<button type="button" class="bp-btn bp-blue" id="bpFileBtn">文件</button>' +
             '<button type="button" class="bp-btn bp-blue" id="bpCodeBtn">代码</button>' +
+            '<button type="button" class="bp-btn bp-blue" id="bpCodePaste" style="display:none">粘贴</button>' +
             '<button type="button" class="bp-btn bp-blue" id="bpCodeLoad" style="display:none">加载</button>' +
           '</span>' +
           '<span class="bp-src-btns" id="bpActs" hidden>' +
@@ -10017,11 +10686,12 @@ function rvaBatchInit() {
     '<div class="bp-list" id="bpList" tabindex="0"></div>' +
     '<div class="bp-msg" id="bpMsg"></div>' +
     '<div class="bp-foot" id="bpFoot">' +
-      '<button type="button" class="bp-btn bp-blue" id="bpExpAll">全部导出</button><span class="grow"></span>' +
-      '<button type="button" class="bp-btn bp-blue" id="bpIndep">独立板块</button><span class="grow"></span>' +
-      '<button type="button" class="bp-btn bp-blue" id="bpSelAll">全选</button>' +
-      '<button type="button" class="bp-btn bp-blue" id="bpClear">清除</button></div>' +
-    '<input type="file" id="bpFileInput" multiple accept=".txt,.tsv,.csv,.json,text/plain,text/csv,application/json" style="display:none">' +
+      '<button type="button" class="bp-btn bp-blue" id="bpExpAll"></button>' +
+      '<button type="button" class="bp-btn bp-blue" id="bpTrainerHist"></button>' +
+      '<span class="bp-foot-r">' +
+        '<button type="button" class="bp-btn bp-blue" id="bpSelAll"></button>' +
+        '<button type="button" class="bp-btn bp-blue" id="bpClear"></button></span></div>' +
+    '<input type="file" id="bpFileInput" multiple accept=".txt,.tsv,.csv,.json,.sgf,text/plain,text/csv,application/json" style="display:none">' +
     '<div class="bp-menu" id="bpMenu"></div>';
   var codeIn = rvaEl('bpCodeIn');
   if (codeIn) {
@@ -10050,7 +10720,7 @@ function rvaBatchInit() {
         batchCodeNewAfter(cb);
       } else if (e.key === 'Backspace' && !cb.textContent) {
         var prev = cb.previousElementSibling;
-        if (prev) { e.preventDefault(); cb.remove(); prev.focus(); }
+        if (prev) { e.preventDefault(); cb.remove(); batchFocusBlock(prev); }
       }
     });
     codeIn.addEventListener('paste', function (e) {
@@ -10059,7 +10729,21 @@ function rvaBatchInit() {
       try { txt = (e.clipboardData || window.clipboardData).getData('text'); } catch (eP) {}
       e.preventDefault();
       if (!txt) return;
-      batchInsertCodeText(txt);
+      batchPasteText(txt);
+    });
+    // Fallback: when focus is not inside the code block (on a button after opening the panel, say), Ctrl+V still routes the text into the code box.
+    document.addEventListener('paste', function (e) {
+      if (!BATCH.open || e.defaultPrevented) return;
+      var w = rvaEl('bpCodeWrap');
+      if (!w || !w.classList.contains('on')) return;
+      var t = e.target;
+      if (t && t.closest && (t.closest('#bpCodeIn') || t.closest('#bpList'))) return;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      var txt = '';
+      try { txt = (e.clipboardData || window.clipboardData).getData('text'); } catch (eP2) {}
+      if (!txt) return;
+      e.preventDefault();
+      batchPasteText(txt);
     });
     // Fallback: when the browser's native paste has already put text into a chunk (possibly with spaces/newlines), split into chunks automatically
     codeIn.addEventListener('input', function (e) {
@@ -10129,10 +10813,10 @@ function rvaBatchInit() {
       if (nm && el) { e.preventDefault(); batchRenameInline(el.getAttribute('data-id')); }
     });
     list.addEventListener('contextmenu', function (e) {
-      if (BATCH.hist) return;
       var el = e.target.closest('.bp-item');
       if (!el) return;
       e.preventDefault();
+      if (BATCH.hist) { batchHistMenu(e, el.getAttribute('data-hid')); return; }
       batchContextMenu(e, el.getAttribute('data-id'));
     });
     list.addEventListener('dragover', function (e) { e.preventDefault(); list.classList.add('drop'); });
@@ -10192,7 +10876,8 @@ function rvaBatchInit() {
     batchCodeShow(!(w && w.classList.contains('on')));
   });
   onId('bpCodeLoad', batchCodeAddAll);
-  onId('bpHistBtn', function () { batchHistShow(!BATCH.hist); });
+  onId('bpCodePaste', batchReadClipboard);
+  onId('bpHistBtn', function () { BATCH.trainerOnly = false; batchHistShow(!BATCH.hist); });
   onId('bpDateBtn', function (e) {
     if (e) { e.preventDefault(); e.stopPropagation(); }
     var p = rvaEl('bpDatePop');
@@ -10202,7 +10887,9 @@ function rvaBatchInit() {
   var dp = rvaEl('bpDatePop');
   if (dp) dp.onclick = function (e) {
     var b = e.target && e.target.closest ? e.target.closest('.bp-dopt') : null;
-    if (b) batchDatePick(b.getAttribute('data-dv'));
+    if (!b) return;
+    e.stopPropagation();   // Choosing trainer history keeps the dropdown open so a date can be stacked on top of it
+    batchDatePick(b.getAttribute('data-dv'));
   };
   document.addEventListener('click', function (e) {
     var w = rvaEl('bpDateWrap');
@@ -10215,11 +10902,18 @@ function rvaBatchInit() {
   onId('bpSelAll', batchSelectAll);
   onId('bpExpAll', function () {
     var arr = BATCH.items.filter(function (it) { return it.analyzed; });
-    if (!arr.length) { batchMsg('没有已分析的条目'); return; }
+    if (!arr.length) { batchMsg(rvaT('bpNoAnalyzed')); return; }
     batchExportMany(arr);
   });
   onId('bpClear', batchClear);
   onId('bpIndep', function () { rvaIndepToggle(); });
+  onId('bpTrainerHist', function () {
+    // A filter inside the default list, without switching to history; trainer history is interleaved with the other entries.
+    BATCH.trainerOnly = !BATCH.trainerOnly;
+    var tb = rvaEl('bpTrainerHist');
+    if (tb) tb.classList.toggle('on', !!BATCH.trainerOnly);
+    if (BATCH.hist) batchRenderHist(); else batchRender();
+  });
   var fi = rvaEl('bpFileInput');
   if (fi) fi.onchange = function () { batchImportFiles(fi.files); fi.value = ''; };
   var startB = rvaEl('rvaBatchStart');
@@ -10246,12 +10940,7 @@ function rvaBatchInit() {
     });
   } catch (e) {}
   batchLoadPref();
-  batchRender();
-  batchStartBtn();
-  var ib0 = rvaEl('bpIndep');
-  if (ib0) ib0.textContent = RVA.indep ? rvaT('indepCancel') : rvaT('indep');
-  var bb0 = rvaEl('rvaBatchBtn');
-  if (bb0) bb0.textContent = BATCH.open ? rvaT('batchCancel') : rvaT('batch');
+  batchApplyLang();
 }
 function batchIndex(id) {
   for (var i = 0; i < BATCH.items.length; i++) if (BATCH.items[i].id === id) return i;
@@ -10271,15 +10960,16 @@ function batchAddCode(text) {
     var mv = [];
     try { mv = parseCode(c) || []; } catch (e) {}
     if (mv.length) add.push({ id: batchNewId(), name: batchLimitName(batchNowName()),
-      code: c, _mv: mv, res: null, analyzed: false,
+      code: c, _mv: mv, res: null, analyzed: false, ruleDefined: false,
       rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
       created: Date.now(), date: batchDate() });
   });
-  if (!add.length) { batchMsg('局面代码无效'); return; }
-  if (BATCH.items.length + add.length > 500) { batchMsg('局面代码数量过多（最多 500 个）'); return; }
-  add.forEach(function (it) { it.name = batchUniqueName(it.name); BATCH.items.push(it); batchHistWrite(it); });
+  if (!add.length) { batchMsg(rvaT('bpCodeBad')); return; }
+  if (BATCH.items.length + add.length > 500) { batchMsg(rvaT('bpTooManyImport')); return; }
+  add.forEach(function (it) { it.name = batchUniqueName(it.name); batchHistWrite(it); });
+  BATCH.items = add.concat(BATCH.items);
   BATCH.hist = false; batchSave(); batchRender(); batchStartBtn();
-  batchMsg('已加入 ' + add.length + ' 个局面');
+  batchMsg(rvaT('bpAdded', { n: add.length }));
 }
 function batchCodeAddAll() {
   var codeIn = rvaEl('bpCodeIn');
@@ -10289,12 +10979,12 @@ function batchCodeAddAll() {
     var c = batchSanitizeCode(b.textContent, false);
     if (c) txt.push(c);
   });
-  if (!txt.length) { batchMsg('局面代码无效'); return; }
+  if (!txt.length) { batchMsg(rvaT('bpCodeBad')); return; }
   batchAddCode(txt.join(' '));
   codeIn.innerHTML = '';
   var nb = batchNewBlock('');
   codeIn.appendChild(nb);
-  try { nb.focus(); } catch (e) {}
+  batchFocusBlock(nb);
 }
 
 // Trend chart for export (a separate high-resolution white-background canvas, bars / curve follow the user's current choice)
@@ -10507,6 +11197,409 @@ function rvaExportChartPng(en) {
   }
 }
 
+// ======================= game quality: the text model library =======================
+// Following public evaluation practice (Rapfi / RenjuNet / KataGo / Lichess), this project uses:
+// 1. win-rate loss against the engine's best move as the objective scale;
+// 2. six grades: best / excellent / good / inaccuracy / mistake / blunder;
+// 3. accuracy from an exponential-decay model, ignoring final moves, forbidden moves and invalid scores;
+// 4. report prose assembled from grade + phase + position templates, so it reads well and repeats exactly.
+var RVA_REP_GRADES = [
+  { key: 'great',      zh: '极佳',   en: 'Great',      color: '1E9E5A', max: 0.005 },
+  { key: 'excellent',  zh: '优秀',   en: 'Excellent',  color: '2E86C1', max: 0.02  },
+  { key: 'good',       zh: '良好',   en: 'Good',       color: '5B7A99', max: 0.05  },
+  { key: 'inaccuracy', zh: '不精确', en: 'Inaccuracy', color: 'C9A227', max: 0.10  },
+  { key: 'mistake',    zh: '失误',   en: 'Mistake',    color: 'D97706', max: 0.20  },
+  { key: 'blunder',    zh: '败着',   en: 'Blunder',    color: 'C0392B', max: 1e9   }
+];
+var RVA_REP_QLOSS = { best: 0, good: 0.03, inacc: 0.07, mistake: 0.15,
+                      blunder: 0.25, severe: 0.40, losing: 0.60 };
+var RVA_REP_TEXT = {
+  grade: {
+    great: {
+      zh: ['与引擎首选一致，是当前局面下的最优落点。',
+           '这一手几乎不损失胜率，攻防转换非常干净。',
+           '落点精准，既补强了自身形状，也限制了对手的反击。'],
+      en: ['Matches the engine\'s top choice — the optimal move.',
+           'Almost no win-rate loss; clean attacking and defensive transition.',
+           'A precise move that strengthens the shape and limits counterplay.']
+    },
+    excellent: {
+      zh: ['接近引擎首选，思路清晰，只留下很小的改进空间。',
+           '质量很高的一手，基本保持了局面的主动权。'],
+      en: ['Close to the engine\'s top choice with only a tiny margin left.',
+           'A high-quality move that keeps the initiative.']
+    },
+    good: {
+      zh: ['方向正确，虽然不如引擎首选精确，但没有明显损失。',
+           '稳健的一手，局面仍在可控范围内。'],
+      en: ['The right direction; not the top move, but no real damage.',
+           'A steady move that keeps the position under control.']
+    },
+    inaccuracy: {
+      zh: ['略有瑕疵：没有抓住更好的选择，优势被削薄。',
+           '方向不算错，但细节处理不够精确。'],
+      en: ['A small flaw: a better option was available.',
+           'The idea is not wrong, but the details are imprecise.']
+    },
+    mistake: {
+      zh: ['明显的失误，让对手获得了可观的胜率回报。',
+           '这一手低估了对手的反击，局面开始倾斜。'],
+      en: ['A clear mistake that gives the opponent a meaningful win-rate gain.',
+           'Underestimates the counterattack; the position starts to tilt.']
+    },
+    blunder: {
+      zh: ['严重的败着，胜率损失很大，局面因此急转直下。',
+           '关键局面出现致命疏漏，此前的努力被大幅抵消。'],
+      en: ['A severe blunder with a large win-rate loss; the game turns sharply.',
+           'A critical oversight that erases much of the earlier work.']
+    }
+  },
+  phase: {
+    opening: {
+      zh: ['开局阶段双方主要争夺外势与中央控制，落子相对规范。',
+           '开局以定式与形状为主，双方都在试探对方的方向。'],
+      en: ['The opening focuses on influence and central control.',
+           'Both sides develop shapes and probe each other\'s plans.']
+    },
+    middle: {
+      zh: ['中盘攻防转换最激烈，活三、冲四与禁手威胁交织。',
+           '中盘是力量与计算的较量，任何缓手都会被放大。'],
+      en: ['The middlegame is the sharpest phase, with threes, fours and forbidden-move threats.',
+           'The middlegame is a contest of calculation; slow moves get punished.']
+    },
+    endgame: {
+      zh: ['收官阶段每一步都接近强制，细节处理决定最终结果。',
+           '收官以精确计算为主，次序错误会直接改变胜负。'],
+      en: ['The endgame is nearly forcing; details decide the result.',
+           'The endgame is about precise calculation; move order matters.']
+    }
+  },
+  situation: {
+    leading: {
+      zh: ['领先时最需要的是稳住节奏，避免无谓的复杂化。',
+           '优势局面下，简化与兑现比冒险更重要。'],
+      en: ['When ahead, keep the rhythm and avoid unnecessary complications.',
+           'With an advantage, simplifying and converting matters more than taking risks.']
+    },
+    balanced: {
+      zh: ['均势局面下，谁先找到有效威胁，谁就能掌握主动。',
+           '双方机会接近，耐心与计算深度决定走向。'],
+      en: ['In a balanced position, the first effective threat takes the initiative.',
+           'With chances balanced, patience and depth of calculation decide.']
+    },
+    trailing: {
+      zh: ['落后时需要制造复杂局面，用连续威胁寻找翻盘机会。',
+           '劣势下不能被动防守，必须主动寻找反击资源。'],
+      en: ['When behind, create complications and look for forcing counterplay.',
+           'In a worse position, passive defence is not enough; seek active resources.']
+    }
+  },
+  opening: {
+    direct: {
+      zh: ['直止开局通常更强调直线方向的压制与借力，双方围绕中央形状展开。',
+           '直止开局的中心在于直线连接与借力，先手往往主动塑造外势。'],
+      en: ['Direct openings emphasise vertical/horizontal pressure and coordinated shapes.',
+           'Direct openings focus on line connections; Black usually shapes the influence.']
+    },
+    indirect: {
+      zh: ['斜止开局通常更强调斜线方向的连接与转换，攻防节奏更灵活。',
+           '斜止开局的重心在斜线转换，局面往往更早进入中盘战斗。'],
+      en: ['Indirect openings emphasise diagonal connections and flexible transitions.',
+           'Indirect openings often enter middlegame fighting earlier.']
+    },
+    unknown: {
+      zh: ['前 3 手未构成官方 26 开局，属于自由开局；报告按实际局面评估。',
+           '自由开局没有固定定式，开局优劣主要看后续的形状与先手利用。'],
+      en: ['The first three moves are not an official 26 opening; the report evaluates the actual position.',
+           'A free opening has no fixed pattern; shape and initiative decide the early stage.']
+    }
+  },
+  advice: {
+    high: {
+      zh: ['整体发挥稳定，准确率很高；下一步可以加强开局定式的广度与中盘算杀深度。',
+           '局面判断与细节处理都在线，建议通过高难度 VCF/VCT 题继续打磨计算力。'],
+      en: ['Very consistent and accurate; next, broaden opening knowledge and deepen tactical calculation.',
+           'Good judgement and details; keep sharpening calculation with harder VCF/VCT puzzles.']
+    },
+    mid: {
+      zh: ['整体发挥中规中矩，关键手的选择还可以更严谨；建议复盘每次失误前的候选点。',
+           '准确率尚可，但波动来自少数关键手；重点训练「先算威胁、再选落点」的习惯。'],
+      en: ['Solid overall, but key-move selection can be stricter; review the candidate points before each mistake.',
+           'Reasonable accuracy with a few costly moves; train the habit of checking threats first.']
+    },
+    low: {
+      zh: ['本局失误偏多，建议先把节奏放慢：每手至少检查对手的活三、冲四与禁手。',
+           '准确率偏低，说明计算或局面判断出现断点；从简单杀棋题库开始重建稳定性。'],
+      en: ['Too many errors this game; slow down and check the opponent\'s threes, fours and forbidden points.',
+           'Low accuracy suggests gaps in calculation or judgement; rebuild consistency with basic tactics.']
+    }
+  }
+};
+function rvaRepPick(arr, seed) {
+  if (!arr || !arr.length) return '';
+  return arr[Math.abs(seed | 0) % arr.length];
+}
+function rvaRepFill(s, v) {
+  return String(s == null ? '' : s).replace(/\{(\w+)\}/g, function (m, k) {
+    return (v && v[k] != null) ? String(v[k]) : m;
+  });
+}
+function rvaRepGradeMeta(key) {
+  for (var i = 0; i < RVA_REP_GRADES.length; i++) if (RVA_REP_GRADES[i].key === key) return RVA_REP_GRADES[i];
+  return null;
+}
+function rvaRepGradeName(key) {
+  var g = rvaRepGradeMeta(key);
+  return g ? rvaRepT(g.zh, g.en) : '—';
+}
+function rvaRepGradeColor(key) {
+  var g = rvaRepGradeMeta(key);
+  return g ? g.color : '777777';
+}
+function rvaRepPct(v, digits) {
+  if (v == null || !isFinite(v)) return '—';
+  return (v * 100).toFixed(digits == null ? 1 : digits) + '%';
+}
+function rvaRepSignedPct(v, digits) {
+  if (v == null || !isFinite(v)) return '—';
+  return (v >= 0 ? '+' : '') + (v * 100).toFixed(digits == null ? 1 : digits) + '%';
+}
+function rvaRepPhaseOf(i, n) {
+  var op = Math.min(10, Math.max(3, Math.round(n * 0.25)));
+  var eg = Math.max(3, Math.round(n * 0.15));
+  if (i <= op) return 'opening';
+  if (i > n - eg) return 'endgame';
+  return 'middle';
+}
+function rvaRepPhaseName(p) {
+  if (p === 'opening') return rvaRepT('开局', 'Opening');
+  if (p === 'endgame') return rvaRepT('收官', 'Endgame');
+  return rvaRepT('中盘', 'Middlegame');
+}
+function rvaRepMove(i) {
+  var m = G.moves[i - 1];
+  if (!m) return null;
+  var d = RVA.res[i] || null;
+  var pj = rvaPrevSameIdx(i, m.c);
+  var prevD = pj ? (RVA.res[pj] || null) : null;
+  var mv = rvaMoverVal(d, m);
+  var mvp = prevD ? rvaMoverVal(prevD, G.moves[pj - 1]) : { wr: null, ev: null };
+  var preBlack = (i > 1 && RVA.res[i - 1] && typeof RVA.res[i - 1].wr === 'number' && isFinite(RVA.res[i - 1].wr))
+    ? RVA.res[i - 1].wr : null;
+  var postBlack = (d && typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
+  var loss = null;
+  if (d && typeof d.lossWr === 'number' && isFinite(d.lossWr)) loss = Math.max(0, d.lossWr);
+  else if (d && d.quality && RVA_REP_QLOSS[d.quality] != null) loss = RVA_REP_QLOSS[d.quality];
+  else if (mvp.wr != null && mv.wr != null) loss = Math.max(0, mvp.wr - mv.wr);
+  var grade = '';
+  if (d) {
+    if (d.forbid) grade = 'blunder';
+    else if (d.forced) grade = 'great';
+    else if (d.terminal) grade = (d.terminal === m.c) ? 'great' : 'blunder';
+    else if (d.ended) grade = '';
+    else if (loss != null) {
+      for (var gi = 0; gi < RVA_REP_GRADES.length; gi++) {
+        if (loss <= RVA_REP_GRADES[gi].max) { grade = RVA_REP_GRADES[gi].key; break; }
+      }
+    }
+  }
+  var bestX = (d && d.bestX >= 0) ? d.bestX : -1;
+  var bestY = (d && d.bestY >= 0) ? d.bestY : -1;
+  return { i: i, m: m, d: d, loss: loss, grade: grade,
+    wrBlackPre: preBlack, wrBlackPost: postBlack,
+    wrPre: (preBlack == null ? null : (m.c === 1 ? preBlack : 1 - preBlack)),
+    wrPost: mv.wr, evPost: mv.ev,
+    bestWr: (d && typeof d.bestWr === 'number' && isFinite(d.bestWr)) ? d.bestWr : null,
+    playedWr: (d && typeof d.playedWr === 'number' && isFinite(d.playedWr)) ? d.playedWr : null,
+    bestX: bestX, bestY: bestY,
+    bestTxt: (bestX >= 0 && bestY >= 0) ? coordName(bestX, bestY).toUpperCase() : '',
+    line: d && d.pv ? d.pv : '',
+    phase: rvaRepPhaseOf(i, G.moves.length) };
+}
+function rvaRepResult() {
+  var n = G.moves.length;
+  var end = rvaGameEndAt(n);
+  var lastD = null;
+  for (var i = n; i >= 1; i--) {
+    if (RVA.res[i] && typeof RVA.res[i].wr === 'number' && isFinite(RVA.res[i].wr)) {
+      lastD = RVA.res[i]; break;
+    }
+  }
+  var finalWr = lastD ? lastD.wr : null;
+  var finalEv = lastD ? lastD.ev : null;
+  if (end) {
+    var m = G.moves[end.pos - 1] || null;
+    var xy = m ? coordName(m.x, m.y).toUpperCase() : '-';
+    if (end.kind === 'five') {
+      return { winner: end.winner, kind: 'five', pos: end.pos, xy: xy, finalWr: finalWr, finalEv: finalEv,
+        zh: '第 ' + end.pos + ' 手，' + (end.winner === 1 ? '黑方' : '白方') + ' ' + xy + ' 形成五连，' +
+            (end.winner === 1 ? '黑方' : '白方') + '获胜。',
+        en: 'Move ' + end.pos + ': ' + (end.winner === 1 ? 'Black' : 'White') + ' plays ' + xy +
+            ' and completes five in a row; ' + (end.winner === 1 ? 'Black' : 'White') + ' wins.' };
+    }
+    if (end.kind === 'forbidloss') {
+      var fx = (end.fx >= 0) ? coordName(end.fx, end.fy).toUpperCase() : '-';
+      var fname = (end.forbid === 'multi') ? rvaRepT('多个成五点', 'multiple five points')
+                                           : rvaRepForbid(end.forbid);
+      return { winner: 2, kind: 'forbidloss', pos: end.pos, xy: xy, finalWr: finalWr, finalEv: finalEv,
+        zh: '第 ' + end.pos + ' 手白方 ' + xy + ' 抓禁手：黑方唯一防点 ' + fx + ' 为' + fname +
+            '，黑方判负，白方胜。',
+        en: 'Move ' + end.pos + ': White plays ' + xy + ' and catches a forbidden move; Black\'s only block ' +
+            fx + ' is a ' + fname + '; White wins.' };
+    }
+    return { winner: 2, kind: end.kind, pos: end.pos, xy: xy, finalWr: finalWr, finalEv: finalEv,
+      zh: '第 ' + end.pos + ' 手黑方 ' + xy + ' 走出' + rvaRepForbid(end.kind) +
+          '，按连珠规则判负，白方胜。',
+      en: 'Move ' + end.pos + ': Black plays ' + xy + ' and makes a ' + rvaRepForbid(end.kind) +
+          '; Black loses by the rule, White wins.' };
+  }
+  var w = (finalWr == null) ? 0 : (finalWr >= 0.5 ? 1 : 2);
+  return { winner: w, kind: 'unfinished', pos: n, xy: '', finalWr: finalWr, finalEv: finalEv,
+    zh: '下至第 ' + n + ' 手仍未分胜负' + (finalWr == null ? '。' : '；当前黑方胜率 ' + rvaWinTxt(finalWr) +
+        '，' + (finalWr >= 0.5 ? '黑方' : '白方') + '更被看好。'),
+    en: n + ' moves played without a decided result' + (finalWr == null ? '.' : '; Black win rate ' +
+        rvaWinTxt(finalWr) + ', ' + (finalWr >= 0.5 ? 'Black' : 'White') + ' is favoured.') };
+}
+function rvaRepBuild() {
+  var n = G.moves.length;
+  var model = { n: n, moves: [], analyzed: 0,
+    counts: { 1: {}, 2: {} }, scored: { 1: 0, 2: 0 }, lossSum: { 1: 0, 2: 0 },
+    lossSq: { 1: 0, 2: 0 }, good: { 1: 0, 2: 0 }, graded: { 1: 0, 2: 0 },
+    phases: { opening: { moves: [] }, middle: { moves: [] }, endgame: { moves: [] } },
+    swings: [], keyMoves: [], leadChanges: 0, minBlack: null, maxBlack: null };
+  RVA_REP_GRADES.forEach(function (g) {
+    model.counts[1][g.key] = 0; model.counts[2][g.key] = 0;
+  });
+  for (var i = 1; i <= n; i++) {
+    var s = rvaRepMove(i);
+    if (!s) continue;
+    model.moves.push(s);
+    if (s.d) model.analyzed++;
+    if (s.grade) {
+      model.counts[s.m.c][s.grade]++;
+      model.graded[s.m.c]++;
+    }
+    var dead = (s.bestWr != null && (s.bestWr <= 0.02 || s.bestWr >= 0.98));
+    var skip = !s.grade || !s.d || s.d.forbid || s.d.forced || s.d.terminal || s.d.ended || dead;
+    if (!skip && s.loss != null) {
+      model.scored[s.m.c]++;
+      model.lossSum[s.m.c] += s.loss;
+      model.lossSq[s.m.c] += s.loss * s.loss;
+      if (s.grade === 'great' || s.grade === 'excellent' || s.grade === 'good') model.good[s.m.c]++;
+    }
+    if (s.wrBlackPost != null) {
+      if (model.minBlack == null || s.wrBlackPost < model.minBlack) model.minBlack = s.wrBlackPost;
+      if (model.maxBlack == null || s.wrBlackPost > model.maxBlack) model.maxBlack = s.wrBlackPost;
+    }
+    if (s.loss != null && s.loss >= 0.05) model.swings.push(s);
+    model.phases[s.phase].moves.push(s);
+  }
+  var lastLead = 0;
+  model.moves.forEach(function (s) {
+    if (s.wrBlackPost == null) return;
+    var lead = s.wrBlackPost >= 0.5 ? 1 : 2;
+    if (lastLead && lead !== lastLead) model.leadChanges++;
+    lastLead = lead;
+  });
+  model.swings.sort(function (a, b) { return (b.loss || 0) - (a.loss || 0); });
+  model.keyMoves = model.swings.slice(0, 6);
+  return model;
+}
+function rvaRepSide(model, side) {
+  var sc = model.scored[side];
+  var avg = sc ? model.lossSum[side] / sc : null;
+  var sd = null;
+  if (sc) {
+    var v = Math.max(0, model.lossSq[side] / sc - avg * avg);
+    sd = Math.sqrt(v);
+  }
+  var acc = (avg == null) ? null : Math.max(0, Math.min(100, 100 * Math.exp(-2.6 * avg)));
+  var goodRate = sc ? model.good[side] / sc : null;
+  var rating = (acc == null) ? null : Math.round(800 + 2500 * Math.pow(acc / 100, 1.4));
+  var tier, tierEn;
+  if (acc == null) { tier = '—'; tierEn = '—'; }
+  else if (acc >= 94) { tier = '职业级'; tierEn = 'Professional'; }
+  else if (acc >= 88) { tier = '大师级'; tierEn = 'Master'; }
+  else if (acc >= 80) { tier = '准大师'; tierEn = 'Candidate master'; }
+  else if (acc >= 70) { tier = '业余高级'; tierEn = 'Advanced amateur'; }
+  else if (acc >= 60) { tier = '业余中级'; tierEn = 'Intermediate amateur'; }
+  else if (acc >= 50) { tier = '业余初级'; tierEn = 'Beginner amateur'; }
+  else { tier = '入门'; tierEn = 'Novice'; }
+  return { side: side, scored: sc, avg: avg, sd: sd, acc: acc, goodRate: goodRate,
+    rating: rating, tier: tier, tierEn: tierEn };
+}
+function rvaRepPhaseSummary(model, p, en) {
+  var arr = model.phases[p].moves;
+  if (!arr.length) return '';
+  var first = arr[0], last = arr[arr.length - 1];
+  var start = (first.wrBlackPre == null) ? 0.5 : first.wrBlackPre;
+  var end = (last.wrBlackPost == null) ? start : last.wrBlackPost;
+  var delta = end - start;
+  var trend = en
+    ? (delta >= 0.15 ? 'Black clearly expanded the advantage'
+      : delta >= 0.05 ? 'Black gained a slight upper hand'
+      : delta <= -0.15 ? 'White clearly expanded the advantage'
+      : delta <= -0.05 ? 'White gained a slight upper hand'
+      : 'the position stayed balanced')
+    : (delta >= 0.15 ? '黑方明显扩大优势'
+      : delta >= 0.05 ? '黑方略占上风'
+      : delta <= -0.15 ? '白方明显扩大优势'
+      : delta <= -0.05 ? '白方略占上风'
+      : '双方基本均势');
+  var worst = null;
+  arr.forEach(function (s) {
+    if (s.loss != null && (!worst || s.loss > worst.loss)) worst = s;
+  });
+  var worstTxt = '';
+  if (worst && worst.loss >= 0.05) {
+    worstTxt = en
+      ? ' The biggest swing was move ' + worst.i + ' (' + (worst.m.c === 1 ? 'Black' : 'White') +
+        ' ' + coordName(worst.m.x, worst.m.y).toUpperCase() + ', ' + rvaRepGradeName(worst.grade) +
+        ', loss ' + rvaRepPct(worst.loss) + ').'
+      : '本阶段最大波动出现在第 ' + worst.i + ' 手（' + (worst.m.c === 1 ? '黑' : '白') + ' ' +
+        coordName(worst.m.x, worst.m.y).toUpperCase() + '，' + rvaRepGradeName(worst.grade) +
+        '，胜率损失 ' + rvaRepPct(worst.loss) + '）。';
+  }
+  var range = first.i + '–' + last.i;
+  var tmpl = en
+    ? '{phase} (moves ' + range + '): Black win rate {a} → {b}, {trend}.{worst}'
+    : '{phase}（' + range + ' 手）：黑方胜率 {a} → {b}，{trend}。{worst}';
+  return rvaRepFill(tmpl, { phase: rvaRepPhaseName(p), a: rvaRepPct(start), b: rvaRepPct(end),
+    trend: trend, worst: worstTxt });
+}
+function rvaRepMoveComment(s, en) {
+  if (!s || !s.d) return en ? 'Not analyzed.' : '未分析。';
+  var g = s.grade ? rvaRepPick(RVA_REP_TEXT.grade[s.grade][en ? 'en' : 'zh'], s.i * 7 + s.m.c) : '';
+  var extra = '';
+  if (s.d.terminal && s.d.terminal === s.m.c) {
+    extra = en ? ' This move completes five and ends the game.' : '这一手完成五连，直接结束对局。';
+  } else if (s.d.forced) {
+    extra = en ? ' White catches a forbidden move and wins.' : '白方抓禁手成功，黑方判负。';
+  } else if (s.d.forbid) {
+    extra = en ? ' Black makes a forbidden move and loses by the rule.' : '黑方走出禁手，按规则判负。';
+  } else if (s.loss != null && s.loss >= 0.05 && s.bestTxt) {
+    extra = en ? ' The engine preferred ' + s.bestTxt + ' (win-rate loss ' + rvaRepPct(s.loss) + ').'
+               : '引擎更推荐 ' + s.bestTxt + '（胜率损失 ' + rvaRepPct(s.loss) + '）。';
+  }
+  var phase = rvaRepPick(RVA_REP_TEXT.phase[s.phase][en ? 'en' : 'zh'], s.i * 11 + 3);
+  var sit = rvaRepPick(RVA_REP_TEXT.situation[rvaRepSituationOf(s)][en ? 'en' : 'zh'], s.i * 5 + 7);
+  return g + extra + ' ' + phase + ' ' + sit;
+}
+function rvaRepSituationOf(s) {
+  var wr = (s.wrBlackPost == null) ? 0.5 : s.wrBlackPost;
+  var v = (s.m.c === 1) ? wr : 1 - wr;
+  if (v >= 0.6) return 'leading';
+  if (v <= 0.4) return 'trailing';
+  return 'balanced';
+}
+function rvaRepOpeningNote(en) {
+  if (!G.moves || G.moves.length < 3) return '';
+  var o = rvaOpeningInfo(G.moves);
+  var key = o ? (o.dir ? 'indirect' : 'direct') : 'unknown';
+  var seed = G.moves.length ? (G.moves[0].x * 3 + G.moves[0].y) : 0;
+  return rvaRepPick(RVA_REP_TEXT.opening[key][en ? 'en' : 'zh'], seed);
+}
+
 function rvaBuildDocx() {
   var en = (typeof S !== 'undefined' && S.lang === 'en');
   var n = G.moves.length;
@@ -10530,29 +11623,53 @@ function rvaBuildDocx() {
   var BLACK_C = '6C3FA8';
   var WHITE_C = '149BD7';
   var MUTED = '666666';
+  var model = rvaRepBuild();
+  var result = rvaRepResult();
+  var side1 = rvaRepSide(model, 1);
+  var side2 = rvaRepSide(model, 2);
+  var gameName = (typeof BATCH !== 'undefined' && BATCH.cur && BATCH.cur.name) ? BATCH.cur.name : '';
 
-  // ---- Page 1: title / date / board PNG / position code ----
+  // ---- page one: title / date / board PNG / position code / game summary ----
   var body = [];
   body.push(rvaDocxPara([rvaDocxRun('Meter Gomoku', { bold: true, size: 40, color: '1F3A5F' })],
                         { align: 'center', spaceAfter: 40 }));
-  body.push(rvaDocxPara([rvaDocxRun(en ? 'Review Analysis Report' : '复盘分析报告',
+  body.push(rvaDocxPara([rvaDocxRun(en ? 'Game Quality Report' : '棋局质量评估报告',
                                     { bold: true, size: 28, color: '2E5A88' })],
                         { align: 'center', spaceAfter: 60 }));
   body.push(rvaDocxPara([rvaDocxRun(dateTxt, { size: 20, color: MUTED })],
-                        { align: 'center', spaceAfter: 140 }));
-  body.push(rvaDocxImage('rIdImg1', 5400000));
+                        { align: 'center', spaceAfter: 30 }));
+  var repRule = (typeof BATCH !== 'undefined' && BATCH.cur && batchRuleVal(BATCH.cur) != null)
+    ? batchRuleVal(BATCH.cur)
+    : ((+S.rule >= 0 && +S.rule <= 2) ? +S.rule : 0);
+  body.push(rvaDocxPara([
+    rvaDocxRun(rvaRepT('规则：', 'Rule: '), { bold: true, size: 20, color: '333333' }),
+    rvaDocxRun(batchRuleName(repRule), { size: 20, color: '333333' }),
+    rvaDocxRun('    ' + rvaRepT('结果：', 'Result: '), { bold: true, size: 20, color: '333333' }),
+    rvaDocxRun(en ? result.en : result.zh, { size: 20, color: '333333' })
+  ], { align: 'center', spaceAfter: 100 }));
+  body.push(rvaDocxImage('rIdImg1', 4600000));
   body.push(rvaDocxPara([
     rvaDocxRun(rvaRepT('局面代码：', 'Position code: '), { bold: true, size: 20, color: '333333' }),
     rvaDocxRun(movesToCode(G.moves), { size: 20, font: 'Consolas' })
-  ], { spaceBefore: 80, spaceAfter: 100 }));
+  ], { spaceBefore: 80, spaceAfter: 80 }));
   body.push(rvaDocxPara([
     rvaDocxRun(rvaRepT('手数统计：', 'Moves: '), { bold: true, size: 20, color: '333333' }),
     rvaDocxRun(rvaRepT('黑 ' + nb + ' 手 · 白 ' + nw + ' 手 · 已分析 ' + analyzed + ' 手',
                        'Black ' + nb + ' · White ' + nw + ' · analyzed ' + analyzed),
                { size: 20, color: '333333' })
-  ], { spaceAfter: 60 }));
+  ], { spaceAfter: 40 }));
+  if (gameName) {
+    body.push(rvaDocxPara([
+      rvaDocxRun(rvaRepT('对局：', 'Game: '), { bold: true, size: 20, color: '333333' }),
+      rvaDocxRun(gameName, { size: 20, color: '333333' })
+    ], { spaceAfter: 40 }));
+  }
   body.push(rvaDocxPara([rvaDocxRun(rvaOpeningText(en),
-                                    { size: 20, color: '333333' })], { spaceAfter: 60 }));
+                                    { size: 20, color: '333333' })], { spaceAfter: 40 }));
+  var openNote = rvaRepOpeningNote(en);
+  if (openNote) {
+    body.push(rvaDocxPara([rvaDocxRun(openNote, { size: 19, color: MUTED })], { spaceAfter: 40 }));
+  }
   var first3Txt = '';
   for (var f3 = 0; f3 < Math.min(3, n); f3++) {
     var fm3 = G.moves[f3];
@@ -10564,183 +11681,404 @@ function rvaBuildDocx() {
     body.push(rvaDocxPara([
       rvaDocxRun(rvaRepT('前三手：', 'First three: '), { bold: true, size: 20, color: '333333' }),
       rvaDocxRun(first3Txt, { size: 20, color: '333333' })
-    ], { spaceAfter: 60 }));
+    ], { spaceAfter: 40 }));
   }
   body.push(rvaDocxPara([rvaDocxRun(
-    rvaRepT('分析引擎：Rapfi（每手 ' + RVA.secs + ' 秒）· 由 Meter Gomoku 自动生成',
-            'Engine: Rapfi (' + RVA.secs + ' s per move) · generated by Meter Gomoku'),
-    { size: 18, color: MUTED })], { spaceAfter: 0 }));
+    rvaRepT('分析引擎：Rapfi（每手 ' + RVA.secs + ' 秒，平均深度 ' + avgDepth + '，最大深度 ' +
+            (depthMax || '—') + '）· 由 Meter Gomoku 自动生成',
+            'Engine: Rapfi (' + RVA.secs + ' s per move, average depth ' + avgDepth + ', max depth ' +
+            (depthMax || '—') + ') · generated by Meter Gomoku'),
+    { size: 18, color: MUTED })], { spaceAfter: 120 }));
+
+  var gradeBits = [];
+  RVA_REP_GRADES.forEach(function (g) {
+    var c = model.counts[1][g.key] + model.counts[2][g.key];
+    if (c) gradeBits.push(rvaRepGradeName(g.key) + ' ' + c);
+  });
+  var topKey = model.keyMoves.length ? model.keyMoves[0] : null;
+  var summaryTxt;
+  if (en) {
+    summaryTxt = result.en + ' ' + n + ' moves in total, ' + analyzed + ' analyzed.';
+    if (side1.acc != null) summaryTxt += ' Black accuracy ' + side1.acc.toFixed(1) + '%, good-move rate ' +
+      rvaRepPct(side1.goodRate) + '.';
+    if (side2.acc != null) summaryTxt += ' White accuracy ' + side2.acc.toFixed(1) + '%, good-move rate ' +
+      rvaRepPct(side2.goodRate) + '.';
+    if (gradeBits.length) summaryTxt += ' Grade distribution: ' + gradeBits.join(', ') + '.';
+    if (topKey) summaryTxt += ' The largest swing was move ' + topKey.i + ' (' +
+      (topKey.m.c === 1 ? 'Black' : 'White') + ' ' + coordName(topKey.m.x, topKey.m.y).toUpperCase() +
+      ', ' + rvaRepGradeName(topKey.grade) + ', loss ' + rvaRepPct(topKey.loss) + ').';
+  } else {
+    summaryTxt = result.zh + ' 全局共 ' + n + ' 手，已分析 ' + analyzed + ' 手。';
+    if (side1.acc != null) summaryTxt += '黑方准确率 ' + side1.acc.toFixed(1) + '%、好手率 ' +
+      rvaRepPct(side1.goodRate) + '；';
+    if (side2.acc != null) summaryTxt += '白方准确率 ' + side2.acc.toFixed(1) + '%、好手率 ' +
+      rvaRepPct(side2.goodRate) + '。';
+    if (gradeBits.length) summaryTxt += '全局评级分布：' + gradeBits.join('、') + '。';
+    if (topKey) summaryTxt += '最大转折点在第 ' + topKey.i + ' 手：' +
+      (topKey.m.c === 1 ? '黑' : '白') + ' ' + coordName(topKey.m.x, topKey.m.y).toUpperCase() +
+      '，评级「' + rvaRepGradeName(topKey.grade) + '」，胜率损失 ' + rvaRepPct(topKey.loss) + '。';
+  }
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('本局速览', 'At a glance'),
+                                    { bold: true, size: 24, color: '1F3A5F' })],
+                        { spaceBefore: 100, spaceAfter: 60 }));
+  body.push(rvaDocxPara([rvaDocxRun(summaryTxt, { size: 21, color: '333333' })], { spaceAfter: 120 }));
   body.push(rvaDocxPageBreak());
 
-  // ---- From page 2: move-by-move table ----
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('逐手分析', 'Move-by-move analysis'),
+  // ---- page two: strength estimate ----
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('棋力评估', 'Playing strength'),
                                     { bold: true, size: 30, color: '1F3A5F' })],
-                        { spaceBefore: 0, spaceAfter: 100 }));
+                        { spaceBefore: 0, spaceAfter: 80 }));
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT(
+    '评级模型参考 Rapfi 引擎评估、RenjuNet 等级分分段与 KataGo / Lichess 式损失分级：' +
+    '以每手相对引擎最佳着的胜率损失为尺度，分为极佳、优秀、良好、不精确、失误、败着六档；' +
+    '准确率采用指数衰减模型，并过滤终局手、禁手手等无效评分手。',
+    'The model follows Rapfi engine review, RenjuNet rating bands and KataGo / Lichess-style loss grading: ' +
+    'each move is graded by its win-rate loss against the engine\'s best move into six tiers ' +
+    '(Great, Excellent, Good, Inaccuracy, Mistake, Blunder). Accuracy uses an exponential-decay model ' +
+    'and excludes terminal and forbidden moves.'),
+    { size: 20, color: '333333' })], { spaceAfter: 100 }));
   var borders = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(function (sd) {
     return '<w:' + sd + ' w:val="single" w:sz="4" w:space="0" w:color="B9C2CC"/>';
   }).join('') + '</w:tblBorders>';
+  var statTbl = ['<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + borders +
+                 '<w:tblLayout w:type="fixed"/></w:tblPr>',
+                 '<w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3300"/><w:gridCol w:w="3300"/></w:tblGrid>'];
+  statTbl.push(rvaDocxRow([
+    rvaDocxCell(rvaRepT('指标', 'Metric'), 3000, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('黑方', 'Black'), 3300, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('白方', 'White'), 3300, { bold: true, align: 'center', shade: 'DCEBF7' })
+  ]));
+  function statRow(label, v1, v2, color1, color2) {
+    statTbl.push(rvaDocxRow([
+      rvaDocxCell(label, 3000),
+      rvaDocxCell(String(v1), 3300, { align: 'center', color: color1 || '333333' }),
+      rvaDocxCell(String(v2), 3300, { align: 'center', color: color2 || '333333' })
+    ]));
+  }
+  statRow(rvaRepT('综合准确率', 'Accuracy'), side1.acc == null ? '—' : side1.acc.toFixed(1) + '%',
+    side2.acc == null ? '—' : side2.acc.toFixed(1) + '%', BLACK_C, WHITE_C);
+  statRow(rvaRepT('好手率（极佳+优秀+良好）', 'Good-move rate'), rvaRepPct(side1.goodRate),
+    rvaRepPct(side2.goodRate), BLACK_C, WHITE_C);
+  statRow(rvaRepT('平均胜率损失', 'Average win-rate loss'), rvaRepPct(side1.avg),
+    rvaRepPct(side2.avg), BLACK_C, WHITE_C);
+  statRow(rvaRepT('有效评分手', 'Scored moves'), side1.scored, side2.scored);
+  RVA_REP_GRADES.forEach(function (g) {
+    statRow(rvaRepGradeName(g.key), model.counts[1][g.key], model.counts[2][g.key],
+      g.color, g.color);
+  });
+  statRow(rvaRepT('估算等级分 / 分段', 'Estimated rating / tier'),
+    side1.rating == null ? '—' : (side1.rating + ' · ' + (en ? side1.tierEn : side1.tier)),
+    side2.rating == null ? '—' : (side2.rating + ' · ' + (en ? side2.tierEn : side2.tier)),
+    BLACK_C, WHITE_C);
+  statTbl.push('</w:tbl>');
+  body.push(statTbl.join(''));
+  body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
+
+  function sideNarrative(side) {
+    var st = side === 1 ? side1 : side2;
+    var name = side === 1 ? rvaRepT('黑方', 'Black') : rvaRepT('白方', 'White');
+    if (st.acc == null) return en ? name + ': not enough analyzed moves for a rating.'
+                                  : name + '：已分析手数不足，暂不评级。';
+    var level = st.acc >= 85 ? '高' : (st.acc >= 65 ? '中' : '偏低');
+    var levelEn = st.acc >= 85 ? 'high' : (st.acc >= 65 ? 'moderate' : 'low');
+    var txt = en
+      ? name + ' accuracy is ' + st.acc.toFixed(1) + '% (' + levelEn + '), good-move rate ' +
+        rvaRepPct(st.goodRate) + ', average loss ' + rvaRepPct(st.avg) + '. Estimated tier: ' +
+        st.tierEn + '. '
+      : name + '准确率 ' + st.acc.toFixed(1) + '%（' + level + '），好手率 ' + rvaRepPct(st.goodRate) +
+        '，平均胜率损失 ' + rvaRepPct(st.avg) + '，估算分段：' + st.tier + '。';
+    var blunders = model.counts[side].blunder || 0;
+    var mistakes = model.counts[side].mistake || 0;
+    var inacc = model.counts[side].inaccuracy || 0;
+    if (en) {
+      if (blunders) txt += 'There were ' + blunders + ' blunder(s)';
+      else if (mistakes) txt += 'There were ' + mistakes + ' mistake(s)';
+      else if (inacc) txt += 'There were ' + inacc + ' inaccuracy(ies)';
+      else txt += 'No serious errors were found';
+      txt += mistakes || inacc ? ', which is the main source of lost accuracy.' : '.';
+    } else {
+      if (blunders) txt += '本局出现 ' + blunders + ' 次败着';
+      else if (mistakes) txt += '本局出现 ' + mistakes + ' 次失误';
+      else if (inacc) txt += '本局出现 ' + inacc + ' 次不精确';
+      else txt += '没有出现明显错误';
+      txt += (mistakes || inacc) ? '，这是准确率的主要失分来源。' : '。';
+    }
+    return txt;
+  }
+  body.push(rvaDocxPara([rvaDocxRun(sideNarrative(1), { size: 20, color: '333333' })], { spaceAfter: 40 }));
+  body.push(rvaDocxPara([rvaDocxRun(sideNarrative(2), { size: 20, color: '333333' })], { spaceAfter: 100 }));
+
+  // Style profile
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('棋风画像', 'Style profile'),
+                                    { bold: true, size: 24, color: '1F3A5F' })],
+                        { spaceBefore: 80, spaceAfter: 60 }));
+  function styleLine(side) {
+    var st = side === 1 ? side1 : side2;
+    var name = side === 1 ? rvaRepT('黑方', 'Black') : rvaRepT('白方', 'White');
+    if (st.acc == null) return en ? name + ': not enough data.' : name + '：数据不足。';
+    var stability = st.sd == null ? '—' : (st.sd <= 0.04 ? (en ? 'very stable' : '非常稳定')
+      : st.sd <= 0.09 ? (en ? 'fairly stable' : '比较稳定') : (en ? 'volatile' : '波动较大'));
+    var aggr = 0, total = 0;
+    model.moves.forEach(function (s) {
+      if (s.m.c !== side || s.wrPre == null || s.wrPost == null) return;
+      total++;
+      if (s.wrPost - s.wrPre >= 0.02) aggr++;
+    });
+    var ratio = total ? aggr / total : 0;
+    var style = ratio >= 0.45 ? (en ? 'active attacker' : '积极进攻')
+      : ratio >= 0.25 ? (en ? 'balanced' : '攻守均衡') : (en ? 'steady defender' : '稳健防守');
+    return en
+      ? name + ': ' + stability + ', ' + style + '; biggest single loss ' +
+        rvaRepPct(maxLossOf(side)) + '.'
+      : name + '：' + stability + '，棋风偏' + style + '；单步最大胜率损失 ' + rvaRepPct(maxLossOf(side)) + '。';
+  }
+  function maxLossOf(side) {
+    var m = 0;
+    model.moves.forEach(function (s) { if (s.m.c === side && s.loss != null) m = Math.max(m, s.loss); });
+    return m;
+  }
+  body.push(rvaDocxPara([rvaDocxRun(styleLine(1), { size: 20, color: BLACK_C })], { spaceAfter: 40 }));
+  body.push(rvaDocxPara([rvaDocxRun(styleLine(2), { size: 20, color: WHITE_C })], { spaceAfter: 100 }));
+
+  // ---- overall trend / phases / key moments ----
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('全局走势', 'Game flow'),
+                                    { bold: true, size: 30, color: '1F3A5F' })],
+                        { spaceBefore: 220, spaceAfter: 80 }));
+  var phaseTbl = ['<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + borders +
+                  '<w:tblLayout w:type="fixed"/></w:tblPr>',
+                  '<w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="1200"/><w:gridCol w:w="1900"/>' +
+                  '<w:gridCol w:w="1900"/><w:gridCol w:w="3100"/></w:tblGrid>'];
+  phaseTbl.push(rvaDocxRow([
+    rvaDocxCell(rvaRepT('阶段', 'Phase'), 1500, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('手数', 'Moves'), 1200, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('阶段初胜率', 'Start'), 1900, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('阶段末胜率', 'End'), 1900, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('阶段评述', 'Summary'), 3100, { bold: true, align: 'center', shade: 'DCEBF7' })
+  ]));
+  ['opening', 'middle', 'endgame'].forEach(function (p) {
+    var arr = model.phases[p].moves;
+    if (!arr.length) return;
+    var f = arr[0], l = arr[arr.length - 1];
+    var a = (f.wrBlackPre == null) ? 0.5 : f.wrBlackPre;
+    var b = (l.wrBlackPost == null) ? a : l.wrBlackPost;
+    phaseTbl.push(rvaDocxRow([
+      rvaDocxCell(rvaRepPhaseName(p), 1500),
+      rvaDocxCell(f.i + '–' + l.i, 1200, { align: 'center' }),
+      rvaDocxCell(rvaRepPct(a), 1900, { align: 'center', color: BLACK_C }),
+      rvaDocxCell(rvaRepPct(b), 1900, { align: 'center', color: b >= 0.5 ? BLACK_C : WHITE_C }),
+      rvaDocxCell(rvaRepT((b - a) >= 0.05 ? '黑方扩大优势' : (b - a) <= -0.05 ? '白方扩大优势' : '基本均势',
+                          (b - a) >= 0.05 ? 'Black expanded' : (b - a) <= -0.05 ? 'White expanded' : 'Balanced'),
+                  3100)
+    ]));
+  });
+  phaseTbl.push('</w:tbl>');
+  body.push(phaseTbl.join(''));
+  body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
+  ['opening', 'middle', 'endgame'].forEach(function (p) {
+    var t = rvaRepPhaseSummary(model, p, en);
+    if (t) body.push(rvaDocxPara([rvaDocxRun(t, { size: 20, color: '333333' })], { spaceAfter: 40 }));
+  });
+  var flow = en
+    ? 'Lead changed ' + model.leadChanges + ' time(s). Black win rate ranged from ' +
+      rvaRepPct(model.minBlack) + ' to ' + rvaRepPct(model.maxBlack) + '.'
+    : '全局领先易手 ' + model.leadChanges + ' 次；黑方胜率在 ' + rvaRepPct(model.minBlack) + ' 至 ' +
+      rvaRepPct(model.maxBlack) + ' 之间波动。';
+  if (result.kind === 'five' && result.winner === 2 && model.maxBlack != null && model.maxBlack >= 0.75) {
+    flow += en ? ' White came back from a clearly worse position.' : '白方在明显劣势下完成逆转。';
+  } else if (result.kind === 'five' && result.winner === 1 && model.minBlack != null && model.minBlack <= 0.25) {
+    flow += en ? ' Black came back from a clearly worse position.' : '黑方在明显劣势下完成逆转。';
+  }
+  body.push(rvaDocxPara([rvaDocxRun(flow, { size: 20, color: '333333' })], { spaceAfter: 80 }));
+
+  // Key moments
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('关键时刻', 'Key moments'),
+                                    { bold: true, size: 24, color: '1F3A5F' })],
+                        { spaceBefore: 100, spaceAfter: 60 }));
+  if (!model.keyMoves.length) {
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('没有达到失误阈值的明显转折手。',
+                                               'No move exceeded the inaccuracy threshold.'),
+                                      { size: 20, color: MUTED })], { spaceAfter: 60 }));
+  }
+  model.keyMoves.forEach(function (s) {
+    var sideTxt = s.m.c === 1 ? rvaRepT('黑方', 'Black') : rvaRepT('白方', 'White');
+    var runs = [
+      rvaDocxRun(rvaRepT('第 ' + s.i + ' 手 · ' + sideTxt + ' ' +
+                         coordName(s.m.x, s.m.y).toUpperCase() + ' · ',
+                         'Move ' + s.i + ' · ' + sideTxt + ' ' + coordName(s.m.x, s.m.y).toUpperCase() + ' · '),
+                   { bold: true, size: 20, color: s.m.c === 1 ? BLACK_C : WHITE_C }),
+      rvaDocxRun(rvaRepGradeName(s.grade), { bold: true, size: 20, color: rvaRepGradeColor(s.grade) }),
+      rvaDocxRun(rvaRepT('（胜率损失 ' + rvaRepPct(s.loss) + '）', ' (win-rate loss ' + rvaRepPct(s.loss) + ')'),
+                 { size: 20, color: '333333' })
+    ];
+    body.push(rvaDocxPara(runs, { spaceAfter: 20 }));
+    var hasBest = (s.bestWr != null && s.playedWr != null);
+    var pre = hasBest ? rvaRepPct(s.bestWr) : '—';
+    var post = hasBest ? rvaRepPct(s.playedWr) : '—';
+    var evTxt = hasBest
+      ? rvaRepT('最佳着胜率 ' + pre + ' → 实战 ' + post, 'Best move ' + pre + ' → played ' + post)
+      : '';
+    if (s.bestTxt) evTxt += (evTxt ? rvaRepT('；', '; ') : '') +
+      rvaRepT('引擎推荐 ' + s.bestTxt, 'engine preferred ' + s.bestTxt);
+    if (evTxt) body.push(rvaDocxPara([rvaDocxRun(evTxt, { size: 19, color: '555555' })], { spaceAfter: 20 }));
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepMoveComment(s, en), { size: 19, color: '333333' })],
+                          { spaceAfter: 30 }));
+    if (s.line) body.push(rvaDocxPara([rvaDocxRun(rvaRepT('引擎路线：', 'Engine line: ') + s.line,
+                                                  { size: 18, color: '777777', font: 'Consolas' })],
+                                      { spaceAfter: 80 }));
+  });
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('逐手分析', 'Move-by-move analysis'),
+                                    { bold: true, size: 30, color: '1F3A5F' })],
+                        { spaceBefore: 220, spaceAfter: 100 }));
   var tbl = ['<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + borders +
              '<w:tblLayout w:type="fixed"/></w:tblPr>',
-             '<w:tblGrid><w:gridCol w:w="560"/><w:gridCol w:w="600"/><w:gridCol w:w="700"/>' +
-             '<w:gridCol w:w="880"/><w:gridCol w:w="860"/><w:gridCol w:w="1400"/>' +
-             '<w:gridCol w:w="3980"/></w:tblGrid>'];
+             '<w:tblGrid><w:gridCol w:w="520"/><w:gridCol w:w="560"/><w:gridCol w:w="660"/>' +
+             '<w:gridCol w:w="800"/><w:gridCol w:w="780"/><w:gridCol w:w="900"/>' +
+             '<w:gridCol w:w="900"/><w:gridCol w:w="3518"/></w:tblGrid>'];
   var head = rvaDocxRow([
-    rvaDocxCell(rvaRepT('手数', 'No.'), 560, { bold: true, align: 'center', shade: 'DCEBF7' }),
-    rvaDocxCell(rvaRepT('走子', 'Side'), 600, { bold: true, align: 'center', shade: 'DCEBF7' }),
-    rvaDocxCell(rvaRepT('坐标', 'Move'), 700, { bold: true, align: 'center', shade: 'DCEBF7' }),
-    rvaDocxCell(rvaRepT('胜率', 'Win %'), 880, { bold: true, align: 'center', shade: 'DCEBF7' }),
-    rvaDocxCell(rvaRepT('分数', 'Eval'), 860, { bold: true, align: 'center', shade: 'DCEBF7' }),
-    rvaDocxCell(rvaRepT('动态变化', 'Change'), 1400, { bold: true, align: 'center', shade: 'DCEBF7' }),
-    rvaDocxCell(rvaRepT('详细分析', 'Analysis'), 3980, { bold: true, align: 'center', shade: 'DCEBF7' })
+    rvaDocxCell(rvaRepT('手数', 'No.'), 520, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('走子', 'Side'), 560, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('坐标', 'Move'), 660, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('胜率', 'Win %'), 800, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('分数', 'Eval'), 780, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('评级', 'Grade'), 900, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('动态变化', 'Change'), 900, { bold: true, align: 'center', shade: 'DCEBF7' }),
+    rvaDocxCell(rvaRepT('详细分析', 'Analysis'), 3518, { bold: true, align: 'center', shade: 'DCEBF7' })
   ]);
   tbl.push(head);
 
-  var keyRows = [];
-  var cntGood = 0, cntSteady = 0, cntInacc = 0, cntBlunder = 0;
   for (var mi = 1; mi <= n; mi++) {
     var m = G.moves[mi - 1];
     var d = RVA.res[mi] || null;
+    var fkind = (d && d.forbid) ? d.forbid : '';
+    var forced = !!(d && d.forced);
     var mv = rvaMoverVal(d, m);
-    var pj = rvaPrevSameIdx(mi, m.c);
-    var mvp = pj ? rvaMoverVal(RVA.res[pj], G.moves[pj - 1]) : null;
-    var dWr = (mv.wr != null && mvp && mvp.wr != null) ? (mv.wr - mvp.wr) : null;
-    var dEv = (mv.ev != null && mvp && mvp.ev != null) ? (mv.ev - mvp.ev) : null;
-    var chg = [];
-    if (dWr != null) chg.push(rvaRepT('胜率 ', 'Win ') + (dWr >= 0 ? '+' : '') +
-                               (dWr * 100).toFixed(1) + '%');
-    if (dEv != null) chg.push(rvaRepT('分数 ', 'Eval ') + (dEv >= 0 ? '+' : '') + Math.round(dEv));
-    var tag = '';
-    if (dWr != null) {
-      if (dWr >= 0.05) { tag = rvaRepT('好棋', 'Good'); cntGood++; }
-      else if (dWr <= -0.15) { tag = rvaRepT('失误', 'Blunder'); cntBlunder++; }
-      else if (dWr <= -0.05) { tag = rvaRepT('疑问手', 'Inaccuracy'); cntInacc++; }
-      else { tag = rvaRepT('平稳', 'Steady'); cntSteady++; }
-    }
-    var chgTxt = chg.length ? (chg.join(' · ') + (tag ? ' · ' + tag : '')) : '—';
+    var ms = model.moves[mi - 1];
+    var chgTxt = (ms && ms.loss != null)
+      ? rvaRepT('损失 ', 'Loss ') + rvaRepPct(ms.loss)
+      : '—';
     var anaTxt = '—';
     if (d) {
-      var bits = [];
-      if (d.depth) bits.push('d' + d.depth);
-      if (d.nodes) bits.push(rvaFmtNodes(d.nodes));
-      if (d.pv) bits.push(d.pv);
-      anaTxt = bits.length ? bits.join(' · ') : (rvaRepT('已分析', 'Analyzed'));
+      if (forced) {
+        var fxy = (d.fx >= 0) ? coordName(d.fx, d.fy).toUpperCase() : '-';
+        anaTxt = (fkind === 'multi')
+          ? rvaRepT('白方下一手有多个成五点（含 ' + fxy + '），黑方无法全防，白方胜',
+                    'White has multiple immediate five points (incl. ' + fxy + '); Black cannot block all; White wins')
+          : rvaRepT('白方抓禁手：黑方唯一防点 ' + fxy + ' 为' + rvaRepForbid(fkind) + '，黑方判负，白方胜',
+                    'White catches a forbidden move: Black\'s only block ' + fxy + ' is a ' +
+                    rvaRepForbid(fkind) + '; Black loses, White wins');
+      } else if (fkind) {
+        anaTxt = rvaRepForbid(fkind) + rvaRepT('，白方胜（黑方禁手判负）', '; White wins (Black forfeits by a forbidden move)');
+      } else {
+        var bits = [];
+        if (d.depth) bits.push('d' + d.depth);
+        if (d.nodes) bits.push(rvaFmtNodes(d.nodes));
+        if (d.pv) bits.push(d.pv);
+        anaTxt = bits.length ? bits.join(' · ') : (rvaRepT('已分析', 'Analyzed'));
+      }
     } else {
       anaTxt = rvaRepT('未分析', 'Not analyzed');
     }
-    if (chg.length || tag) {
-      keyRows.push({ i: mi, c: m.c, mv: mv, pv: mvp, dWr: dWr, dEv: dEv, tag: tag, line: d && d.pv ? d.pv : '' });
+    if (ms && ms.bestTxt && ms.loss != null && ms.loss >= 0.05) {
+      anaTxt += rvaRepT(' · 更优 ', ' · better ') + ms.bestTxt;
     }
     var sideTxt = (m.c === 1) ? rvaRepT('黑', 'Black') : rvaRepT('白', 'White');
     var rowCol = (m.c === 1) ? BLACK_C : WHITE_C;
+    var gtxt = (ms && ms.grade) ? rvaRepGradeName(ms.grade) : '—';
+    var gcol = (ms && ms.grade) ? rvaRepGradeColor(ms.grade) : rowCol;
     tbl.push(rvaDocxRow([
-      rvaDocxCell(String(mi), 560, { align: 'center', color: rowCol }),
+      rvaDocxCell(String(mi), 520, { align: 'center', color: rowCol }),
       rvaDocxCell([rvaDocxRun(sideTxt, { bold: true, size: 18, color: rowCol })],
-                  600, { align: 'center' }),
-      rvaDocxCell(coordName(m.x, m.y).toUpperCase(), 700, { align: 'center', color: rowCol }),
-      rvaDocxCell(rvaWinTxt(mv.wr), 880, { align: 'center', color: rowCol }),
-      rvaDocxCell(mv.ev == null ? '-' : scoreTxt(mv.ev), 860, { align: 'center', color: rowCol }),
-      rvaDocxCell(chgTxt, 1400, { align: 'left', size: 17, color: rowCol }),
-      rvaDocxCell(anaTxt, 3980, { align: 'left', size: 17, color: rowCol })
+                  560, { align: 'center' }),
+      rvaDocxCell(coordName(m.x, m.y).toUpperCase(), 660, { align: 'center', color: rowCol }),
+      rvaDocxCell(rvaWinTxt(mv.wr), 800, { align: 'center', color: rowCol }),
+      rvaDocxCell(mv.ev == null ? '-' : scoreTxt(mv.ev), 780, { align: 'center', color: rowCol }),
+      rvaDocxCell([rvaDocxRun(gtxt, { bold: true, size: 17, color: gcol })],
+                  900, { align: 'center' }),
+      rvaDocxCell(chgTxt, 900, { align: 'left', size: 17, color: rowCol }),
+      rvaDocxCell(anaTxt, 3518, { align: 'left', size: 17, color: rowCol })
     ]));
   }
   tbl.push('</w:tbl>');
   body.push(tbl.join(''));
   body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
 
-  // ---- Detailed analysis report ----
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('详细分析报告', 'Detailed report'),
+  // ---- both sides' performance and advice ----
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('双方表现与建议', 'Performance and advice'),
                                     { bold: true, size: 30, color: '1F3A5F' })],
-                        { spaceBefore: 160, spaceAfter: 100 }));
-
-  var lastD = null, lastI = 0;
-  for (var li = n; li >= 1; li--) {
-    if (RVA.res[li] && typeof RVA.res[li].wr === 'number' && isFinite(RVA.res[li].wr)) {
-      lastD = RVA.res[li]; lastI = li; break;
+                        { spaceBefore: 220, spaceAfter: 80 }));
+  function sideAdvice(side) {
+    var st = side === 1 ? side1 : side2;
+    var name = side === 1 ? rvaRepT('黑方', 'Black') : rvaRepT('白方', 'White');
+    var out = [];
+    if (st.acc == null) {
+      out.push(en ? name + ': not enough analyzed moves for a full evaluation.'
+                  : name + '：已分析手数不足，暂不做完整评价。');
+      return out;
     }
-  }
-  var finalWr = lastD ? lastD.wr : null;
-  var finalEv = lastD ? lastD.ev : null;
-  var summary = rvaRepT(
-    '本局共 ' + n + ' 手（黑 ' + nb + ' 手、白 ' + nw + ' 手），其中 ' + analyzed +
-    ' 手有引擎分析结果。每手以「落子后轮到的一方」为分析对象，再换算成黑方胜率 / 黑方分数；表格中的胜率与分数为走子方自己的数值。',
-    'The game has ' + n + ' moves (Black ' + nb + ', White ' + nw + '), ' + analyzed +
-    ' of them with engine results. Each move is analyzed for the side to play after the move, then converted to Black win rate / Black eval; the table shows the mover\'s own values.');
-  body.push(rvaDocxPara([rvaDocxRun(summary, { size: 21, color: '333333' })], { spaceAfter: 100 }));
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT(
-    '统计摘要：已分析 ' + analyzed + ' / ' + n + ' 手，平均深度 ' + avgDepth +
-    '，最大深度 ' + (depthMax || '—') + '；好棋 ' + cntGood + ' 手、平稳 ' + cntSteady +
-    ' 手、疑问手 ' + cntInacc + ' 手、失误 ' + cntBlunder + ' 手。',
-    'Summary: analyzed ' + analyzed + ' / ' + n + ' moves, average depth ' + avgDepth +
-    ', max depth ' + (depthMax || '—') + '; good ' + cntGood + ', steady ' + cntSteady +
-    ', inaccuracies ' + cntInacc + ', blunders ' + cntBlunder + '.'),
-    { size: 20, color: '333333' })], { spaceAfter: 100 }));
-
-  if (finalWr != null) {
-    var lead = rvaRepT('终局评估：黑方胜率 ', 'Final evaluation: Black win rate ');
-    var lead2 = rvaRepT('，黑方分数 ', ', Black eval ');
-    var lead3 = rvaRepT('（第 ' + lastI + ' 手后）。', ' (after move ' + lastI + ').');
-    body.push(rvaDocxPara([
-      rvaDocxRun(lead, { bold: true, size: 21, color: '333333' }),
-      rvaDocxRun(rvaWinTxt(finalWr), { bold: true, size: 21, color: finalWr >= 0.5 ? BLACK_C : WHITE_C }),
-      rvaDocxRun(lead2 + (finalEv == null ? '-' : scoreTxt(finalEv)) + lead3,
-                 { size: 21, color: '333333' })
-    ], { spaceAfter: 100 }));
-
-    var verdict;
-    if (finalWr >= 0.70) verdict = rvaRepT('黑方优势明显，白方需要在中后盘寻找反击机会。',
-                                           'Black is clearly better; White needs a comeback in the middle/late game.');
-    else if (finalWr >= 0.55) verdict = rvaRepT('黑方稍占上风，局面仍有较大变数。',
-                                                'Black is slightly better; the position remains complex.');
-    else if (finalWr >= 0.45) verdict = rvaRepT('双方基本均势，胜负取决于后续的细节处理。',
-                                                'The position is roughly balanced; details will decide the game.');
-    else if (finalWr >= 0.30) verdict = rvaRepT('白方稍占上风，黑方需要更积极的应对。',
-                                                'White is slightly better; Black needs more active play.');
-    else verdict = rvaRepT('白方优势明显，黑方需要寻找战术机会。',
-                           'White is clearly better; Black needs tactical chances.');
-    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('结论：', 'Conclusion: '),
-                                      { bold: true, size: 21, color: '333333' }),
-                           rvaDocxRun(verdict, { size: 21, color: '333333' })], { spaceAfter: 120 }));
-  } else {
-    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('尚无分析结果：先在复盘中点「开始分析」，再导出即可得到完整报告。',
-                                               'No analysis results yet: run "Analyze" in the review app, then export again.'),
-                                      { size: 21, color: MUTED })], { spaceAfter: 120 }));
-  }
-
-  keyRows.sort(function (a, b) { return Math.abs(b.dWr || 0) - Math.abs(a.dWr || 0); });
-  var keyTop = keyRows.slice(0, 8);
-  if (keyTop.length) {
-    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('关键手变化', 'Key move swings'),
-                                      { bold: true, size: 24, color: '1F3A5F' })],
-                          { spaceBefore: 100, spaceAfter: 80 }));
-    keyTop.forEach(function (k) {
-      var m2 = G.moves[k.i - 1];
-      var sideTxt = (m2.c === 1) ? rvaRepT('黑', 'Black') : rvaRepT('白', 'White');
-      var runs = [
-        rvaDocxRun(rvaRepT('第 ' + k.i + ' 手 ', 'Move ' + k.i + ' '), { bold: true, size: 20, color: '333333' }),
-        rvaDocxRun(sideTxt + ' ' + coordName(m2.x, m2.y).toUpperCase(),
-                   { bold: true, size: 20, color: (m2.c === 1) ? BLACK_C : WHITE_C }),
-        rvaDocxRun(en ? ': ' : '：', { size: 20, color: '333333' })
-      ];
-      if (k.pv && k.mv) {
-        runs.push(rvaDocxRun(rvaRepT('胜率 ', 'Win ') +
-                             (k.pv.wr == null ? '-' : rvaWinTxt(k.pv.wr)) + ' → ' +
-                             rvaWinTxt(k.mv.wr) + rvaRepT('，分数 ', ', eval ') +
-                             (k.pv.ev == null ? '-' : scoreTxt(k.pv.ev)) + ' → ' +
-                             (k.mv.ev == null ? '-' : scoreTxt(k.mv.ev)) + (en ? '.' : '。'),
-                             { size: 20, color: '333333' }));
-      } else if (k.mv) {
-        runs.push(rvaDocxRun(rvaRepT('胜率 ', 'Win ') + rvaWinTxt(k.mv.wr) +
-                             rvaRepT('，分数 ', ', eval ') +
-                             (k.mv.ev == null ? '-' : scoreTxt(k.mv.ev)) + (en ? '.' : '。'),
-                             { size: 20, color: '333333' }));
-      }
-      if (k.tag) runs.push(rvaDocxRun(rvaRepT('判定：', 'Verdict: ') + k.tag + (en ? '.' : '。'),
-                                      { size: 20, color: MUTED }));
-      if (k.line) runs.push(rvaDocxRun(rvaRepT(' 引擎路线：', ' Line: ') + k.line,
-                                       { size: 19, color: '555555', font: 'Consolas' }));
-      body.push(rvaDocxPara(runs, { spaceAfter: 90 }));
+    var lvl = st.acc >= 82 ? 'high' : (st.acc >= 62 ? 'mid' : 'low');
+    out.push(en
+      ? name + ' accuracy ' + st.acc.toFixed(1) + '% (' + st.tierEn + '), good-move rate ' +
+        rvaRepPct(st.goodRate) + ', scored moves ' + st.scored + '.'
+      : name + '准确率 ' + st.acc.toFixed(1) + '%（' + st.tier + '），好手率 ' +
+        rvaRepPct(st.goodRate) + '，有效评分手 ' + st.scored + ' 手。');
+    var c = model.counts[side];
+    var bestLossMove = null;
+    model.moves.forEach(function (s) {
+      if (s.m.c !== side || s.loss == null) return;
+      if (!bestLossMove || s.loss > bestLossMove.loss) bestLossMove = s;
     });
+    out.push(en
+      ? 'Highlights: ' + (c.great + c.excellent) + ' great/excellent moves; ' +
+        (bestLossMove ? 'the largest single loss was move ' + bestLossMove.i + ' (' +
+          coordName(bestLossMove.m.x, bestLossMove.m.y).toUpperCase() + ', ' +
+          rvaRepPct(bestLossMove.loss) + ').' : 'no significant loss was found.')
+      : '亮点：极佳与优秀共 ' + (c.great + c.excellent) + ' 手；' +
+        (bestLossMove ? '单步最大胜率损失出现在第 ' + bestLossMove.i + ' 手（' +
+          coordName(bestLossMove.m.x, bestLossMove.m.y).toUpperCase() + '，' +
+          rvaRepPct(bestLossMove.loss) + '）。' : '没有出现明显损失。'));
+    out.push((en ? 'Advice: ' : '建议：') +
+      rvaRepPick(RVA_REP_TEXT.advice[lvl][en ? 'en' : 'zh'], n + side * 17));
+    if (c.blunder) {
+      out.push(en
+        ? 'There were ' + c.blunder + ' blunder(s); slow down and verify forcing replies before committing.'
+        : '本局有 ' + c.blunder + ' 次败着，落子前建议先检查对手的冲四、活三与禁手反击。');
+    }
+    return out;
   }
+  [1, 2].forEach(function (side) {
+    var arr = sideAdvice(side);
+    arr.forEach(function (txt, idx) {
+      body.push(rvaDocxPara([rvaDocxRun(txt, {
+        size: idx === 0 ? 21 : 20,
+        bold: idx === 0,
+        color: side === 1 ? BLACK_C : WHITE_C
+      })], { spaceAfter: 40 }));
+    });
+    body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
+  });
+
+  // ---- evaluation method ----
+  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('评估方法', 'Methodology'),
+                                    { bold: true, size: 24, color: '1F3A5F' })],
+                        { spaceBefore: 120, spaceAfter: 60 }));
+  var methodLines = en
+    ? [
+      '1. Engine: Rapfi, ' + RVA.secs + ' seconds per move. Win rates are engine estimates, normalised to Black\'s point of view.',
+      '2. Six tiers: Great ≤0.5%, Excellent ≤2%, Good ≤5%, Inaccuracy ≤10%, Mistake ≤20%, Blunder >20% win-rate loss against the engine\'s best move.',
+      '3. Accuracy: 100 × e^(−2.6 × average win-rate loss) over scored moves. Terminal moves, forbidden moves, forced moves and already-decided positions are excluded.',
+      '4. Estimated rating: accuracy is mapped to an 800–3300 reference scale (3000-point style, inspired by RenjuNet and open-source projects such as KataGo / Lichess); it is not an official rating.',
+      '5. Text generation: the report text is composed by the built-in text model library from grade, phase and situation templates, and is reproducible.'
+    ]
+    : [
+      '1. 引擎与数据：Rapfi，每手思考 ' + RVA.secs + ' 秒；胜率为引擎估计值，统一换算到黑方视角。',
+      '2. 六档评级：以走子方相对引擎最佳着的胜率损失计——极佳 ≤0.5%、优秀 ≤2%、良好 ≤5%、不精确 ≤10%、失误 ≤20%、败着 >20%。',
+      '3. 准确率：100 × e^(−2.6 × 平均胜率损失)，按有效评分手计算；终局手、禁手手、被迫手与已失去悬念的手不参与评分。',
+      '4. 估算等级分：把准确率映射到 800–3300 的参考分段（3000 分制，参考 RenjuNet 与 KataGo / Lichess 等开源项目的评分展示口径），仅用于直观比较，不代表官方等级分。',
+      '5. 文本生成：报告文字由内置文本模型库按「评级 + 阶段 + 态势」组合生成，同一棋局可复现。'
+    ];
+  methodLines.forEach(function (t) {
+    body.push(rvaDocxPara([rvaDocxRun(t, { size: 19, color: '333333' })], { spaceAfter: 40 }));
+  });
 
   // ---- End of report ----
   body.push(rvaDocxPara([rvaDocxRun(
@@ -11490,9 +12828,14 @@ function rvaCandWr(c) {
   if (typeof c.winrate === 'number' && isFinite(c.winrate)) return c.winrate;
   return null;
 }
+function rvaRuleRenju() {
+  var r = +S.rule;
+  return r === 2 || r === 6 || r === 7 || r === 8;
+}
+// Whether the last move makes five under the current rule (an overline does not win; in Renju Black needs exactly five, White may overline)
 function rvaFiveOnBoard(b, m) {
   if (!m) return 0;
-  var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+  var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]], best = 0;
   for (var d = 0; d < 4; d++) {
     var cnt = 1;
     for (var s = -1; s <= 1; s += 2) {
@@ -11501,9 +12844,70 @@ function rvaFiveOnBoard(b, m) {
         cnt++; x += dirs[d][0] * s; y += dirs[d][1] * s;
       }
     }
-    if (cnt >= 5) return m.c;
+    if (cnt > best) best = cnt;
   }
-  return 0;
+  if (best < 5) return 0;
+  if (exactFiveFor(+S.rule, m.c) && best > 5) return 0;
+  return m.c;
+}
+// Whether move i ends the game at once: a five, or a forbidden Black move (White wins).
+// Returns { winner, kind }, kind: 'five' | '33' | '44' | 'overline'; null when the game does not end.
+function rvaTerminalMove(b, m) {
+  if (!m) return null;
+  var w = rvaFiveOnBoard(b, m);
+  if (w) return { winner: w, kind: 'five' };
+  if (m.c === 1 && rvaRuleRenju()) {
+    b[m.y][m.x] = 0;
+    var fk = renjuForbidKind(b, m.x, m.y);
+    b[m.y][m.x] = m.c;
+    if (fk) return { winner: 2, kind: fk };
+  }
+  return null;
+}
+// Find the first game-ending move from move 1 (a five or a forbidden move). Review stops there and sends nothing after it to the engine.
+function rvaGameEndAt(n) {
+  var b = newBoard();
+  for (var i = 1; i <= n; i++) {
+    var m = G.moves[i - 1];
+    if (!m) continue;
+    b[m.y][m.x] = m.c;
+    var t = rvaTerminalMove(b, m);
+    if (t) {
+      t.pos = i; t.forced = false;
+      if (t.kind !== 'five') { t.forbid = t.kind; t.fx = m.x; t.fy = m.y; }
+      return t;
+    }
+    // After this move it is the other side's turn. If that is Black and Black is caught dead, this move already ends the game:
+    // White makes five next and Black's only defence is forbidden (or several five points cannot all be blocked) - White wins.
+    // That way review never hands this position to Rapfi (the engine crashes or reports a large Black advantage).
+    var fk = renjuForcedLoss(b, 3 - m.c);
+    if (fk) {
+      return { winner: 2, kind: 'forbidloss', forbid: fk.kind, fx: fk.x, fy: fk.y,
+               n: fk.n || 1, forced: true, pos: i };
+    }
+  }
+  return null;
+}
+// Older caches may have stored a forbidden move as a 100% Black win; loading history or review clears those untrustworthy results
+// so the analysis is recomputed under the new verdict (only the ending and what follows is dropped, earlier results stay).
+function rvaSanitizeRes() {
+  var end = rvaGameEndAt(G.moves.length);
+  if (!end) return false;
+  var changed = false;
+  for (var k in RVA.res) {
+    var i = +k, d = RVA.res[k];
+    if (!(i >= end.pos)) continue;
+    var ok;
+    if (i === end.pos) {
+      if (end.kind === 'five') ok = !!(d && d.terminal === end.winner && !d.forbid);
+      else if (end.kind === 'forbidloss') ok = !!(d && d.forced && d.forbid === end.forbid);
+      else ok = !!(d && d.forbid === end.kind && !d.forced);
+    } else {
+      ok = !!(d && d.ended);
+    }
+    if (!ok) { delete RVA.res[k]; changed = true; }
+  }
+  return changed;
 }
 function rvaQualityOf(bestEv, playedEv, lossWr) {
   var M = RAPFI_MATE - 1000;
@@ -11534,12 +12938,21 @@ function rvaQualityOf(bestEv, playedEv, lossWr) {
 function rvaQualityText(q) { return q ? rvaT('q_' + q) : ''; }
 
 // Organise the engine result at position k into 'Black win rate / Black score + best candidate'
-function rvaMakePos(k, r, terminal) {
+// terminal: the side that won (1 Black / 2 White); termKind: 'five' | '33' | '44' | 'overline' | 'forbidloss' | 'ended'
+// termInfo: ending details { forbid, forced, fx, fy, n }
+function rvaMakePos(k, r, terminal, termKind, termInfo) {
   var side = (k % 2 === 0) ? 1 : 2;
   if (terminal) {
-    return { k: k, side: (terminal === 1) ? 2 : 1, cands: [], best: null, terminal: terminal,
-             wrBlack: (terminal === 1) ? 1 : 0,
-             evBlack: (terminal === 1) ? RAPFI_MATE : -RAPFI_MATE };
+    var win = (+terminal === 1) ? 1 : 2;
+    var kind = termKind || 'five';
+    var ti = (kind === 'ended') ? {} : (termInfo || {});
+    var forced = !!ti.forced;
+    var fb = ti.forbid || ((kind === '33' || kind === '44' || kind === 'overline') ? kind : '');
+    return { k: k, side: (win === 1) ? 2 : 1, cands: [], best: null, terminal: win, termKind: kind,
+             forbid: fb, forced: forced,
+             fx: (ti.fx != null) ? ti.fx : -1, fy: (ti.fy != null) ? ti.fy : -1, fn: ti.n || 1,
+             wrBlack: (win === 1) ? 1 : 0,
+             evBlack: (win === 1) ? RAPFI_MATE : -RAPFI_MATE };
   }
   var cands = (r && r.candidates) ? r.candidates : [];
   // Empty board / opening: the engine sometimes returns only a best coordinate with no PV candidates (ok=1, cands=0).
@@ -11565,6 +12978,17 @@ function rvaBuildMoveRes(i) {
   var pre = RVA.pos[i - 1], post = RVA.pos[i];
   var m = G.moves[i - 1];
   if (!pre || !post || !m) return null;
+  if (post.termKind === 'ended') {
+    var ge = rvaGameEndAt(i);
+    return {
+      i: i, wr: post.wrBlack, ev: post.evBlack,
+      evTxt: isFinite(post.evBlack) ? scoreTxt(post.evBlack) : '-',
+      depth: 0, nodes: 0, pv: '', playedPv: '', playedDepth: 0, playedNodes: 0,
+      bestX: -1, bestY: -1, bestWr: null, bestEv: NaN, playedWr: null, playedEv: NaN,
+      lossWr: null, lossEv: null, quality: '', ended: true,
+      endedAt: ge ? ge.pos : 0, endedWinner: ge ? ge.winner : 0, endedKind: ge ? ge.kind : ''
+    };
+  }
   var bc = rvaFindCand(pre.cands, m.x, m.y);
   var playedWr = null, playedEv = NaN, playedPv = '', playedDepth = 0, playedNodes = 0;
   if (bc) {
@@ -11584,6 +13008,12 @@ function rvaBuildMoveRes(i) {
     playedDepth = post.best.depth || 0;
     playedNodes = post.best.nodes || 0;
   }
+  if (post.forbid && !post.forced) {
+    // Black played a forbidden move: whatever the engine thought, the actual result is a Black loss (White wins)
+    playedWr = 0;
+    playedEv = -RAPFI_MATE;
+    playedPv = ''; playedDepth = 0; playedNodes = 0;
+  }
   var bestWr = pre.best ? rvaCandWr(pre.best) : null;
   var bestEv = pre.best ? evalNum(pre.best.eval) : NaN;
   var lossWr = (bestWr != null && playedWr != null) ? Math.max(0, bestWr - playedWr) : null;
@@ -11598,11 +13028,14 @@ function rvaBuildMoveRes(i) {
     playedPv: playedPv, playedDepth: playedDepth, playedNodes: playedNodes,
     bestX: pre.best ? pre.best.x : -1, bestY: pre.best ? pre.best.y : -1,
     bestWr: bestWr, bestEv: bestEv, playedWr: playedWr, playedEv: playedEv,
-    lossWr: lossWr, lossEv: lossEv, quality: q
+    lossWr: lossWr, lossEv: lossEv, quality: q,
+    forbid: post.forbid || '', forced: !!post.forced,
+    fx: (post.fx != null) ? post.fx : -1, fy: (post.fy != null) ? post.fy : -1, fn: post.fn || 1,
+    terminal: post.terminal || 0
   };
 }
 function rvaCheckProblem(i, m, d) {
-  if (!d || !d.quality) return;
+  if (!d || !d.quality || d.forbid || d.ended) return;
   if (d.quality === 'best' || d.quality === 'good') return;
   rvaLog(rvaT('logQuality', {
     i: i, c: rvaT(m.c === 1 ? 'blackWord' : 'whiteWord'),
@@ -11611,14 +13044,53 @@ function rvaCheckProblem(i, m, d) {
     bx: (d.bestX >= 0) ? coordName(d.bestX, d.bestY).toUpperCase() : '-'
   }), true);
 }
+function rvaForbidName(kind) {
+  if (kind === 'overline') return rvaT('forbidOverline');
+  if (kind === '44') return rvaT('forbid44');
+  if (kind === '33') return rvaT('forbid33');
+  if (kind === 'multi') return rvaT('forbidMulti');
+  return '';
+}
+function rvaResultWord(winner) {
+  return (winner === 1) ? rvaT('blackWin') : ((winner === 2) ? rvaT('whiteWin') : '-');
+}
 function rvaLogResult(i, m, d, c) {
+  var sideTxt = rvaT(m.c === 1 ? 'blackWord' : 'whiteWord');
+  if (d && d.ended) {
+    rvaLog(rvaT('logEnded', {
+      i: i, c: sideTxt, e: d.endedAt || '-', r: rvaResultWord(d.endedWinner)
+    }));
+    return;
+  }
   var wrTxt = (typeof d.wr === 'number' && isFinite(d.wr))
     ? (Math.round(d.wr * 1000) / 10 + '%') : '-';
+  if (d && d.forced) {
+    var fxTxt = (d.fx >= 0) ? coordName(d.fx, d.fy).toUpperCase() : '-';
+    if (d.forbid === 'multi' || d.fn > 1) {
+      rvaLog(rvaT('logCaughtMulti', {
+        i: i, c: sideTxt, xy: coordName(m.x, m.y).toUpperCase(),
+        fx: fxTxt, n: d.fn || 2, wr: wrTxt, ev: d.evTxt || '-'
+      }), true);
+    } else {
+      rvaLog(rvaT('logCaught', {
+        i: i, c: sideTxt, xy: coordName(m.x, m.y).toUpperCase(),
+        k: rvaForbidName(d.forbid), fx: fxTxt, wr: wrTxt, ev: d.evTxt || '-'
+      }), true);
+    }
+    return;
+  }
+  if (d && d.forbid) {
+    rvaLog(rvaT('logForbidden', {
+      i: i, c: sideTxt, xy: coordName(m.x, m.y).toUpperCase(),
+      k: rvaForbidName(d.forbid), wr: wrTxt, ev: d.evTxt || '-'
+    }), true);
+    return;
+  }
   var depth = (c && c.depth) || 0;
   var nodes = (c && c.nodes) || 0;
   var pv = (c && c.line && c.line.length) ? pvText(c.line) : '';
   rvaLog(rvaT('logResult', {
-    i: i, c: rvaT(m.c === 1 ? 'blackWord' : 'whiteWord'), depth: depth,
+    i: i, c: sideTxt, depth: depth,
     nodes: rvaFmtNodes(nodes), wr: wrTxt, ev: d.evTxt, pv: pv ? ' · ' + pv : ''
   }));
 }
@@ -11633,7 +13105,7 @@ async function rvaAnalyzeAll(auto) {
   // When the user clicks Analyze under the board / in the left dock, first pause the batch queue and analyze only the current game
   if (BATCH.running && !auto) {
     BATCH.pause = true; BATCH.paused = true;
-    try { batchStartBtn(); batchMsg('已暂停批量分析，当前局面单独分析'); } catch (eB) {}
+    try { batchStartBtn(); batchMsg(rvaT('bpPauseSingle')); } catch (eB) {}
   }
   if (RVA.run) {
     RVA.stop = true;
@@ -11649,6 +13121,11 @@ async function rvaAnalyzeAll(auto) {
   rvaStopLiveAna();
   var n = G.moves.length;
   if (!n) { rvaStatus(rvaT('statusBoardEmpty')); return; }
+  // A forbidden move may have been cached as a Black win: drop the ending and everything after it first
+  if (rvaSanitizeRes()) { RVA.lastCompleted = false; RVA.everRan = false; }
+  // The first game-ending move (a five or a forbidden Black move). No engine calls from there on:
+  // a forbidden position handed to the engine returns a wrong Black-is-winning evaluation (White has in fact won).
+  var gameEnd = rvaGameEndAt(n);
   var secs = rvaClampSecs(rvaEl('rvaSecs') ? rvaEl('rvaSecs').value : RVA.secs);
   RVA.secs = secs;
   var from = rvaClampFrom(rvaEl('rvaFrom') ? rvaEl('rvaFrom').value : RVA.from);
@@ -11702,10 +13179,10 @@ async function rvaAnalyzeAll(auto) {
       var pos = todo[k];
       var b = newBoard();
       for (var q = 1; q <= pos; q++) { var mm = G.moves[q - 1]; b[mm.y][mm.x] = mm.c; }
-      var terminal = 0;
-      if (pos > 0) {
-        var lastM = G.moves[pos - 1];
-        if (lastM && rvaFiveOnBoard(b, lastM)) terminal = lastM.c;
+      var terminal = 0, termKind = '';
+      if (gameEnd && pos >= gameEnd.pos) {
+        terminal = gameEnd.winner;
+        termKind = (pos === gameEnd.pos) ? gameEnd.kind : 'ended';
       }
       rvaStatus(rvaT('statusProgress', {
         i: Math.max(1, pos), n: n, k: k + 1, t: todo.length, s: secs
@@ -11727,7 +13204,7 @@ async function rvaAnalyzeAll(auto) {
         }
         if (RVA.stop) break;
       }
-      var pobj = rvaMakePos(pos, pr, terminal);
+      var pobj = rvaMakePos(pos, pr, terminal, termKind, gameEnd);
       if (!pobj) {
         failed++;
         rvaLog(rvaT('logMoveFail', { i: Math.max(1, pos) }));
@@ -11877,7 +13354,7 @@ function rvaNewGame() {
         BATCH.items.unshift(it);
         try {
           batchSave(); batchRender(); batchHistWrite(it);
-          batchMsg('已保存上一局：' + it.name + (analyzed ? ' · 已分析' : ' · 未分析'));
+          batchMsg(rvaT('bpSavedPrev', { name: it.name }) + ' · ' + rvaT(analyzed ? 'bpAnalyzedTag' : 'bpPendingTag'));
         } catch (eB2) {}
       }
     }
@@ -11888,24 +13365,25 @@ function rvaNewGame() {
   if (had) rvaStatus(rvaT('statusCleared'));
 }
 
-// ---- Control bar under the board: previous / next / restart / rotate, flip and pan ----
-function rvaNavBack() {
+// ---- control bar under the board: first / previous 5 / previous / next / next 5 / last / restart / rotate flip shift ----
+function rvaNavBackBy(n) {
   if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
   if (!G.moves.length) return;
   rvaCancelAuto();
   var before = G.moves.length;
-  undoOne();
+  for (var i = 0; i < n && G.moves.length; i++) undoOne();
   if (G.moves.length === before) return;
   rvaSyncCode(); rvaDrawChart(); rvaSyncPane();
   rvaSaveGameSoon();
   rvaStatus(rvaT('statusPlaced', { n: G.moves.length }));
 }
-function rvaNavNext() {
+function rvaNavBack() { rvaNavBackBy(1); }
+function rvaNavNextBy(n) {
   if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
   if (!G.redo.length) return;
   rvaCancelAuto();
   var before = G.moves.length;
-  redoOne();
+  for (var i = 0; i < n && G.redo.length; i++) redoOne();
   if (G.moves.length === before) return;
   // At move 38 the ring marks move 39, which is not on the board yet (the next entry on the redo stack).
   // At the end of history (redo empty) do not draw the ring. After panel / chart sync completes, redraw once more so the final frame's position is accurate.
@@ -11916,6 +13394,42 @@ function rvaNavNext() {
   paint();
   rvaSaveGameSoon();
   rvaStatusPlaced();
+}
+function rvaNavNext() { rvaNavNextBy(1); }
+function rvaJumpFirst() {
+  if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
+  if (!G.moves.length) return;
+  rvaCancelAuto();
+  var earliest = bulkUndoAll(false);
+  G.over = false;
+  G.curve = []; G.heat = []; G.nums = [];
+  recomputeOver(); persistGame();
+  anaResetKeepBal();
+  liveAnaBoardChanged();
+  G.navMark = earliest ? { x: earliest.x, y: earliest.y, c: earliest.c } : null;
+  RVA.hover = 0; RVA._hoverKey = ''; RVA.hoverText = ''; RVA.hoverPart = ''; RVA.hoverSeries = '';
+  rvaSyncCode(); rvaDrawChart(); rvaSyncPane();
+  paint();
+  rvaSaveGameSoon();
+  rvaStatusPlaced();
+}
+function rvaJumpLast() {
+  if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
+  if (!G.redo.length) return;
+  rvaCancelAuto();
+  var last = bulkRedoAll();
+  G.heat = []; G.nums = [];
+  G.curve = G.curve.filter(function (p) { return p.i < G.moves.length; });
+  recomputeOver(); persistGame();
+  anaResetKeepBal();
+  liveAnaBoardChanged();
+  G.navMark = last ? { x: last.x, y: last.y, c: last.c } : null;
+  RVA.hover = 0; RVA._hoverKey = ''; RVA.hoverText = ''; RVA.hoverPart = ''; RVA.hoverSeries = '';
+  rvaSyncCode(); rvaDrawChart(); rvaSyncPane();
+  paint();
+  rvaSaveGameSoon();
+  rvaStatusPlaced();
+  bgThinkKick(140);
 }
 function rvaLayout(map) {
   if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
@@ -12091,6 +13605,8 @@ function bootReviewAnalyze() {
   layoutBoard();
   paint();
   els.board.addEventListener('click', rvaOnBoardClick);
+  wireBoardFileDrop();
+  wireSaveShortcut();
   rvaApplyShowOptions();
   rvaBindChart();
   var bsR = document.getElementById('btn_settings');
@@ -12134,6 +13650,7 @@ function bootReviewAnalyze() {
       if (BATCH.running) { BATCH.pause = true; BATCH.paused = true; try { batchStartBtn(); } catch (eBP) {} }
       rvaCancelAuto();
       S.rule = r;
+      markRuleManual();
       rvaSaveRuleSetting(r);
       // Rule changed: evaluations of the same position are no longer comparable, clear the analysis cache
       RVA.pos = {}; RVA.res = {};
@@ -12168,6 +13685,29 @@ function bootReviewAnalyze() {
   if (cpB) cpB.onclick = rvaCopyCode;
   var psB = rvaEl('rvaPaste');
   if (psB) psB.onclick = rvaPasteCode;
+  var imB = rvaEl('rvaImport'), imF = rvaEl('rvaCodeFile');
+  if (imB && imF) {
+    imB.onclick = function () { imF.value = ''; imF.click(); };
+    imF.onchange = function () {
+      var f = imF.files && imF.files[0];
+      if (!f) return;
+      if (f.size > 50 * 1024) { try { toast(rvaT('importBad')); } catch (e0) {} return; }
+      f.text().then(function (txt) {
+        var code = '';
+        if (/\.sgf$/i.test(f.name)) {
+          var sg = sgfParse(txt);
+          if (sg && sg.moves.length) code = movesToCode(sg.moves);
+        } else {
+          var arr = batchCodesFromTxt(txt);      // Search automatically and take only the first match
+          if (arr.length) code = arr[0];
+        }
+        if (!code) { try { toast(rvaT('importBad')); } catch (e1) {} return; }
+        rvaApplyCodeText(code);
+        try { toast(rvaT('importDone')); } catch (e2) {}
+      }).catch(function () { try { toast(rvaT('importBad')); } catch (e3) {} });
+      imF.value = '';
+    };
+  }
   var codeTa = rvaEl('rvaCode');
   if (codeTa) {
     codeTa.addEventListener('keydown', function (e) {
@@ -12212,6 +13752,14 @@ function bootReviewAnalyze() {
   if (rPrev) rPrev.onclick = rvaNavBack;
   var rNext = rvaEl('rvaNext');
   if (rNext) rNext.onclick = rvaNavNext;
+  var rPrev5 = rvaEl('rvaPrev5');
+  if (rPrev5) rPrev5.onclick = function () { rvaNavBackBy(5); };
+  var rNext5 = rvaEl('rvaNext5');
+  if (rNext5) rNext5.onclick = function () { rvaNavNextBy(5); };
+  var rFirst = rvaEl('rvaFirst');
+  if (rFirst) rFirst.onclick = rvaJumpFirst;
+  var rLast = rvaEl('rvaLast');
+  if (rLast) rLast.onclick = rvaJumpLast;
   var rRst = rvaEl('rvaRestart');
   if (rRst) rRst.onclick = rvaNewGame;
   var rExp = rvaEl('rvaExport');
@@ -12342,6 +13890,11 @@ function bootReviewAnalyze() {
       }
       if (m.type === 'clip') {
         rvaApplyCodeText(m.text || '');
+        return;
+      }
+      if (m.type === 'openFile') {
+        var ofCode = codeFromFileText(m.name || '', m.text || '');
+        if (ofCode) rvaApplyCodeText(ofCode); else rvaStatus(rvaT('importBad'));
         return;
       }
       if (m.type === 'chartCmd') {
@@ -12865,6 +14418,64 @@ function parseCodeStrict(txt) {
   return mv;
 }
 
+// ---- SGF (15x15 gomoku) read and write, shared by trainer saves and review import/export ----
+function sgfEsc(v) {
+  return String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/\]/g, '\\]');
+}
+function sgfOfMoves(mv, rule, name) {
+  var r = batchRuleVal(rule); if (r == null) r = 0;
+  var s = '(;GM[1]FF[4]CA[UTF-8]AP[MeterGomoku]SZ[15]RU[' +
+    (r === 2 ? 'Renju' : (r === 1 ? 'Overline' : 'Freestyle')) + ']';
+  if (name) s += 'GN[' + sgfEsc(name) + ']';
+  (mv || []).forEach(function (m) {
+    if (!m) return;
+    var x = (m.x != null) ? m.x : m[0];
+    var y = (m.y != null) ? m.y : m[1];
+    var c = (m.c != null) ? m.c : m[2];
+    if (!(x >= 0 && x < N && y >= 0 && y < N)) return;
+    s += ';' + (c === 2 ? 'W' : 'B') + '[' +
+      String.fromCharCode(97 + x) + String.fromCharCode(97 + y) + ']';
+  });
+  return s + ')';
+}
+function sgfParse(txt) {
+  var s = String(txt || '').replace(/^\uFEFF/, '');
+  var sz = /SZ\s*\[\s*(\d+)\s*\]/i.exec(s);
+  if (!sz || +sz[1] !== N) return null;           // 15x15 only
+  var r = 0, ru = /RU\s*\[\s*([^\]]*)\s*\]/i.exec(s);
+  var ruleDef = false;
+  if (ru) {
+    var rt = ru[1].toLowerCase();
+    ruleDef = !!rt.trim();
+    if (/renju/.test(rt)) r = 2;
+    else if (/overline|long/.test(rt)) r = 1;
+  }
+  var st = s.indexOf('(');
+  if (st < 0) return null;
+  // Main variation only: stop at a nested ( so branch moves never mix in
+  var depth = 0, end = s.length;
+  for (var i = st; i < s.length; i++) {
+    if (s[i] === '(') { depth++; if (depth > 1) { end = i; break; } }
+  }
+  var body = s.slice(st, end);
+  var re = /;\s*([BW])\s*\[\s*([a-z]{0,2})\s*\]/gi, m;
+  var mv = [], board = newBoard(), lastC = 0;
+  while ((m = re.exec(body))) {
+    var c = (m[1].toUpperCase() === 'B') ? 1 : 2;
+    var v = m[2].toLowerCase();
+    if (v.length !== 2) continue;                 // An empty coordinate means a pass
+    var x = v.charCodeAt(0) - 97, y = v.charCodeAt(1) - 97;
+    if (x < 0 || x >= N || y < 0 || y >= N) return null;
+    if (board[y][x]) return null;
+    if (!mv.length && c !== 1) return null;       // Gomoku must start with Black
+    if (lastC && c === lastC) return null;        // Colours that do not alternate are rejected
+    board[y][x] = c; mv.push([x, y, c]); lastC = c;
+    if (winAt(board, x, y, c, r === 2)) break;
+  }
+  if (!mv.length) return null;
+  return { moves: mv, rule: r, ruleDef: ruleDef };
+}
+
 function loadFromCode(txt) {
   var mv = parseCode(txt);
   if (!mv.length) { setStat(null, T('codeBad')); return false; }
@@ -12879,28 +14490,87 @@ function applyCodeText(t) {
   els.inp_code.value = txt;
   loadFromCode(txt);
 }
+// One entry point for file import and drag and drop: SGF takes the main variation, a code file takes its first valid position.
+function codeFromFileText(name, txt) {
+  var s = String(txt == null ? '' : txt).replace(/^\uFEFF/, '').trim();
+  if (!s) return '';
+  if (/\.sgf$/i.test(String(name || '')) || /^\(\s*;/.test(s)) {
+    var sg = sgfParse(s);
+    return (sg && sg.moves.length) ? movesToCode(sg.moves) : '';
+  }
+  var arr = batchCodesFromTxt(s);
+  return arr.length ? arr[0] : '';
+}
+function applyCodeFile(file) {
+  if (!file) return;
+  if (file.size > 50 * 1024) { importFileBad(); return; }
+  file.text().then(function (txt) {
+    var code = codeFromFileText(file.name, txt);
+    if (!code) { importFileBad(); return; }
+    if (RVA_MODE) { try { rvaApplyCodeText(code); } catch (e) { importFileBad(); } }
+    else applyCodeText(code);
+  }).catch(importFileBad);
+}
+function importFileBad() {
+  if (RVA_MODE) { try { batchMsg(rvaT('importBad')); } catch (e) {} }
+  else setStat(null, T('posImportBad'));
+}
 
-function savePos() {
-  var url;
+// Shared by trainer and review: dropping a position-code file on the board loads it
+function wireBoardFileDrop() {
+  if (!els.boardWrap || els.boardWrap.__codeDrop) return;
+  els.boardWrap.__codeDrop = 1;
+  els.boardWrap.addEventListener('dragover', function (e) {
+    if (!e.dataTransfer || !e.dataTransfer.types || e.dataTransfer.types.indexOf('Files') < 0) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+    els.boardWrap.classList.add('fileDrop');
+  });
+  els.boardWrap.addEventListener('dragleave', function (e) {
+    if (!els.boardWrap.contains(e.relatedTarget)) els.boardWrap.classList.remove('fileDrop');
+  });
+  els.boardWrap.addEventListener('drop', function (e) {
+    e.preventDefault(); els.boardWrap.classList.remove('fileDrop');
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) applyCodeFile(f);
+  });
+}
+function wireSaveShortcut() {
+  if (document.__gbSaveKey) return;
+  document.__gbSaveKey = 1;
+  document.addEventListener('keydown', function (e) {
+    if (SET_MODE || VIS_MODE || LINK_MODE || RVC_MODE) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (e.key !== 's' && e.key !== 'S') return;
+    e.preventDefault();
+    savePos(RVA_MODE ? false : true);
+  });
+}
+
+function savePos(map) {
   try {
     var code = buildCode();
     if (els.inp_code) els.inp_code.value = code;
-    url = els.board.toDataURL('image/png');
   } catch (e) {
     setStat(null, T('posSaveFail') + (e && e.message ? '：' + e.message : ''));
     return;
   }
-  var name = 'gomoku-' + G.moves.length + '-' + Date.now() + '.png';
+  if (!G.moves.length) { setStat(null, T('posEmpty')); return; }
+  var sgf = sgfOfMoves(G.moves, S.rule, 'Meter Gomoku');
+  var d = new Date();
+  function p2(n) { return ('0' + n).slice(-2); }
+  var stamp = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes());
+  var name = 'gomoku-' + stamp + '.sgf';
   if (HOST) {
-    tellHost({ type: 'savePng', name: name, data: url });
+    tellHost({ type: 'saveSgf', map: map !== false, name: name, data: sgf, rule: (+S.rule || 0) });
     return;
   }
   try {
+    var blob = new Blob([sgf], { type: 'application/x-go-sgf' });
+    var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
-    a.href = url;
-    a.download = name;
+    a.href = url; a.download = name;
     document.body.appendChild(a); a.click();
-    setTimeout(function () { a.remove(); }, 4000);
+    setTimeout(function () { a.remove(); URL.revokeObjectURL(url); }, 4000);
     setStat(null, T('posSaved'));
   } catch (e2) {
     setStat(null, T('posSaveFail') + (e2 && e2.message ? '：' + e2.message : ''));
@@ -12983,6 +14653,68 @@ function stepForward() {
   G.navMark = lm ? { x: lm.x, y: lm.y, c: lm.c } : null;
   paint(); refreshUI();
   refreshCoach();
+}
+
+// First and last jump the whole board. Undo and redo per move would repaint a long game hundreds of times, so the board changes once here
+// and refreshes once at the end; the redo stack keeps the usual next-move chunking (still a Black and White pair in play mode).
+function bulkUndoAll(pairMode) {
+  if (G.busy) { gAiGen++; G.busy = false; G.think = []; }
+  var earliest = null;
+  while (G.moves.length) {
+    var n = (pairMode && S.mode === 'pve' && G.moves.length >= 2) ? 2 : 1;
+    var chunk = [];
+    for (var i = 0; i < n && G.moves.length; i++) {
+      var m = G.moves.pop();
+      G.board[m.y][m.x] = 0;
+      chunk.unshift(m);
+    }
+    if (!chunk.length) break;
+    earliest = chunk[0];
+    G.redo.push(chunk);
+  }
+  return earliest;
+}
+
+function bulkRedoAll() {
+  var last = null;
+  while (G.redo.length) {
+    var chunk = G.redo.pop();
+    for (var i = 0; i < chunk.length; i++) {
+      var m = chunk[i];
+      if (G.board[m.y][m.x]) continue;
+      G.board[m.y][m.x] = m.c;
+      G.moves.push(m);
+      last = m;
+    }
+  }
+  return last;
+}
+
+function stepFirst() {
+  if (G.review || openActive() || !G.moves.length) return;
+  var earliest = bulkUndoAll(true);
+  G.over = false;
+  G.curve = []; G.heat = []; G.nums = [];
+  recomputeOver(); persistGame();
+  anaResetKeepBal();
+  liveAnaBoardChanged();
+  G.navMark = earliest ? { x: earliest.x, y: earliest.y, c: earliest.c } : null;
+  paint(); refreshUI();
+  refreshCoach();
+}
+
+function stepLast() {
+  if (G.review || openActive() || !G.redo.length) return;
+  var last = bulkRedoAll();
+  G.heat = []; G.nums = [];
+  G.curve = G.curve.filter(function (p) { return p.i < G.moves.length; });
+  recomputeOver(); persistGame();
+  anaResetKeepBal();
+  liveAnaBoardChanged();
+  G.navMark = last ? { x: last.x, y: last.y, c: last.c } : null;
+  paint(); refreshUI();
+  refreshCoach();
+  bgThinkKick(140);
 }
 
 function redoOne() {
@@ -13110,6 +14842,17 @@ function loadLayout() {
 function saveLayout(l) { try { localStorage.setItem(layKey(), JSON.stringify(l)); } catch (e) {} }
 
 function syncDocks() {
+  // The review build only has rvaPane and rvaHistPane; the hidden Meter cards must not stretch the right column again,
+  // otherwise a language switch in detached-pane mode reopens it and squeezes the board.
+  if (RVA_MODE) {
+    [els.dockL, els.dockR].forEach(function (dock) {
+      if (!dock) return;
+      var has = !!dock.querySelector('#rvaPane, #rvaHistPane');
+      dock.classList.toggle('has', has);
+      if (has) dock.style.setProperty('--dock-w', '324px');
+    });
+    return;
+  }
   [els.dockL, els.dockR].forEach(function (dock) {
     if (!dock) return;
 
@@ -13372,6 +15115,8 @@ function applyLang() {
       if (d[k + 'Ttl'] !== undefined) el.title = d[k + 'Ttl'];
     });
   } catch (eI18N) {}
+  var cpaA = document.getElementById('cp_apply');
+  if (cpaA && d.cpApply) { cpaA.textContent = d.cpApply; cpaA.title = d.cpApplyTtl || ''; }
   ['title','setup','mode','side','turn','rule','cores','hash','variant','weights','candRange','multiPv','maxDepth','maxNodes','heat','heatHint',
    'showNum','showNumHint','showLog','showLogHint','showCode','showCodeHint',
    'showCoord','showCoordHint','bgThink','preview','previewHint','undoMark','undoMarkHint','engine','depth','speed','nodes','time','eval','best','curve',
@@ -13393,6 +15138,8 @@ function applyLang() {
 
   els.btn_prev.title = d.prev;
   els.btn_next.title = d.next;
+  if (els.btn_first) els.btn_first.title = d.first;
+  if (els.btn_last) els.btn_last.title = d.last;
   els.btn_rot.title = d.rotTtl;
   els.btn_mirror.title = d.mirrorTtl;
   els.btn_shift.title = d.shiftBtnTtl;
@@ -13412,6 +15159,10 @@ function applyLang() {
   els.btn_copy.title = d.copy; els.btn_copy.setAttribute('aria-label', d.copy);
   els.btn_paste.title = d.pasteLoad || d.paste;
   els.btn_paste.setAttribute('aria-label', els.btn_paste.title);
+  if (els.btn_import_code) {
+    els.btn_import_code.title = d.posImport;
+    els.btn_import_code.setAttribute('aria-label', d.posImport);
+  }
   if (els.btn_vis_codecopy) els.btn_vis_codecopy.textContent = d.copy;
   els.btn_recite.textContent = d.recite;
   els.btn_replay.textContent = d.replay;
@@ -13432,6 +15183,8 @@ function applyLang() {
     els.t_cpPreset.textContent = d.cpPreset;
     if (els.t_cpCustom) els.t_cpCustom.textContent = d.cpCustom;
     if (els.cp_custom) els.cp_custom.textContent = d.cpCustom;
+    var cpaL = document.getElementById('cp_apply');
+    if (cpaL && d.cpApply) { cpaL.textContent = d.cpApply; cpaL.title = d.cpApplyTtl || ''; }
     if (els.cp_custom_back) {
       els.cp_custom_back.title = d.cpBackThemes;
       els.cp_custom_back.setAttribute('aria-label', d.cpBackThemes);
@@ -13969,6 +15722,15 @@ var CP_THEMES = [
   { id: 'cocoa', base: 'dark', page: '#2b2420', board: '#6e6159', accent: '#c4a98c' },
   { id: 'rosewood', base: 'dark', page: '#2c211e', board: '#705c57', accent: '#cda396' },
   { id: 'ocean', base: 'dark', page: '#1c2a2f', board: '#526c75', accent: '#96bccd' },
+  // 2026-12-05 (user): eight fresh light themes (all light backgrounds, several of them sky-blue).
+  { id: 'sky', base: 'light', page: '#eef8fe', board: '#bcd9ea', accent: '#2f9fdd' },
+  { id: 'azure', base: 'light', page: '#eef4fc', board: '#b8cbe3', accent: '#3f7fd1' },
+  { id: 'aqua', base: 'light', page: '#ecf8f7', board: '#b5d9d5', accent: '#2fa39b' },
+  { id: 'mint', base: 'light', page: '#eff9f2', board: '#bfdcc8', accent: '#3fa46d' },
+  { id: 'peach', base: 'light', page: '#fdf3ee', board: '#e3c6b8', accent: '#cf7a5e' },
+  { id: 'lemon', base: 'light', page: '#fcf9ea', board: '#ded6aa', accent: '#ab922f' },
+  { id: 'lilac', base: 'light', page: '#f6f2fb', board: '#cdc1e2', accent: '#866bc2' },
+  { id: 'rose', base: 'light', page: '#fcf2f5', board: '#e1c1cc', accent: '#bd6787' },
 ];
 
 function cpNormHex(h) {
@@ -14036,6 +15798,91 @@ function cpPaintThemes() {
     };
   });
   cpSyncThemes();
+  try { cpPaintHist(); } catch (eH) {}
+}
+// ---- user theme history: the last three, named by date (12-05 (1)), empty slots drawn as a small dashed box ----
+var CP_HIST_KEY = 'gbcalc.themeHist.v1';
+function cpHistAll() {
+  try {
+    var a = JSON.parse(localStorage.getItem(CP_HIST_KEY) || '[]');
+    return Array.isArray(a) ? a.filter(function (x) {
+      return x && (cpNormHex(x.page) || cpNormHex(x.board));
+    }) : [];
+  } catch (e) { return []; }
+}
+function cpHistSet(arr) {
+  try { localStorage.setItem(CP_HIST_KEY, JSON.stringify((arr || []).slice(0, 3))); } catch (e) {}
+}
+function cpHistDateKey() {
+  var d = new Date();
+  return ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+}
+function cpHistLabel(x) {
+  var n = (+x.n >= 1) ? +x.n : 1;
+  var dk = x.dateKey || '';
+  return (S.lang === 'en') ? (dk + ' (' + n + ')') : (dk + '（' + n + '）');
+}
+function cpPaintHist() {
+  var box = document.getElementById('cp_theme_hist');
+  if (!box) return;
+  var arr = cpHistAll(), h = '';
+  for (var i = 0; i < 3; i++) {
+    var x = arr[i];
+    if (!x) { h += '<span class="cp-hist-item empty" aria-hidden="true"></span>'; continue; }
+    var page = cpNormHex(x.page) || 'var(--bg)';
+    var board = cpNormHex(x.board) || 'var(--board)';
+    var accent = cpNormHex(x.accent) || 'var(--accent)';
+    var nm = cpHistLabel(x);
+    h += '<button type="button" class="cp-hist-item" data-hi="' + i + '" title="' + nm + '">' +
+      '<span class="cp-th-sw" style="background:' + page + '">' +
+        '<i style="background:' + board + '"></i><b style="background:' + accent + '"></b>' +
+      '</span><span class="cp-hist-nm">' + nm + '</span></button>';
+  }
+  box.innerHTML = h;
+  [].forEach.call(box.querySelectorAll('button[data-hi]'), function (b) {
+    b.onclick = function () {
+      var list = cpHistAll();
+      cpApplyHist(list[+b.getAttribute('data-hi')]);
+    };
+  });
+}
+function cpApplyHist(x) {
+  if (!x) return;
+  S.theme = 'custom';
+  S.themePreset = '';
+  S.customBase = (x.base === 'dark') ? 'dark' : 'light';
+  S.boardColor = cpNormHex(x.board) || '';
+  S.pageBgColor = cpNormHex(x.page) || '';
+  if (!S.customColors || typeof S.customColors !== 'object') S.customColors = {};
+  S.customColors.board = S.boardColor;
+  S.customColors.page = S.pageBgColor;
+  S.customColors.accent = cpNormHex(x.accent) || '';
+  applyColors();
+  save();
+  applyTheme();
+  cpSyncThemes();
+  try { cpFromColor(cpCurrentHex()); } catch (eC) {}
+}
+function cpHistRecord() {
+  if (S.theme !== 'custom') return;
+  var board = cpNormHex(S.boardColor) || cpNormHex(S.customColors && S.customColors.board);
+  var page = cpNormHex(S.pageBgColor) || cpNormHex(S.customColors && S.customColors.page);
+  var accent = cpNormHex(S.customColors && S.customColors.accent);
+  if (!board && !page) return;
+  var arr = cpHistAll();
+  function same(x) {
+    return cpNormHex(x.board) === (board || '') &&
+           cpNormHex(x.page) === (page || '') &&
+           cpNormHex(x.accent) === (accent || '');
+  }
+  if (arr.length && same(arr[0])) return;
+  arr = arr.filter(function (x) { return !same(x); });
+  var dk = cpHistDateKey(), n = 1;
+  arr.forEach(function (x) { if (x.dateKey === dk) n = Math.max(n, (+x.n || 0) + 1); });
+  arr.unshift({ board: board || '', page: page || '', accent: accent || '',
+    base: (S.customBase === 'dark') ? 'dark' : 'light', dateKey: dk, n: n });
+  cpHistSet(arr);
+  cpPaintHist();
 }
 function cpSyncThemes() {
   var box = els.cp_theme_presets;
@@ -14080,10 +15927,42 @@ function cpApplyTheme(t) {
 }
 
 function cpRGB() { var c = hsvToRgb(CP.h, CP.s, CP.v); return [Math.round(c[0]), Math.round(c[1]), Math.round(c[2])]; }
-function cpCurrentHex() {
-  var fallback = (CP.target === 'page') ? css('--bg') : css('--board');
-  var pick = (CP.target === 'page') ? S.pageBgColor : S.boardColor;
+function cpResolveHex(target) {
+  var fallback = (target === 'page') ? css('--bg') : css('--board');
+  var pick = (target === 'page') ? S.pageBgColor : S.boardColor;
   return hexToRgb255(pick) ? pick : (hexToRgb255(fallback) ? fallback : '#d9b878');
+}
+function cpCurrentHex() {
+  // The custom view works on a draft first: dragging only changes the draft, OK applies it
+  if (CP.stage && CP.stage[CP.target] && hexToRgb255(CP.stage[CP.target])) return CP.stage[CP.target];
+  return cpResolveHex(CP.target);
+}
+function cpStageInit() {
+  CP.stage = { board: cpResolveHex('board'), page: cpResolveHex('page') };
+}
+function cpStageSet(hex) {
+  if (!CP.stage) cpStageInit();
+  if (CP.target === 'page') CP.stage.page = hex; else CP.stage.board = hex;
+}
+// Only this applies the custom palette to S and the theme; dragging, the swatches and the inputs only touch the draft
+function cpApplyCustom() {
+  if (!CP.stage) return;
+  var board = cpNormHex(CP.stage.board), page = cpNormHex(CP.stage.page);
+  if (!board && !page) return;
+  if (S.theme !== 'custom') S.customBase = (S.theme === 'dark') ? 'dark' : 'light';
+  S.theme = 'custom';
+  S.themePreset = '';
+  if (board) S.boardColor = board;
+  if (page) S.pageBgColor = page;
+  if (!S.customColors || typeof S.customColors !== 'object') S.customColors = {};
+  if (board) S.customColors.board = board;
+  if (page) S.customColors.page = page;
+  applyColors();
+  save();
+  applyTheme();
+  cpSyncThemes();
+  try { cpHistRecord(); } catch (eH) {}
+  try { toast(T('cpApplyDone')); } catch (eT) {}
 }
 
 function cpRender() {
@@ -14143,29 +16022,13 @@ function cpSyncFields() {
 }
 
 function cpLive() {
-
-  if (S.theme !== 'custom') { S.customBase = (S.theme === 'dark') ? 'dark' : 'light'; S.theme = 'custom'; cpSyncSegs(); }
-
   cpRender();
-  var hex = rgbToHex.apply(null, cpRGB());
-  if (!S.customColors || typeof S.customColors !== 'object') S.customColors = {};
-  if (CP.target === 'page') { S.pageBgColor = hex; S.customColors.page = hex; }
-  else { S.boardColor = hex; S.customColors.board = hex; }
-  applyColors(); paint();
-  cpSyncThemes();
+  cpStageSet(rgbToHex.apply(null, cpRGB()));
 }
 
 function cpCommit(keepTheme) {
-  S.themePreset = '';     // a hand edit is no longer a preset
-  if (!keepTheme && S.theme !== 'custom') { S.customBase = (S.theme === 'dark') ? 'dark' : 'light'; S.theme = 'custom'; cpSyncSegs(); }
-  var hex = rgbToHex.apply(null, cpRGB());
-  if (!S.customColors || typeof S.customColors !== 'object') S.customColors = {};
-  if (CP.target === 'page') { S.pageBgColor = hex; S.customColors.page = hex; }
-  else { S.boardColor = hex; S.customColors.board = hex; }
-
-  applyColors();
-  save();
-  applyTheme();
+  // Update the draft only; applying waits for OK in the top right
+  cpStageSet(rgbToHex.apply(null, cpRGB()));
 }
 function cpSyncSegs() {
   cpSyncThemes();
@@ -14219,8 +16082,11 @@ function cpShowCustom(on) {
     if (ttl) ttl.textContent = on ? T('cpCustom') : T('color');
   }
   if (on) {
+    cpStageInit();                 // Start from the current theme, dragging changes only the draft
     cpSyncSegs();
     cpFromColor(cpCurrentHex());   // also repaints the picker now that it has a real size
+  } else {
+    CP.stage = null;               // Leaving without pressing OK discards the draft
   }
 }
 function openColorPop() {
@@ -14237,6 +16103,12 @@ function wireColors() {
   els.colorPop.addEventListener('click', function (e) { if (e.target === els.colorPop) closeColorPop(); });
   if (els.cp_custom) els.cp_custom.onclick = function () { cpShowCustom(true); };
   if (els.cp_custom_back) els.cp_custom_back.onclick = function () { cpShowCustom(false); };
+  var cpa = document.getElementById('cp_apply');
+  if (cpa) {
+    cpa.textContent = T('cpApply');
+    cpa.title = T('cpApplyTtl');
+    cpa.onclick = function () { cpApplyCustom(); };
+  }
   els.cp_target.onclick = function (e) {
     var b = e.target.closest('button'); if (!b) return;
     CP.target = (b.getAttribute('data-tg') === 'page') ? 'page' : 'board';
@@ -14631,7 +16503,9 @@ function setPatchApply(p, fromMain, skipLook) {
   try { if (lookCh) applyTheme(); } catch (e1) {}
   try { if (cardCh) applyCardVis(); } catch (e2) {}
   try { if (engCh) applyEngineConfig(); } catch (e5) {}
-  try { if (setupCh || langCh) { refreshUI(); syncSideUI(); } } catch (e3) {}
+  // The review and vision windows have none of the trainer's board or side controls, so a language switch goes through their own rvaApplyLang;
+  // refreshUI and syncSideUI must not run there or they would break the pane widths and board size of detached mode.
+  try { if (!RVA_MODE && !VIS_MODE && (setupCh || langCh)) { refreshUI(); syncSideUI(); } } catch (e3) {}
   try { if (setupCh) applyShowOptions(); } catch (eSO2) {}
   try { if (setupCh) { syncSetSetup(); paint(); } } catch (e6) {}
   // a settings-driven change can hand the move to an engine side: make it move NOW
@@ -17194,7 +19068,12 @@ function vcxFused4(pats) {
   return VCX_P4_NONE;
 }
 
-function vcxForbidden(b, x, y) {
+// Renju forbidden-move test (Black only): '' legal, 'overline' overline, '44' double four, '33' double three.
+// (x,y) must be empty; the rest of b is the current position. Rules per RIF Renju 9.2/9.3:
+// - five first: a move that also makes five is not a double three or double four (an overline is not a five);
+// - double three = two or more open threes, each of which can become an open four with one legal move (forbidden points excluded recursively).
+// Review uses this to tell whether a Black move is forbidden and award White the win, instead of giving an illegal position to the engine.
+function renjuForbidKind(b, x, y) {
   var VCXDIR = [[1, 0], [0, 1], [1, 1], [1, -1]];
   b[y][x] = 1;
   var pats = [];
@@ -17211,10 +19090,10 @@ function vcxForbidden(b, x, y) {
     else if (p >= VCX_PAT_B4) fours++;
     else if (p === VCX_PAT_F3 || p === VCX_PAT_F3S) threes.push(d);
   }
-  if (nF5) return false;
-  if (nOL) return true;
-  if (fours >= 2) return true;
-  if (threes.length < 2) return false;
+  if (nF5) return '';
+  if (nOL) return 'overline';
+  if (fours >= 2) return '44';
+  if (threes.length < 2) return '';
 
   var win3 = 0;
   b[y][x] = 1;
@@ -17253,8 +19132,10 @@ function vcxForbidden(b, x, y) {
     }
   }
   b[y][x] = 0;
-  return win3 >= 2;
+  return win3 >= 2 ? '33' : '';
 }
+
+function vcxForbidden(b, x, y) { return !!renjuForbidKind(b, x, y); }
 
 function vcxVcfTry(b, mv, atk, dLeft) {
   var def = 3 - atk, line = null;
@@ -17978,6 +19859,8 @@ async function fwdRun() {
       msg.textContent = T('fwdRunning').replace('{k}', String(step + 1));
     }
     var r = null, c = null;
+    // Black is caught dead: stop asking Rapfi for a Black reply (the position crashes the engine)
+    if (!quick.length && cc === 1 && renjuForcedLoss(b, 1)) break;
     if (!quick.length) {
 
       var firstDeep = (step === 0);
@@ -19020,6 +20903,8 @@ function boot() {
   wireCards();
   wireAnalysis();
 
+  wireBoardFileDrop();
+  wireSaveShortcut();
   els.board.addEventListener('click', onBoardClick);
 
   els.board.addEventListener('contextmenu', function (ev) {
@@ -19051,6 +20936,8 @@ function boot() {
   };
   els.btn_prev.onclick = stepBack;
   els.btn_next.onclick = stepForward;
+  if (els.btn_first) els.btn_first.onclick = stepFirst;
+  if (els.btn_last) els.btn_last.onclick = stepLast;
 
   els.btn_reset.onclick = function () {
     if (G.moves.length >= 2) {
@@ -19163,6 +21050,16 @@ function boot() {
     } else if (!HOST) {
       els.inp_code.focus();
     }
+  };
+  if (els.btn_import_code) els.btn_import_code.onclick = function () {
+    if (!els.inp_code_file) return;
+    els.inp_code_file.value = '';
+    els.inp_code_file.click();
+  };
+  if (els.inp_code_file) els.inp_code_file.onchange = function () {
+    var f = this.files && this.files[0];
+    this.value = '';
+    if (f) applyCodeFile(f);
   };
   // No separate Load button any more: paste loads straight away, and Enter loads a typed code.
   if (els.inp_code && !els.inp_code.__codeEnter) {
@@ -19299,9 +21196,11 @@ function boot() {
     save();
   }
   els.num_turn.onchange = function () { setTurn(els.num_turn.value); };
-  els.sel_rule.onchange = function () {
+  els.sel_rule.onchange = function (ev, autoSync) {
     var prev = +S.rule;
-    S.rule = +els.sel_rule.value; save(); applyRuleHint();
+    S.rule = +els.sel_rule.value;
+    if (!autoSync) markRuleManual();
+    save(); applyRuleHint();
     saveRuleGlobal(S.rule);
     if (linkSessionOn()) tellHost({ type: 'linkCfgSync', rule: +S.rule });
     if (+S.rule === prev) { refreshUI(); return; }
@@ -19572,6 +21471,12 @@ function boot() {
       try { if (window.__gbApplyState) window.__gbApplyState(m.data); } catch (eSt) {}
       return;
     }
+    if (m.type === 'openFile') {
+      // Dropped on the exe icon or started with a file path: the host reads the file and hands it to the page
+      var ofCode = codeFromFileText(m.name || '', m.text || '');
+      if (ofCode) applyCodeText(ofCode); else setStat(null, T('posImportBad'));
+      return;
+    }
     // Thread benchmark results also go to the main window: if the Settings window is closed midway, the result still lands and applies
     if (m.type === 'engineOut' || m.type === 'engineAck' || m.type === 'engineAsk') {
       try { LocalAI.relay(m); } catch (e) {}
@@ -19640,7 +21545,7 @@ function boot() {
 
       if (m.rule >= 0 && m.rule <= 2 && +S.rule !== +m.rule && els.sel_rule) {
         els.sel_rule.value = String(+m.rule);
-        els.sel_rule.onchange();
+        els.sel_rule.onchange(null, true);
       }
       S.linkAuto = !!m.auto; if (m.clicks) S.linkClicks = m.clicks;
       save(); if (cfgChanged) refreshUI();
@@ -19675,6 +21580,9 @@ function boot() {
     } else if (m.type === 'histExported') {
 
       setStat(null, T('expDone').replace('{n}', String(m.n || 0)));
+    } else if (m.type === 'sgfSaved') {
+      if (m.ok === false) setStat(null, T('posSaveFail'));
+      else setStat(null, T('posSaved') + (m.mapped ? ' · ' + T('posMapped').replace('{name}', m.mapped) : ''));
     } else if (m.type === 'testHistRoundtrip') {
 
       try { testHistExport(); }

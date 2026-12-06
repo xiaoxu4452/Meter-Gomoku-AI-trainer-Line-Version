@@ -14,7 +14,7 @@ $OBJ  = Join-Path $ROOT 'build\obj'
 $PUB  = Join-Path (Split-Path -Parent $ROOT) 'Meter Gomoku generation 2'
 $EXE  = Join-Path $PUB 'Review and analyze.exe'
 
-$MSVC = 'C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.51.36231'
+$MSVC = 'C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025'
 $SDKI = 'C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0'
 $SDKL = 'C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0'
 $SDKB = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64'

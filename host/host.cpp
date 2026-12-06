@@ -61,6 +61,9 @@ static ICoreWebView2* g_webview = nullptr;
 static ICoreWebView2Controller* g_controller = nullptr;
 static ICoreWebView2Environment* g_env = nullptr;
 static std::atomic<bool> g_running{true};
+// 2026-12-05: WebView2 process failure kinds (-1 = none). ProcessFailed only records the state and arms a timer;
+// the actual rebuild and reload happen on the UI thread's message loop, so no object is released inside a COM event callback.
+static std::atomic<int> g_wvFailKind{-1};
 
 static HANDLE g_job = nullptr;
 
@@ -79,7 +82,12 @@ static bool IsOurChildName(const wchar_t* n) {
   if (!n) return false;
   if (_wcsnicmp(n, L"RapfiEngine-", 12) == 0) return true;      
   if (_wcsicmp(n, L"GomokuVision.exe") == 0) return true;       
-  if (_wcsicmp(n, L"msedgewebview2.exe") == 0) return true;     
+  // 2026-12-05 (stability fix: the trainer went white after the review program closed):
+  // WebView2's browser process is shared per user data folder. The trainer and the review program used
+  // the same folder, so whichever started first owned msedgewebview2.exe; the second one, on exit,
+  // terminated it as if it were its own child and the other WebView lost the browser process at once
+  // -> the window remained but the page stayed white forever (measured: closing review removed every msedgewebview2 of the trainer).
+  // WebView2 processes are managed by the runtime (it winds them down when the host exits or the pipe drops), so they must never be killed here.
   return false;
 }
 
@@ -347,6 +355,7 @@ static const UINT_PTR kMainTimerOutbox = 6;
 static const UINT_PTR kMainTimerHook = 7;
 static const UINT_PTR kMainTimerPrewarmSet = 15;   // pre-create the settings window at boot
 static const UINT_PTR kMainTimerTestSetMin = 16;   // GB_TEST_SET_MINIMIZE: minimize the settings window
+static const UINT_PTR kMainTimerRecoverWv = 23;    // Rebuild the environment and reload the page after a WebView2 process failure
 
 static const UINT kMsgFlushOutbox = WM_APP + 2;
 
@@ -575,6 +584,7 @@ static const UINT_PTR kMainTimerTestLinkProbe2 = 14;
 static const UINT_PTR kMainTimerSysMem = 9;
 static const UINT_PTR kMainTimerRevealFallback = 17;   // Remove the splash as a fallback when the page never sends painted
 static const UINT_PTR kMainTimerRetryCtl = 33;         // Auto-retry when WebView controller creation fails
+static const UINT_PTR kMainTimerClipWatch = 34;        // Win+V clipboard panel: poll the sequence number as a fallback
 static const UINT kSysMemIntervalMs = 3000;
 static int g_mainReloads = 0;                    
 static int g_mainCtrlRebuilds = 0;               
@@ -842,6 +852,12 @@ static bool BatchWriteFile(const std::wstring& dir, const std::wstring& name,
   return true;
 }
 static std::wstring BatchHistRoot() { return Join(ExeDir(), L"Analyze history"); }
+static bool BatchDateOk(const std::wstring& d) {
+  if (d.size() != 10) return false;
+  for (size_t i = 0; i < d.size(); i++)
+    if (!(iswdigit((wint_t)d[i]) || d[i] == L'-')) return false;
+  return true;
+}
 static std::string BatchReadSmall(const std::wstring& path, size_t cap) {
   FILE* f = _wfopen(path.c_str(), L"rb");
   if (!f) return "";
@@ -852,6 +868,23 @@ static std::string BatchReadSmall(const std::wstring& path, size_t cap) {
   fclose(f);
   if (txt.size() > cap) txt.resize(cap);
   return txt;
+}
+// Dropped on the exe icon or started with a file path: recognise a position-code file and read it into the page
+static bool IsCodeFilePath(const std::wstring& p) {
+  size_t dot = p.find_last_of(L'.');
+  if (dot == std::wstring::npos) return false;
+  std::wstring e = p.substr(dot);
+  for (auto& c : e) c = (wchar_t)towlower(c);
+  return e == L".sgf" || e == L".txt" || e == L".tsv" || e == L".csv";
+}
+static std::string OpenFileMsgFromPath(const std::wstring& path) {
+  if (!IsCodeFilePath(path) || !FileExists(path)) return "";
+  std::string text = BatchReadSmall(path, 64 * 1024);
+  if (text.empty()) return "";
+  size_t s = path.find_last_of(L"\\/");
+  std::wstring base = (s == std::wstring::npos) ? path : path.substr(s + 1);
+  return "{\"type\":\"openFile\",\"name\":" + JsonQuote(WideToUtf8(base)) +
+    ",\"text\":" + JsonQuote(text) + "}";
 }
 struct TsvSaveResult { bool ok; std::wstring path; };
 static TsvSaveResult SaveTsvFromPage(const std::string& s, HWND owner) {
@@ -890,9 +923,7 @@ static void BatchHistorySave(const std::string& s) {
   std::string date = JsonStrAfterDecoded(s, "\"date\":");
   std::string data = JsonStrAfterDecoded(s, "\"data\":");
   std::wstring wdate = Utf8ToWide(date);
-  bool dateOk = wdate.size() == 10;
-  for (size_t i = 0; dateOk && i < wdate.size(); i++)
-    if (!(iswdigit((wint_t)wdate[i]) || wdate[i] == L'-')) dateOk = false;
+  bool dateOk = BatchDateOk(wdate);
   if (!dateOk) {
     SYSTEMTIME st; GetLocalTime(&st);
     wchar_t b[16];
@@ -927,18 +958,37 @@ static void BatchHistoryList() {
   for (size_t di = dates.size(); di-- > 0 && count < 600;) {
     const std::wstring& d = dates[di];
     std::wstring dir = Join(root, d);
-    HANDLE hf = FindFirstFileW((dir + L"\\*.tsv").c_str(), &fd);
+    HANDLE hf = FindFirstFileW((dir + L"\\*").c_str(), &fd);
     if (hf == INVALID_HANDLE_VALUE) continue;
     do {
       if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-      std::wstring full = Join(dir, fd.cFileName);
-      std::string head = BatchReadSmall(full, 2048);
-      bool analyzed = head.find("已分析") != std::string::npos ||
-                      head.find("Analyzed") != std::string::npos;
+      std::wstring fn = fd.cFileName;
+      size_t dot = fn.find_last_of(L'.');
+      std::wstring ext;
+      if (dot != std::wstring::npos) {
+        ext = fn.substr(dot);
+        for (auto& c : ext) c = (wchar_t)towlower(c);
+      }
+      if (ext != L".tsv" && ext != L".sgf") continue;   // History accepts both TSV and SGF
+      bool analyzed = false;
+      int rule = -1;
+      if (ext == L".tsv") {
+        std::string head = BatchReadSmall(Join(dir, fn), 2048);
+        analyzed = head.find("已分析") != std::string::npos ||
+                   head.find("Analyzed") != std::string::npos;
+      } else {
+        std::string head = BatchReadSmall(Join(dir, fn), 2048);
+        if (head.find("RU[Renju]") != std::string::npos) rule = 2;
+        else if (head.find("RU[Overline]") != std::string::npos ||
+                 head.find("RU[Long]") != std::string::npos) rule = 1;
+        else if (head.find("RU[") != std::string::npos) rule = 0;
+      }
       if (count) items += ",";
       items += "{\"date\":" + JsonQuote(WideToUtf8(d)) +
-               ",\"name\":" + JsonQuote(WideToUtf8(fd.cFileName)) +
-               ",\"analyzed\":" + (analyzed ? "true" : "false") + "}";
+               ",\"name\":" + JsonQuote(WideToUtf8(fn)) +
+               ",\"analyzed\":" + (analyzed ? "true" : "false") +
+               ",\"sgf\":" + (ext == L".sgf" ? "true" : "false") +
+               ",\"rule\":" + std::to_string(rule) + "}";
       count++;
       if (count >= 600) break;
     } while (FindNextFileW(hf, &fd));
@@ -950,7 +1000,14 @@ static void BatchHistoryList() {
 static void BatchHistoryRead(const std::string& s) {
   std::string date = JsonStrAfterDecoded(s, "\"date\":");
   std::string name = JsonStrAfterDecoded(s, "\"name\":");
-  std::wstring path = Join(Join(BatchHistRoot(), Utf8ToWide(date)), BatchSafeName(Utf8ToWide(name)));
+  std::wstring wdate = Utf8ToWide(date);
+  if (!BatchDateOk(wdate)) {   // Block any directory traversal such as ..\
+    LogMsg("[batch] history read rejected: bad date");
+    PostToPage("{\"type\":\"batchHistText\",\"date\":" + JsonQuote(date) +
+               ",\"name\":" + JsonQuote(name) + ",\"text\":\"\"}");
+    return;
+  }
+  std::wstring path = Join(Join(BatchHistRoot(), wdate), BatchSafeName(Utf8ToWide(name)));
   std::string txt = BatchReadSmall(path, 60u * 1024u);
   PostToPage("{\"type\":\"batchHistText\",\"date\":" + JsonQuote(date) +
              ",\"name\":" + JsonQuote(name) + ",\"text\":" + JsonQuote(txt) + "}");
@@ -958,11 +1015,74 @@ static void BatchHistoryRead(const std::string& s) {
 static void BatchHistoryDelete(const std::string& s) {
   std::string date = JsonStrAfterDecoded(s, "\"date\":");
   std::string name = JsonStrAfterDecoded(s, "\"name\":");
-  std::wstring path = Join(Join(BatchHistRoot(), Utf8ToWide(date)), BatchSafeName(Utf8ToWide(name)));
-  bool ok = DeleteFileW(path.c_str()) != FALSE;
+  std::wstring wdate = Utf8ToWide(date);
+  bool dateOk = BatchDateOk(wdate);
+  std::wstring path = dateOk
+      ? Join(Join(BatchHistRoot(), wdate), BatchSafeName(Utf8ToWide(name)))
+      : std::wstring();
+  bool ok = dateOk && !path.empty() && DeleteFileW(path.c_str()) != FALSE;
   PostToPage(std::string("{\"type\":\"batchHistDeleted\",\"ok\":") + (ok ? "true" : "false") +
              ",\"date\":" + JsonQuote(date) + ",\"name\":" + JsonQuote(name) + "}");
   LogMsg(std::string("[batch] history delete ") + (ok ? "ok" : "failed") + ": " + WideToUtf8(path));
+}
+
+static bool WriteUtf8NoBom(const std::wstring& path, const std::string& data) {
+  FILE* f = _wfopen(path.c_str(), L"wb");
+  if (!f) return false;
+  size_t n = fwrite(data.data(), 1, data.size(), f);
+  fclose(f);
+  return n == data.size();
+}
+// Trainer position save / history export as SGF: ask for a location; with map=true also mirror a Trainer-*.sgf into trainer history
+static void SaveSgfFromPage(const std::string& s, HWND owner) {
+  std::string name = JsonStrAfterDecoded(s, "\"name\":");
+  std::string data = JsonStrAfterDecoded(s, "\"data\":");
+  bool wantMap = s.find("\"map\":true") != std::string::npos;
+  if (name.empty()) name = "gomoku.sgf";
+  if (name.size() < 4 || _stricmp(name.c_str() + name.size() - 4, ".sgf") != 0) name += ".sgf";
+  if (data.empty()) {
+    PostToPage("{\"type\":\"sgfSaved\",\"ok\":false,\"name\":" + JsonQuote(name) + "}");
+    return;
+  }
+  std::string mapped;
+  if (wantMap) {
+    SYSTEMTIME st; GetLocalTime(&st);
+    wchar_t wdate[16], base[96];
+    swprintf_s(wdate, L"%04d-%02d-%02d", st.wYear, st.wMonth, st.wDay);
+    swprintf_s(base, L"Trainer-%04d-%02d-%02d-%02d%02d",
+               st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
+    std::wstring dir = Join(BatchHistRoot(), wdate);
+    BatchEnsureDir(BatchHistRoot());
+    BatchEnsureDir(dir);
+    for (int n = 1; n < 1000; n++) {
+      wchar_t fn[160];
+      if (n == 1) swprintf_s(fn, L"%s.sgf", base);
+      else swprintf_s(fn, L"%s(%d).sgf", base, n);
+      std::wstring cand = Join(dir, fn);
+      if (GetFileAttributesW(cand.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
+      if (WriteUtf8NoBom(cand, data)) mapped = WideToUtf8(fn);
+      break;
+    }
+    LogMsg("[sgf] mapped trainer history: " + mapped);
+  }
+  std::wstring path;
+  char tv[1024] = {0};
+  DWORD tn = GetEnvironmentVariableA("GB_TEST_SAVE_SGF", tv, sizeof(tv));
+  if (tn > 0 && tn < sizeof(tv)) path = Utf8ToWide(tv);
+  else path = PickSavePathAs(Utf8ToWide(name), owner,
+                             L"SGF 棋谱 (*.sgf)\0*.sgf\0所有文件 (*.*)\0*.*\0",
+                             L"sgf", L"保存 SGF 棋谱 / Save SGF");
+  bool saved = false;
+  if (!path.empty()) {
+    saved = WriteUtf8NoBom(path, data);
+    LogMsg(std::string("[sgf] saved: ") + (saved ? "ok " : "failed ") + WideToUtf8(path));
+  } else {
+    LogMsg("[sgf] save dialog cancelled by user");
+  }
+  PostToPage(std::string("{\"type\":\"sgfSaved\",\"ok\":") +
+             ((saved || !mapped.empty()) ? "true" : "false") +
+             ",\"name\":" + JsonQuote(name) +
+             ",\"mapped\":" + JsonQuote(mapped) + "}");
 }
 
 static void GdiplusEnsure() {
@@ -2528,6 +2648,22 @@ static std::wstring ReadClipboardText() {
   CloseClipboard();
   return out;
 }
+// When an item is clicked in the Win+V clipboard panel the system does not always deliver a paste to the WebView.
+// While the code panel is open, poll the clipboard sequence number and push the text to the page when it changes.
+static bool g_clipWatchOn = false;
+static DWORD g_clipWatchSeq = 0;
+static std::wstring g_clipWatchLast;
+static void StartClipWatch() {
+  if (!g_hwnd || !IsWindow(g_hwnd)) return;
+  g_clipWatchOn = true;
+  g_clipWatchSeq = GetClipboardSequenceNumber();
+  g_clipWatchLast = ReadClipboardText();
+  SetTimer(g_hwnd, kMainTimerClipWatch, 250, nullptr);
+}
+static void StopClipWatch() {
+  g_clipWatchOn = false;
+  if (g_hwnd && IsWindow(g_hwnd)) KillTimer(g_hwnd, kMainTimerClipWatch);
+}
 static bool WriteClipboardText(const std::wstring& s) {
   if (!OpenClipboard(g_hwnd)) return false;
   EmptyClipboard();
@@ -2976,11 +3112,17 @@ static void BoostWebViewPriority() {
 
 static std::string g_inboxSeen;
 
+// Bookmarklet and browser drop-straight-into-history endpoint (kept: POST /history -> historyInbox).
+// 2026-12-05 (vulnerability scan hardening):
+// - only POST /history is accepted, every other path or method is 404;
+// - Content-Length and the running body size are capped at 2 MB (there used to be no cap and any page could POST an enormous body to exhaust memory);
+// - the client socket gets a 5 s receive timeout (so half-open connections cannot pin the receiving thread);
+// - the review program does not start this endpoint (history import belongs to the trainer only).
 static void HttpHistoryServer() {
   WSADATA wsd;
   if (WSAStartup(MAKEWORD(2, 2), &wsd) != 0) { LogMsg("[inbox] WSAStartup failed"); return; }
   SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (ls == INVALID_SOCKET) return;
+  if (ls == INVALID_SOCKET) { WSACleanup(); return; }
   int one = 1;
   setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof(one));
   sockaddr_in addr = {};
@@ -2990,17 +3132,21 @@ static void HttpHistoryServer() {
   if (bind(ls, (sockaddr*)&addr, sizeof(addr)) != 0 || listen(ls, 8) != 0) {
     LogMsg("[inbox] :8972 bind/listen failed (port busy?)");
     closesocket(ls);
+    WSACleanup();
     return;
   }
   LogMsg("[inbox] history endpoint listening on http://127.0.0.1:8972/history");
+  const size_t kMaxBody = 2u * 1024u * 1024u;
   while (g_running.load()) {
     SOCKET cs = accept(ls, nullptr, nullptr);
     if (cs == INVALID_SOCKET) break;
+    DWORD rcvTo = 5000;
+    setsockopt(cs, SOL_SOCKET, SO_RCVTIMEO, (const char*)&rcvTo, sizeof(rcvTo));
     std::string req;
     char buf[4096];
     int n = recv(cs, buf, sizeof(buf) - 1, 0);
     if (n > 0) { buf[n] = 0; req = buf; }
-    
+
     size_t he = req.find("\r\n\r\n");
     std::string body;
     if (he != std::string::npos) body = req.substr(he + 4);
@@ -3009,16 +3155,20 @@ static void HttpHistoryServer() {
       std::string low = req;
       for (auto& c : low) if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
       size_t p = low.find("content-length:");
-      if (p != std::string::npos) cl = (size_t)atoi(low.c_str() + p + 15);
+      if (p != std::string::npos) cl = (size_t)strtoull(low.c_str() + p + 15, nullptr, 10);
     }
-    while (cl != std::string::npos && body.size() < cl) {
+    bool tooBig = (cl != std::string::npos && cl > kMaxBody);
+    while (!tooBig && cl != std::string::npos && body.size() < cl) {
       int k = recv(cs, buf, sizeof(buf) - 1, 0);
       if (k <= 0) break;
-      buf[k] = 0; body += buf;
+      body.append(buf, (size_t)k);
+      if (body.size() > kMaxBody) { tooBig = true; break; }
     }
     std::string resp;
-    if (req.rfind("POST", 0) == 0 && !body.empty()) {
-      
+    if (tooBig) {
+      LogMsg("[inbox] HTTP /history rejected: body too large");
+      resp = "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    } else if (req.rfind("POST /history", 0) == 0 && !body.empty()) {
       std::string msg = "{\"type\":\"historyInbox\",\"text\":";
       msg += JsonQuote(body);
       msg += "}";
@@ -3045,225 +3195,6 @@ static void HttpHistoryServer() {
   WSACleanup();
 }
 
-static void SendAll(SOCKET cs, const char* p, int n) {
-  while (n > 0) {
-    int k = send(cs, p, n, 0);
-    if (k <= 0) return;
-    p += k; n -= k;
-  }
-}
-
-// ---- Job object (KILL_ON_JOB_CLOSE) ----
-// Engine child processes are assigned to this Job via AssignProcessToJobObject: when the host exits (even if hard-killed) the kernel
-// reclaims them, leaving no orphan RapfiEngine processes.
-static void EnsureJob() {
-  if (g_job) return;
-  g_job = CreateJobObjectW(nullptr, nullptr);
-  if (!g_job) return;
-  JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = {};
-  jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-  if (!SetInformationJobObject(g_job, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli))) {
-    CloseHandle(g_job);
-    g_job = nullptr;
-  }
-}
-static void CloseJobHandle() { if (g_job) { CloseHandle(g_job); g_job = nullptr; } }
-
-#if 0   
-        
-static const char* UiHttpMime(const std::string& p) {
-  size_t dot = p.rfind('.');
-  std::string e = (dot == std::string::npos) ? "" : p.substr(dot);
-  for (auto& c : e) if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
-  if (e == ".html") return "text/html; charset=utf-8";
-  if (e == ".js")   return "text/javascript; charset=utf-8";
-  if (e == ".css")  return "text/css; charset=utf-8";
-  if (e == ".wasm") return "application/wasm";
-  return "application/octet-stream";
-}
-
-static void HttpUiServer() {
-  WSADATA wsd;
-  if (WSAStartup(MAKEWORD(2, 2), &wsd) != 0) { LogMsg("[ui-http] WSAStartup failed"); return; }
-  SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (ls == INVALID_SOCKET) return;
-  int one = 1;
-  setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof(one));
-  sockaddr_in addr = {};
-  addr.sin_family = AF_INET;
-  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  
-  addr.sin_port = htons(0);
-  if (bind(ls, (sockaddr*)&addr, sizeof(addr)) != 0 || listen(ls, 8) != 0) {
-    LogMsg("[ui-http] bind/listen failed (even port 0?!)");
-    closesocket(ls);
-    WSACleanup();
-    return;
-  }
-  sockaddr_in bound = {};
-  int blen = sizeof(bound);
-  int port = 0;
-  if (getsockname(ls, (sockaddr*)&bound, &blen) == 0) port = ntohs(bound.sin_port);
-  g_uiPort.store(port > 0 ? port : 8965);
-  LogMsg("[ui-http] UI+AI serving on http://127.0.0.1:" + std::to_string(g_uiPort.load()) +
-         "/ (COOP/COEP on, port auto-assigned - no collision possible)");
-  while (g_running.load()) {
-    SOCKET cs = accept(ls, nullptr, nullptr);
-    if (cs == INVALID_SOCKET) break;
-    std::thread([cs] {
-      std::string req;
-      char buf[4096];
-      for (;;) {
-        int n = recv(cs, buf, sizeof(buf) - 1, 0);
-        if (n <= 0) { closesocket(cs); return; }
-        buf[n] = 0; req += buf;
-        if (req.find("\r\n\r\n") != std::string::npos) break;
-        if (req.size() > 16384) break;
-      }
-      size_t sp1 = req.find(' ');
-      size_t sp2 = (sp1 == std::string::npos) ? std::string::npos : req.find(' ', sp1 + 1);
-      std::string method = (sp1 != std::string::npos) ? req.substr(0, sp1) : "GET";
-      std::string path = (sp1 != std::string::npos && sp2 != std::string::npos)
-                             ? req.substr(sp1 + 1, sp2 - sp1 - 1) : "";
-      std::string query;
-      size_t q = path.find('?');
-      if (q != std::string::npos) { query = path.substr(q + 1); path = path.substr(0, q); }
-
-      std::string reqBody;
-      {
-        size_t he = req.find("\r\n\r\n");
-        if (he != std::string::npos) {
-          reqBody = req.substr(he + 4);
-          size_t clPos = req.find("Content-Length:");
-          if (clPos == std::string::npos) clPos = req.find("content-length:");
-          size_t want = 0;
-          if (clPos != std::string::npos) want = (size_t)strtoul(req.c_str() + clPos + 15, nullptr, 10);
-          if (want > (size_t)4 << 20) want = (size_t)4 << 20;      
-          if (reqBody.size() < want) {
-            reqBody.reserve(want);
-            while (reqBody.size() < want) {
-              int n = recv(cs, buf, sizeof(buf) - 1, 0);
-              if (n <= 0) break;
-              reqBody.append(buf, n);
-            }
-          }
-          if (reqBody.size() > want && clPos != std::string::npos) reqBody.resize(want);
-        }
-      }
-
-      std::vector<uint8_t> body;
-      const char* mime = "application/octet-stream";
-      int status = 200; const char* statusText = "OK";
-      std::string extra;
-
-      if (!path.empty() && path[0] == '/') {
-        if (path.rfind("/engine/", 0) == 0) {
-          
-          auto qget = [&](const char* key) -> std::string {
-            std::string k = std::string(key) + "=";
-            size_t p = query.find(k);
-            if (p == std::string::npos) return "";
-            size_t e2 = query.find('&', p);
-            return query.substr(p + k.size(), e2 == std::string::npos ? std::string::npos : e2 - (p + k.size()));
-          };
-          std::string route = path.substr(8);
-          std::string lane  = qget("lane");
-          int idx = lane.empty() ? 0 : nativeeng::LaneIndex(lane);
-          std::string payload;
-          if (route == "status") {
-            nativeeng::Probe();
-            MEMORYSTATUSEX ms = {}; ms.dwLength = sizeof(ms);
-            GlobalMemoryStatusEx(&ms);
-            payload = std::string("{\"available\":") + (nativeeng::g_avail ? "true" : "false") +
-                      ",\"variant\":" + JsonQuote(nativeeng::g_variant) +
-                      ",\"cpus\":" + std::to_string((int)std::thread::hardware_concurrency()) +
-                      ",\"physCores\":" + std::to_string(PhysCoreCount()) +
-                      ",\"memAvailMB\":" + std::to_string(MemAvailMB()) +
-                      ",\"memMB\":" + std::to_string((long long)(ms.ullTotalPhys / (1024 * 1024))) +
-                      
-                      ",\"engineThreads\":" + std::to_string(g_threads) +
-                      ",\"engineHashMB\":" + std::to_string(g_hashMB) +
-                      ",\"userThreads\":" + std::to_string(g_usrThreads.load()) +
-                      ",\"userHashMB\":" + std::to_string(nativeeng::g_usrHashMB.load()) +
-                      ",\"lanes\":[\"main\",\"sub\",\"fwd\"]}";
-          } else if (idx < 0) {
-            payload = "{\"error\":\"bad lane\"}";
-          } else if (route == "cmd") {
-            
-            std::string text = reqBody;
-            bool ok = nativeeng::WriteEnsured(idx, text);
-            payload = std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
-          } else if (route == "ensure") {
-            
-            bool ok = nativeeng::Ensure(idx);
-            payload = std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
-          } else if (route == "reset") {
-            bool ok = nativeeng::Spawn(idx);
-            payload = std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
-          } else if (route == "out") {
-            uint64_t since = (uint64_t)strtoull(qget("since").c_str(), nullptr, 10);
-            payload = nativeeng::Poll(idx, since);
-          } else {
-            payload = "{\"error\":\"unknown engine route\"}";
-          }
-          mime = "application/json; charset=utf-8";
-          extra = "Cache-Control: no-store\r\n";
-          body.assign(payload.begin(), payload.end());
-        } else if (path.rfind("/ai/", 0) == 0) {
-          std::string name = path.substr(4);
-          bool nameOk = !name.empty() && name.find("..") == std::string::npos &&
-                        name.find('/') == std::string::npos && name.find('\\') == std::string::npos;
-          if (nameOk) {
-            std::ifstream ff(Join(Join(ExeDir(), L"resources"), Utf8ToWide(name)), std::ios::binary);
-            if (ff) {
-              body.assign((std::istreambuf_iterator<char>(ff)), std::istreambuf_iterator<char>());
-              mime = UiHttpMime(name);
-              extra = "Cache-Control: max-age=86400\r\n";
-            }
-          }
-        } else {
-          std::string name = path.substr(1);
-          bool nameOk = !name.empty() && name.find("..") == std::string::npos &&
-                        name.find('/') == std::string::npos && name.find('\\') == std::string::npos &&
-                        name.find('.') != std::string::npos;
-          if (nameOk) {
-            // Load the single ui.pak (binary container) first, then fall back to the old <name>.enc, then plain text.
-            std::wstring dir = Join(ExeDir(), L"calc");
-            std::wstring enc = Join(dir, Utf8ToWide(name) + L".enc");
-            std::vector<uint8_t> dec;
-            if (gbCalcReadUiPak(Join(dir, L"ui.pak"), name, dec)) {
-              body.assign(dec.begin(), dec.end());
-            } else if (FileExists(enc) && gbCalcReadEncFile(enc, body)) {
-              
-            } else {
-            std::ifstream f(Join(dir, Utf8ToWide(name)), std::ios::binary);
-            if (f) body.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-          }
-          
-          extra = "Cache-Control: no-store\r\n";
-          mime = UiHttpMime(name);
-          }
-        }
-      }
-      if (body.empty()) { status = 404; statusText = "Not Found"; mime = "text/plain"; }
-      char head[512];
-      snprintf(head, sizeof(head),
-               "HTTP/1.1 %d %s\r\nContent-Type: %s\r\n%s"
-               "Cross-Origin-Opener-Policy: same-origin\r\n"
-               "Cross-Origin-Embedder-Policy: require-corp\r\n"
-               "Content-Length: %zu\r\nConnection: close\r\n\r\n",
-               status, statusText, mime, extra.c_str(), body.size());
-      LogMsg("[ui-http] req " + method + " " + path + (query.empty() ? "" : ("?" + query)));
-      std::string h = head;
-      SendAll(cs, h.c_str(), (int)h.size());
-      if (!body.empty()) SendAll(cs, (const char*)body.data(), (int)body.size());
-      closesocket(cs);
-    }).detach();
-  }
-  closesocket(ls);
-  WSACleanup();
-}
-#endif  
 
 static void InboxFileWatcher() {
   wchar_t tmp[MAX_PATH] = {0};
@@ -3293,6 +3224,22 @@ static void InboxFileWatcher() {
     Sleep(1200);
   }
 }
+
+// ---- Job object (KILL_ON_JOB_CLOSE) ----
+// Engine child processes are assigned to this Job via AssignProcessToJobObject: when the host exits (even if hard-killed) the kernel
+// reclaims them, leaving no orphan RapfiEngine processes.
+static void EnsureJob() {
+  if (g_job) return;
+  g_job = CreateJobObjectW(nullptr, nullptr);
+  if (!g_job) return;
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = {};
+  jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(g_job, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli))) {
+    CloseHandle(g_job);
+    g_job = nullptr;
+  }
+}
+static void CloseJobHandle() { if (g_job) { CloseHandle(g_job); g_job = nullptr; } }
 
 template <class T> class Cb : public T {
  public:
@@ -3624,72 +3571,6 @@ static void UpdAutofillPwd() {
 }
 
 static std::wstring WebView2UserDataDir();   
-static const __int64 kUpdCleanLimit = 128LL * 1024 * 1024;   
-static const DWORD kUpdCleanMinGap = 60000;                  
-static DWORD g_updLastCleanTry = 0;
-
-static __int64 UpdDirSize(const std::wstring& root) {
-  __int64 total = 0;
-  WIN32_FIND_DATAW fd;
-  HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
-  if (h == INVALID_HANDLE_VALUE) return 0;
-  do {
-    if (fd.cFileName[0] == L'.' && (fd.cFileName[1] == L'\0' || (fd.cFileName[1] == L'.' && fd.cFileName[2] == L'\0'))) continue;
-    std::wstring full = root + L"\\" + fd.cFileName;
-    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) total += UpdDirSize(full);
-    else total += ((__int64)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
-  } while (FindNextFileW(h, &fd));
-  FindClose(h);
-  return total;
-}
-
-static void UpdDeleteTree(const std::wstring& root) {
-  WIN32_FIND_DATAW fd;
-  HANDLE h = FindFirstFileW((root + L"\\*").c_str(), &fd);
-  if (h != INVALID_HANDLE_VALUE) {
-    do {
-      if (fd.cFileName[0] == L'.' && (fd.cFileName[1] == L'\0' || (fd.cFileName[1] == L'.' && fd.cFileName[2] == L'\0'))) continue;
-      std::wstring full = root + L"\\" + fd.cFileName;
-      if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) UpdDeleteTree(full);
-      else { SetFileAttributesW(full.c_str(), FILE_ATTRIBUTE_NORMAL); DeleteFileW(full.c_str()); }
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-  }
-  SetFileAttributesW(root.c_str(), FILE_ATTRIBUTE_NORMAL);
-  RemoveDirectoryW(root.c_str());
-}
-
-static void UpdSweepCacheDirs() {
-  static const wchar_t* dirs[] = {
-    L"Cache", L"Code Cache", L"GPUCache", L"DawnCache", L"DawnGraphiteCache",
-    L"Service Worker", L"IndexedDB", L"Session Storage", L"CacheStorage", L"SharedWorker"
-  };
-  static const wchar_t* files[] = { L"Cookies", L"Cookies-journal" };
-  std::wstring root = WebView2UserDataDir() + L"\\EBWebView";
-  for (auto n : dirs) {
-    std::wstring d = root + L"\\" + n;
-    DWORD att = GetFileAttributesW(d.c_str());
-    if (att == INVALID_FILE_ATTRIBUTES || !(att & FILE_ATTRIBUTE_DIRECTORY)) continue;
-    UpdDeleteTree(d);
-  }
-  for (auto f : files) {
-    std::wstring d = root + L"\\" + f;
-    DWORD att = GetFileAttributesW(d.c_str());
-    if (att == INVALID_FILE_ATTRIBUTES) continue;
-    SetFileAttributesW(d.c_str(), FILE_ATTRIBUTE_NORMAL);
-    DeleteFileW(d.c_str());
-  }
-  LogMsg("[upd] browsing data >128MB auto-swept (search history kept)");
-}
-
-static void UpdMaybeCleanData() {
-  DWORD now = GetTickCount();
-  if (now - g_updLastCleanTry < kUpdCleanMinGap) return;
-  g_updLastCleanTry = now;
-  std::wstring root = WebView2UserDataDir();
-  if (UpdDirSize(root) < kUpdCleanLimit) return;   
-  UpdSweepCacheDirs();
-}
 
   static std::wstring UpdToolBarHtml(bool dark, bool langEn) {
     std::wstring bodyCls = dark ? L"" : L" class=\"light\"";   
@@ -3994,7 +3875,6 @@ class UpdNavDoneHandler : public Cb<ICoreWebView2NavigationCompletedEventHandler
     if (!g_updWebview) return S_OK;
     UpdAutofillPwd();
     UpdNavSync();
-    UpdMaybeCleanData();   
     return S_OK;
   }
 };
@@ -4045,7 +3925,6 @@ class UpdCtlHandler : public Cb<ICoreWebView2CreateCoreWebView2ControllerComplet
     EventRegistrationToken tok = {};
     g_updWebview->add_NavigationCompleted(new UpdNavDoneHandler(), &tok);
     g_updWebview->add_HistoryChanged(new UpdHistHandler(), &tok);       
-    UpdMaybeCleanData();   
     
     ICoreWebView2_4* wv2 = nullptr;
     if (SUCCEEDED(g_updWebview->QueryInterface(IID_PPV_ARGS(&wv2)))) {
@@ -4282,6 +4161,17 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     if (FAILED(e->get_WebMessageAsJson(&raw)) || !raw) return S_OK;
      std::string s = WideToUtf8(raw);
      CoTaskMemFree(raw);
+     // 2026-12-05 (vulnerability scan): accept messages only from the built-in UI origin. The message bridge can trigger
+     // file writes, program launches and other host capabilities, so it must never be reachable from a remote page that was navigated to by accident.
+     LPWSTR src = nullptr;
+     if (SUCCEEDED(e->get_Source(&src)) && src) {
+       std::wstring su(src);
+       CoTaskMemFree(src);
+       if (su.rfind(L"https://gbcalc.test/", 0) != 0 && su != L"https://gbcalc.test") {
+         LogMsg("[msg] dropped untrusted source: " + WideToUtf8(su).substr(0, 120));
+         return S_OK;
+       }
+     }
      LogMsg("[msg] " + s.substr(0, 200));
 
     // The page sends the whole data object; the host writes it as-is (atomic replace) and returns it as-is on read;
@@ -4507,6 +4397,11 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
     
+    if (s.find("\"saveSgf\"") != std::string::npos) {
+      SaveSgfFromPage(s, g_hwnd);
+      return S_OK;
+    }
+
     if (s.find("\"savePng\"") != std::string::npos) {
       SavePngFromPage(s, g_hwnd);
       return S_OK;
@@ -4595,6 +4490,14 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
     // the old code unconditionally deleted Cache / Code Cache / GPUCache / ShaderCache on **every launch**.
+    if (s.find("\"batchClipWatchOn\"") != std::string::npos) {
+      StartClipWatch();
+      return S_OK;
+    }
+    if (s.find("\"batchClipWatchOff\"") != std::string::npos) {
+      StopClipWatch();
+      return S_OK;
+    }
     if (s.find("\"batchClipRead\"") != std::string::npos) {
       std::wstring txt = ReadClipboardText();
       PostToPage("{\"type\":\"batchClip\",\"text\":" + JsonQuote(WideToUtf8(txt)) + "}");
@@ -4672,8 +4575,15 @@ static void ClearWebViewCache(const std::wstring& udf, const char* when) {
     L"Cache", L"Code Cache", L"GPUCache", L"ShaderCache", L"VideoDecodeStats",
     L"blob_storage", L"Service Worker\\CacheStorage", L"Service Worker\\ScriptCache",
   };
+  // 2026-12-05: the real layout is <udf>\EBWebView\Default\<cache> (some cache folders sit under
+  // <udf>\EBWebView\<cache>). Only <udf>\Cache used to be checked, so 0 MB matched and nothing was ever cleaned.
+  const std::wstring roots[] = {
+    Join(Join(udf, L"EBWebView"), L"Default"),
+    Join(udf, L"EBWebView"),
+  };
   long long total = 0;
-  for (const wchar_t* d : kDirs) total += DirSizeRecursive(Join(udf, d));
+  for (const auto& root : roots)
+    for (const wchar_t* d : kDirs) total += DirSizeRecursive(Join(root, d));
   if (total < kCachePurgeMinBytes) {
     LogMsg("[wv2] " + std::string(when) + " 缓存 " + std::to_string(total / (1024 * 1024)) +
            " MB < " + std::to_string(kCachePurgeMinBytes / (1024 * 1024)) +
@@ -4682,12 +4592,14 @@ static void ClearWebViewCache(const std::wstring& udf, const char* when) {
   }
   long long freed = 0;
   int n = 0;
-  for (const wchar_t* d : kDirs) {
-    std::wstring p = Join(udf, d);
-    if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-    long long sz = DirSizeRecursive(p);
-    RemoveDirRecursive(p);
-    if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) { freed += sz; n++; }
+  for (const auto& root : roots) {
+    for (const wchar_t* d : kDirs) {
+      std::wstring p = Join(root, d);
+      if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+      long long sz = DirSizeRecursive(p);
+      RemoveDirRecursive(p);
+      if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) { freed += sz; n++; }
+    }
   }
   if (n > 0)
     LogMsg("[wv2] " + std::string(when) + " 清掉 WebView2 缓存 " + std::to_string(n) +
@@ -4972,12 +4884,23 @@ class NavHandler : public Cb<ICoreWebView2NavigationCompletedEventHandler> {
   }
 };
 
+static void RecoverMainWebView();   // Declared after EnvHandler
+
 class ProcFailHandler : public Cb<ICoreWebView2ProcessFailedEventHandler> {
  public:
   explicit ProcFailHandler(std::wstring url) : url_(std::move(url)) {}
   HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2* sender, ICoreWebView2ProcessFailedEventArgs* e) override {
     COREWEBVIEW2_PROCESS_FAILED_KIND k = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
     if (e) e->get_ProcessFailedKind(&k);
+    if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
+      // Measured cause: the review program killed the shared msedgewebview2.exe on exit, so the trainer's window stayed but its page went white.
+      // Once the browser process is gone the old WebView cannot be re-navigated: the main-window timer takes over
+      // and rebuilds the environment plus controller (RecoverMainWebView).
+      LogMsg("[wv2] browser process exited - scheduling full controller rebuild");
+      g_wvFailKind.store((int)k);
+      if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerRecoverWv, 300, nullptr);
+      return S_OK;
+    }
     if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE ||
         k == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
       LogMsg("[wv2] render process died (kind=" + std::to_string((int)k) + ") - re-navigating");
@@ -5205,6 +5128,54 @@ class EnvOptions : public ICoreWebView2EnvironmentOptions {
   std::wstring m_args;
 };
 
+// ---- WebView2 safety and stability rails ---------------------------------------------------------
+// 2026-12-05 (vulnerability scan): the app window may only load the built-in UI (https://gbcalc.test/).
+// Otherwise any accidental navigation (an external link, an injection) would hand chrome.webview's message bridge
+// to a remote page, which could then call the host's file write and program launch interfaces. This is rejected in NavigationStarting.
+class NavGuardHandler : public Cb<ICoreWebView2NavigationStartingEventHandler> {
+ public:
+  HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
+                                   ICoreWebView2NavigationStartingEventArgs* e) override {
+    if (!e) return S_OK;
+    LPWSTR uriW = nullptr;
+    std::wstring u;
+    if (SUCCEEDED(e->get_Uri(&uriW)) && uriW) {
+      u = uriW;
+      CoTaskMemFree(uriW);
+    }
+    bool allowed = (u.rfind(L"https://gbcalc.test/", 0) == 0) ||
+                   (u == L"https://gbcalc.test") || (u == L"about:blank");
+    if (!allowed) {
+      e->put_Cancel(TRUE);
+      LogMsg("[nav] blocked navigation -> " + WideToUtf8(u).substr(0, 160));
+    }
+    return S_OK;
+  }
+};
+
+// window.open and target=_blank: WebView2 would open a window without UI (carrying the same message bridge).
+// Mark them all as handled; external links go to the system browser and built-in pages (never reached in HOST mode) are ignored.
+class NewWinGuardHandler : public Cb<ICoreWebView2NewWindowRequestedEventHandler> {
+ public:
+  HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
+                                   ICoreWebView2NewWindowRequestedEventArgs* e) override {
+    if (!e) return S_OK;
+    LPWSTR uriW = nullptr;
+    std::wstring u;
+    if (SUCCEEDED(e->get_Uri(&uriW)) && uriW) {
+      u = uriW;
+      CoTaskMemFree(uriW);
+    }
+    e->put_Handled(TRUE);
+    if (u.rfind(L"https://gbcalc.test/", 0) != 0 &&
+        (u.rfind(L"https://", 0) == 0 || u.rfind(L"http://", 0) == 0)) {
+      ShellExecuteW(nullptr, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+    LogMsg("[nav] new-window request handled: " + WideToUtf8(u).substr(0, 160));
+    return S_OK;
+  }
+};
+
 // Apply to every WebView2: unify 'disable unneeded built-in UI/interactions + keep an engineering scale convention'.
 // Only add items that **do not change existing interactions**: status bar, context menu, zoom, pinch, swipe navigation, autofill,
 // file drag-and-drop, built-in error page. Deliberately **leave** AreBrowserAcceleratorKeysEnabled alone (disabling it would also kill
@@ -5215,6 +5186,9 @@ static void HardenWebviewSettings(ICoreWebView2* wv, const char* tag) {
   if (FAILED(wv->get_Settings(&st)) || !st) return;
   st->put_IsStatusBarEnabled(FALSE);
   st->put_AreDefaultContextMenusEnabled(FALSE);
+  // Built-in developer tools are disabled, so F12 and Ctrl+Shift+I cannot be used to edit the page and then call the host's file write API.
+  // Editing shortcuts such as Ctrl+C and Ctrl+V are unaffected (AreBrowserAcceleratorKeysEnabled stays at its default).
+  st->put_AreDevToolsEnabled(FALSE);
   ICoreWebView2Settings3* st3 = nullptr;
   if (SUCCEEDED(st->QueryInterface(__uuidof(ICoreWebView2Settings3), (void**)&st3)) && st3) {
     st3->put_IsZoomControlEnabled(FALSE);
@@ -5237,6 +5211,10 @@ static void HardenWebviewSettings(ICoreWebView2* wv, const char* tag) {
     st6->Release();
   }
   st->Release();
+  EventRegistrationToken navTok = {};
+  wv->add_NavigationStarting(new NavGuardHandler(), &navTok);
+  EventRegistrationToken newWinTok = {};
+  wv->add_NewWindowRequested(new NewWinGuardHandler(), &newWinTok);
   LogMsg(std::string("[wv2] ") + (tag ? tag : "?") + " settings hardened (throttle-free render)");
 }
 
@@ -5298,6 +5276,36 @@ class EnvHandler : public Cb<ICoreWebView2CreateCoreWebView2EnvironmentCompleted
  private:
   bool m_allowFallback;
 };
+
+// 2026-12-05 (stability fix): self-healing after the WebView2 process fails as a whole.
+// Measured cause: the review program's exit killed the msedgewebview2.exe shared by both, leaving the trainer window
+// with a permanently white page and no recovery path. User data folders are now isolated and WebView2 processes are no longer killed;
+// this is the last line: a renderer or GPU exit triggers Reload, a browser-process exit rebuilds the environment and controller.
+static void RecoverMainWebView() {
+  if (!g_hwnd || !IsWindow(g_hwnd)) return;
+  int kind = g_wvFailKind.exchange(-1);
+  if (kind < 0) return;
+  static DWORD lastRecover = 0;
+  DWORD now = GetTickCount();
+  if (lastRecover && now - lastRecover < 3000) return;
+  lastRecover = now;
+  if (kind == (int)COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
+    LogMsg("[wv2] browser process exited -> rebuild environment/controller");
+    if (g_webview) { g_webview->Release(); g_webview = nullptr; }
+    if (g_controller) { g_controller->Release(); g_controller = nullptr; }
+    if (g_env) { g_env->Release(); g_env = nullptr; }
+    HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
+        nullptr, WebView2UserDataDir().c_str(), nullptr, new EnvHandler(true));
+    if (FAILED(hr)) {
+      char b[48] = {0};
+      sprintf_s(b, "0x%08X", (unsigned)hr);
+      LogMsg(std::string("[wv2] recovery env create failed hr=") + b);
+    }
+  } else {
+    LogMsg("[wv2] render/gpu process exited -> reload page");
+    if (g_webview) g_webview->Reload();
+  }
+}
 
 static std::wstring UiFile() {
   wchar_t tmp[MAX_PATH] = {0};
@@ -5889,6 +5897,10 @@ class RvMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     if (s.find("\"closeReview\"") != std::string::npos) {
       LogMsg("[rv] page asked to close the review window");
       if (g_rvHwnd) PostMessageW(g_rvHwnd, WM_CLOSE, 0, 0);
+      return S_OK;
+    }
+    if (s.find("\"saveSgf\"") != std::string::npos) {
+      SaveSgfFromPage(s, g_rvHwnd);
       return S_OK;
     }
     if (s.find("\"savePng\"") != std::string::npos) {
@@ -9273,6 +9285,18 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_TIMER:
       
+      if (w == kMainTimerClipWatch) {
+        if (!g_clipWatchOn) { KillTimer(h, kMainTimerClipWatch); return 0; }
+        DWORD seq = GetClipboardSequenceNumber();
+        if (seq == g_clipWatchSeq) return 0;
+        g_clipWatchSeq = seq;
+        std::wstring txt = ReadClipboardText();
+        if (!txt.empty() && txt != g_clipWatchLast) {
+          g_clipWatchLast = txt;
+          PostToPage("{\"type\":\"batchClip\",\"text\":" + JsonQuote(WideToUtf8(txt)) + ",\"auto\":true}");
+        }
+        return 0;
+      }
       if (w == kMainTimerSplashTop) {
         // Periodically confirm during startup that the splash overlay still sits just above the main window's client area
         if (!g_mainPageShown && g_splashLayer && IsWindow(g_splashLayer))
@@ -9318,6 +9342,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         KillTimer(h, kMainTimerRetryCtl);
         if (!g_webview && g_env && IsWindow(h))
           g_env->CreateCoreWebView2Controller(h, new CtlHandler());
+        return 0;
+      }
+      if (w == kMainTimerRecoverWv) {
+        KillTimer(h, kMainTimerRecoverWv);
+        RecoverMainWebView();
         return 0;
       }
       if (w == kMainTimerReload) {
@@ -9570,9 +9599,15 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       COPYDATASTRUCT* cd = (COPYDATASTRUCT*)l;
       if (cd && cd->lpData && cd->cbData > 0) {
         std::string body((const char*)cd->lpData, (size_t)cd->cbData);
-        std::string msg = "{\"type\":\"external\",\"payload\":" + JsonQuote(body) + "}";
-        PostToPage(msg);
-        LogMsg("[ipc] WM_COPYDATA " + std::to_string(body.size()) + " bytes -> page");
+        if (body.rfind("FILE:", 0) == 0) {
+          std::string fm = OpenFileMsgFromPath(Utf8ToWide(body.substr(5)));
+          if (!fm.empty()) PostToPage(fm);
+          LogMsg("[ipc] WM_COPYDATA file -> page");
+        } else {
+          std::string msg = "{\"type\":\"external\",\"payload\":" + JsonQuote(body) + "}";
+          PostToPage(msg);
+          LogMsg("[ipc] WM_COPYDATA " + std::to_string(body.size()) + " bytes -> page");
+        }
       }
       SetForegroundWindow(h);
       return TRUE;
@@ -9603,12 +9638,21 @@ static std::wstring WebView2UserDataDir() {
   wchar_t exePath[MAX_PATH] = {};
   GetModuleFileNameW(nullptr, exePath, MAX_PATH);
   std::wstring oldDir = std::wstring(exePath) + L".WebView2";   
+#ifdef GB_REVIEW_APP
+  // 2026-12-05 (stability fix: the trainer went white after the review program closed):
+  // The review program must use its own WebView2 user data folder. Sharing one folder makes both processes
+  // share a single msedgewebview2.exe browser process; closing review ends that process and the trainer's
+  // WebView loses its browser process -> the window stays but the page is white for good (reproduced).
+  // The trainer's folder is deliberately not migrated, so its history and caches are left alone.
+  std::wstring nu = Join(ExeDir(), L"GomokuReview resources");
+#else
   std::wstring nu = Join(ExeDir(), L"GomokuTrainer resources");
+#endif
   DWORD attr = GetFileAttributesW(oldDir.c_str());
   if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
     if (GetFileAttributesW(nu.c_str()) == INVALID_FILE_ATTRIBUTES) {
       if (MoveFileW(oldDir.c_str(), nu.c_str()))
-        LogMsg("[boot] migrated WebView2 user data dir -> GomokuTrainer resources");
+        LogMsg("[boot] migrated WebView2 user data dir -> " + WideToUtf8(nu));
       else
         LogMsg("[boot] old WebView2 dir in use, migration skipped (will retry next start)");
     }
@@ -9629,6 +9673,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
   // smoke start, and placing it before window creation made the splash appear late.
                             
   std::string argPayload;
+  std::wstring argCodeFile;
   {
     int nArgs = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &nArgs);
@@ -9636,6 +9681,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
       for (int i = 1; i < nArgs; ++i) {
         std::wstring a(argv[i]);
         if (a.rfind(L"--board=", 0) == 0) argPayload = WideToUtf8(a.substr(8));
+        else if (a.size() > 1 && a[0] != L'-' && IsCodeFilePath(a)) argCodeFile = a;
       }
       LocalFree(argv);
     }
@@ -9653,6 +9699,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         COPYDATASTRUCT cd = {};
         cd.cbData = (DWORD)argPayload.size();
         cd.lpData = (void*)argPayload.data();
+        SendMessageW(prev, WM_COPYDATA, (WPARAM)0, (LPARAM)&cd);
+      } else if (!argCodeFile.empty()) {
+        std::string fwd = "FILE:" + WideToUtf8(argCodeFile);
+        COPYDATASTRUCT cd = {};
+        cd.cbData = (DWORD)fwd.size();
+        cd.lpData = (void*)fwd.data();
         SendMessageW(prev, WM_COPYDATA, (WPARAM)0, (LPARAM)&cd);
       }
       if (IsIconic(prev)) ShowWindow(prev, SW_RESTORE);
@@ -9769,13 +9821,18 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
       BoostWebViewPriority();
     }
   }).detach();
-  std::thread(HttpHistoryServer).detach();
+#ifndef GB_REVIEW_APP
+  std::thread(HttpHistoryServer).detach();   // Dropping straight into history belongs to the trainer only
+#endif
   std::thread(InboxFileWatcher).detach();
 #ifdef GB_SUITE_ENGINE
   
   std::thread(EngineWatchdog).detach();
 #endif
-  if (!argPayload.empty()) {
+  if (!argCodeFile.empty()) {
+    std::string fm = OpenFileMsgFromPath(argCodeFile);
+    if (!fm.empty()) g_pending = fm;
+  } else if (!argPayload.empty()) {
     std::string msg = "{\"type\":\"external\",\"payload\":" + JsonQuote(argPayload) + "}";
     g_pending = msg;
   }
@@ -9790,13 +9847,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
   CloseJobHandle();
   
   KillOurChildProcesses("正常关闭");
-  
-  ClearWebViewCache(WebView2UserDataDir(), "退出");
-  
-  std::thread([] {
-    Sleep(1500);
-    if (UpdDirSize(WebView2UserDataDir()) >= kUpdCleanLimit) UpdSweepCacheDirs();
-  }).detach();
+  // 2026-12-05 (stability fix): the WebView2 cache is no longer cleaned on exit. Cache cleanup runs only before
+  // this process starts, before the WebView2 environment is created (no browser process is alive then); deleting it on
+  // exit could collide with another live instance and is pointless anyway (startup cleans it by size).
   if (mx) CloseHandle(mx);
   CoUninitialize();
   return 0;

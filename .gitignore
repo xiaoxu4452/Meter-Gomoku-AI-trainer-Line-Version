@@ -1,1 +1,4 @@
 node_modules/
+
+# scratch space of the authoring tools (probe configs, captured traffic, temp output)
+.workbuddy/

@@ -383,7 +383,7 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 .nav-group{margin:0 .45rem; gap:.42rem}
 .lay-group{margin:0 .3rem}
 
-#boardFoot #btn_prev, #boardFoot #btn_next{
+#boardFoot #btn_first, #boardFoot #btn_prev, #boardFoot #btn_next, #boardFoot #btn_last{
   font-size:1.05rem; line-height:1; padding:.16rem .5rem;
   min-width:2.2rem;
   display:inline-flex; align-items:center; justify-content:center}
@@ -1015,9 +1015,46 @@ html[lang="en"] .anbtns .balseg .seg-n{font-size:.78rem; letter-spacing:0}
 }
 .cp-custom:hover{border-color:var(--sub)}
 .cp-custom.on{border-color:var(--accent); color:var(--accent); font-weight:700}
+/* Custom plus the last three custom themes: the group is drawn in a dashed frame, the custom key takes a quarter and the other three share small placeholders */
+.cp-custbar{
+  display:flex; align-items:stretch; gap:.34rem;
+  padding:.42rem; margin-top:.15rem;
+  border:1px dashed var(--border); border-radius:10px;
+  background:rgba(127,127,127,.035); min-width:0;
+}
+.cp-custbar .cp-custom{
+  flex:0 0 25%; width:25%; height:auto; min-height:2.35rem; margin:0;
+  font-size:.78rem; line-height:1.15; padding:0 .18rem;
+  white-space:normal; text-align:center;
+}
+.cp-hist{flex:1 1 auto; display:flex; gap:.3rem; min-width:0}
+.cp-hist-item{
+  flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:stretch;
+  gap:.12rem; padding:.18rem; border:1px solid var(--border); border-radius:7px;
+  background:var(--card); cursor:pointer; font:inherit;
+}
+.cp-hist-item:hover{border-color:var(--sub)}
+.cp-hist-item .cp-th-sw{height:.95rem; min-height:.95rem; border-radius:4px}
+.cp-hist-nm{
+  font-size:.56rem; line-height:1.1; text-align:center; color:var(--sub);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.cp-hist-item.empty{
+  border-style:dashed; background:transparent; opacity:.55; cursor:default;
+  align-items:center; justify-content:center;
+}
+.cp-hist-item.empty:hover{border-color:var(--border)}
 .cp-custom-view{flex:1 1 auto; min-height:0}
 .cp-cush{display:flex; align-items:center; gap:.5rem; padding-bottom:.45rem}
 .cp-cus-ttl{font-size:.92rem; font-weight:600; color:var(--ink)}
+/* OK in the corner of the custom palette: only this writes the current colours into the theme */
+.cp-apply{
+  flex:0 0 auto; margin-left:auto; height:1.7rem; padding:0 .85rem;
+  display:inline-flex; align-items:center; justify-content:center;
+  border:1px solid #3fb3f0; border-radius:9px; background:#3fb3f0; color:#03131f;
+  font:inherit; font-size:.8rem; font-weight:700; cursor:pointer;
+}
+.cp-apply:hover{filter:brightness(1.06)}
 
 .cp-foot{display:flex; align-items:center; gap:.55rem; margin-top:.1rem; min-width:0}
 .cp-foot #cp_reset{flex:0 0 auto; white-space:nowrap; font-size:.78rem; height:1.7rem; padding:0 .55rem}
@@ -1977,24 +2014,28 @@ body.rva #boardWrap{padding:.2rem}
 .rva-card{width:100%}
 .rva-card .card-b{overflow:visible}
 .rva-card .row{margin:.3rem 0; gap:.42rem}
-.rva-card .row>label{flex:0 0 4.1rem; font-size:.88rem}
+.rva-card .row>label{flex:0 0 4.1rem; font-size:.88rem; white-space:normal; line-height:1.2; overflow-wrap:anywhere}
 .rva-card .seg button{padding:.3rem .2rem; font-size:.85rem}
 .rva-card .numbox{position:relative; display:flex; flex:0 0 5.4rem; min-width:0}
 /* Dock section subtitle: sky blue */
 .rva-card>.card-b>.row>label,.rva-code-h>label,.rva-log-h>span:first-child{color:#3fb3f0}
-/* Review Analysis title row: Settings far left, move counts (Black N / White M) truly centred */
-.rva-card>.card-h.rva-hd{position:relative; cursor:default; min-height:1.9rem; margin-bottom:.35rem}
-.rva-hd .ttl{font-size:.92rem; font-weight:700}
-.rva-hd #rvaMore{margin-left:auto; background:transparent; border:1px solid var(--border);
+/* Review title row: title and move count stay on one line; when the English runs long each may wrap and the count moves right, so the title never stacks on top of it. */
+.rva-card>.card-h.rva-hd{position:relative; cursor:default; min-height:1.9rem; margin-bottom:.35rem;
+  display:flex; flex-wrap:nowrap; align-items:center; gap:.3rem}
+.rva-hd .ttl{flex:0 1 auto; min-width:0; font-size:.92rem; font-weight:700; line-height:1.2;
+  white-space:normal; overflow-wrap:anywhere; word-break:break-word}
+.rva-hd #rvaMore{flex:0 0 auto; margin-left:.1rem; background:transparent; border:1px solid var(--border);
   border-radius:8px; height:auto; padding:.12rem .42rem;
-  color:#3fb3f0; font-size:.78rem; font-weight:600}
+  color:#3fb3f0; font-size:.78rem; font-weight:600; white-space:normal; overflow-wrap:anywhere;
+  line-height:1.15; text-align:center}
 .rva-hd #rvaMore:hover{color:#7fd0f7; border-color:#3fb3f0}
-.rva-hd-count{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
-  font-size:.82rem; font-weight:600; color:var(--ink); white-space:nowrap; pointer-events:none}
+.rva-hd-count{position:static; transform:none; order:0; flex:0 1 auto; margin-left:auto; text-align:right;
+  font-size:.76rem; font-weight:600; color:var(--ink); white-space:normal; overflow-wrap:anywhere;
+  line-height:1.2; pointer-events:none}
 /* Two-column control rows: each control key takes 1/2 of the dock, number inputs stretch automatically */
 .rva-row-2{gap:.35rem; flex-wrap:nowrap}
 .rva-half{flex:1 1 0; min-width:0; display:flex; align-items:center; gap:.3rem}
-.rva-half>label{flex:0 0 auto; font-size:.86rem; color:#3fb3f0; white-space:nowrap}
+.rva-half>label{flex:0 0 auto; font-size:.86rem; color:#3fb3f0; white-space:normal; line-height:1.2; overflow-wrap:anywhere}
 .rva-half .numbox{flex:1 1 auto; width:auto; min-width:0}
 .rva-half .tglbtn{flex:0 0 auto; margin-left:auto}
 /* Review left selected state: whole key sky blue; Black only = violet; Both = violet left / sky-blue right (very short transition at the seam) */
@@ -2031,7 +2072,8 @@ body.rva .rva-card #rvaMode button[data-rvam="both"].on{
   font-size:.76rem; color:var(--sub); pointer-events:none; white-space:nowrap}
 .rva-actions{display:flex; gap:.45rem; margin:.55rem 0 .4rem}
 .rva-actions .btn{flex:1 1 0; height:2rem; font-size:.9rem; display:inline-flex;
-  align-items:center; justify-content:center}
+  align-items:center; justify-content:center; white-space:normal; line-height:1.15;
+  text-align:center; min-width:0; overflow-wrap:anywhere}
 /* Top fixed info bar: line 1 hovered-move info, line 2 only 'analysis complete / analyzing' */
 .rva-status-inline{margin:0; padding:.32rem .55rem .3rem; border:0; border-bottom:1px solid #3fb3f0;
   border-radius:0; background:transparent; font-size:.8rem; color:var(--sub);
@@ -2045,8 +2087,12 @@ body.rva .rva-card #rvaMode button[data-rvam="both"].on{
   border-radius:10px; background:var(--chip)}
 #rvaChart{display:block; width:100%; height:282px; border-radius:8px; cursor:default; touch-action:none}
 /* Below the chart: black/white legend + detached window (same size as Other Settings) */
-.rva-chartfoot{display:flex; align-items:center; gap:.6rem; margin:.2rem 0 .02rem}
+.rva-chartfoot{display:flex; align-items:center; gap:.45rem; margin:.2rem 0 .02rem}
 .rva-chartfoot .rva-legend{margin:0; min-height:0; flex:0 1 auto}
+/* The separate window sits on the legend row, outside the sky-blue batch frame */
+.rva-chartfoot #rvaDetach{flex:0 0 auto; margin-left:auto; height:auto; min-height:1.45rem;
+  padding:.1rem .4rem; font-size:.72rem; line-height:1.15; text-align:center;
+  max-width:7.2rem; white-space:normal; overflow-wrap:anywhere}
 /* 'Detached window' shares the button style of 'Other Settings' */
 .rva-card #rvaDetach{background:transparent; border:1px solid var(--border); border-radius:8px;
   height:auto; padding:.12rem .42rem; color:#3fb3f0; font-size:.78rem; font-weight:600}
@@ -2102,6 +2148,28 @@ body.rvc #hdr,body.rvc #stage,body.rvc #drawer,body.rvc #about{display:none !imp
 
 /* ================= Batch analysis ================= */
 .rva-foot-mid{flex:1 1 auto; min-width:0; display:flex; align-items:center; justify-content:center}
+/* Batch / batch analysis / separate window: a row of their own, keeping the sky-blue hairline frame */
+.rva-batchrow{display:flex; margin:.28rem 0 .06rem}
+.rva-batchrow .rva-batchbox{display:flex; width:100%; justify-content:stretch; gap:.32rem;
+  padding:3px; border-radius:10px}
+.rva-batchrow .rva-batchbox .btn{flex:1 1 0; min-width:0; height:auto; min-height:1.9rem;
+  padding:.26rem .2rem; font-size:.78rem; line-height:1.2; display:inline-flex;
+  align-items:center; justify-content:center; text-align:center;
+  white-space:normal; overflow-wrap:anywhere; word-break:break-word}
+/* Left of the detached-pane title: the slashed pin cancels detachment */
+.rva-card .rva-indep-off{flex:0 0 1.9rem; width:1.9rem; min-width:1.9rem; height:1.9rem; padding:0;
+  display:inline-flex; align-items:center; justify-content:center; color:#3fb3f0;
+  border:1px solid #3fb3f0; border-radius:8px; background:transparent}
+.rva-card .rva-indep-off:hover{background:rgba(63,179,240,.12)}
+.rva-card .rva-indep-off svg{width:1rem; height:1rem; display:block; fill:none;
+  stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; pointer-events:none}
+/* Detached pane: a flat pin icon fixed to the left edge of the sky-blue frame, outside the equal split */
+.rva-batchrow #bpIndep{flex:0 0 2.05rem; width:2.05rem; min-width:2.05rem;
+  min-height:1.9rem; padding:0; margin:0}
+.rva-batchrow #bpIndep svg{width:1.05rem; height:1.05rem; display:block;
+  fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round;
+  pointer-events:none}
+.rva-batchrow #bpIndep.on{background:#3fb3f0; border-color:#3fb3f0; color:#03131f}
 .rva-batchbox{display:inline-flex; align-items:center; gap:.28rem; padding:2px 3px;
   border:1px solid #3fb3f0; border-radius:9px; background:transparent}
 .rva-batchbox .btn{height:auto; padding:.12rem .42rem; font-size:.78rem; font-weight:600;
@@ -2129,7 +2197,7 @@ body.rva-dragging *{cursor:grabbing !important}
 .bp-top .bp-hist{margin-top:.28rem}
 .bp-src{flex:1 1 auto; min-width:0; border:1px solid #3fb3f0; border-radius:8px;
   padding:.28rem .4rem; background:transparent}
-.bp-src-h{display:flex; align-items:center; gap:.28rem; min-height:1.5rem; flex-wrap:nowrap}
+.bp-src-h{display:flex; align-items:center; gap:.28rem; min-height:1.5rem; flex-wrap:wrap}
 .bp-ttl{font-size:.82rem; font-weight:700; color:#3fb3f0; white-space:nowrap; margin-right:.14rem}
 .bp-src-btns{display:inline-flex; align-items:center; gap:.24rem; min-width:0}
 .bp-btn,.bp-hist{font:inherit; font-size:.78rem; font-weight:600; padding:.12rem .42rem;
@@ -2137,7 +2205,7 @@ body.rva-dragging *{cursor:grabbing !important}
   color:var(--ink); cursor:pointer; white-space:nowrap; line-height:1.3; height:auto}
 .bp-btn:hover,.bp-hist:hover{border-color:#3fb3f0; color:#1f8fd0}
 .bp-blue,.bp-hist{border-color:#3fb3f0; color:#1f8fd0}
-.bp-datebar{display:flex; align-items:center; flex:1 1 auto; min-width:0; min-height:1.5rem}
+.bp-datebar{display:flex; align-items:center; flex:1 1 8.2rem; min-width:8.2rem; min-height:1.5rem}
 .bp-datebar[hidden]{display:none !important}
 .bp-datewrap{position:relative; flex:1 1 auto; min-width:0}
 .bp-datebtn{width:100%; display:flex; align-items:center; justify-content:space-between; gap:.2rem;
@@ -2193,15 +2261,23 @@ body.rva-dragging *{cursor:grabbing !important}
 .bp-rule{border:1px solid var(--border); border-radius:4px; padding:0 .24rem; white-space:nowrap; font-size:.74rem}
 .bp-rule.free{color:#0f8f86; border-color:#74d3c9; background:rgba(46,196,182,.10)}
 .bp-rule.long{color:#2b6fb3; border-color:#7fb8ef; background:rgba(63,179,240,.10)}
-.bp-rule.renju{color:#1c3f94; border-color:#6d93d8; background:rgba(28,63,148,.10)}
+/* Renju rule on: blue-on-white badge in the light theme, flipped to pale-on-dark in the dark theme */
+.bp-rule.renju{color:#1f6fbf; border-color:#5ab0e6; background:#fff}
+[data-theme="dark"] .bp-rule.renju{color:#9fdcff; border-color:#3f8fc4; background:rgba(63,179,240,.16)}
 .bp-exp{font:inherit; font-size:.75rem; padding:.02rem .34rem; border:1px solid #3fb3f0;
   color:#1f8fd0; background:transparent; border-radius:4px; cursor:pointer}
 .bp-date{font-size:.72rem; color:var(--sub)}
 .bp-datesep{display:block; margin:.32rem 0 .26rem; color:#3fb3f0; font-size:.76rem; font-weight:600}
 .bp-datesep:after{content:""; display:block; height:1px; background:#3fb3f0; margin-top:.1rem}
-.bp-foot{display:flex; gap:.3rem; flex:0 0 auto; align-items:center}
+.bp-foot{display:grid; grid-template-columns:1fr auto 1fr; gap:.3rem; flex:0 0 auto; align-items:center}
+/* Export all: bottom left; select all / clear: bottom right; trainer history centred */
+.bp-foot-r{display:flex; gap:.3rem; justify-self:end; min-width:0}
+.bp-foot #bpTrainerHist{justify-self:center}
+.bp-foot #bpTrainerHist.on{color:#3fb3f0; border-color:#3fb3f0; font-weight:700}
+.bp-foot #bpExpAll{justify-self:start}
 .bp-foot .bp-btn{flex:0 0 auto; white-space:nowrap}
 .bp-foot[hidden]{display:none}
+.fileDrop{outline:2px dashed #3fb3f0; outline-offset:-5px; border-radius:.3rem}
 .bp-msg{font-size:.75rem; color:var(--sub); min-height:1.05rem; flex:0 0 auto}
 .bp-dragbox{position:absolute; border:1px solid #3fb3f0; background:rgba(63,179,240,.13);
   pointer-events:none; z-index:5; border-radius:2px}
@@ -2212,6 +2288,11 @@ body.rva-dragging *{cursor:grabbing !important}
 .bp-menu button{display:block; width:100%; text-align:left; font:inherit; font-size:.82rem;
   padding:.22rem .48rem; border:0; border-radius:5px; background:transparent; color:var(--ink); cursor:pointer}
 .bp-menu button:hover{background:rgba(63,179,240,.12); color:#1f8fd0}
+/* Not analysed: greyed out and unclickable (palely coloured, so it is clear that no report can be produced yet) */
+.bp-menu button:disabled,
+.bp-menu button.dis{opacity:.42; color:var(--sub); cursor:not-allowed; background:transparent}
+.bp-menu button:disabled:hover,
+.bp-menu button.dis:hover{background:transparent; color:var(--sub)}
 
 /* Position code box */
 .rva-code{margin-top:.45rem}
@@ -2247,7 +2328,7 @@ body.rva-dragging *{cursor:grabbing !important}
 #rvaFoot #rvaExport:disabled{opacity:.55}
 #rvaFoot .btn.ico{padding:.16rem .45rem}
 #rvaFoot .rva-run{font-weight:600}
-#rvaFoot #rvaPrev, #rvaFoot #rvaNext{font-size:1.05rem; line-height:1; padding:.16rem .5rem; min-width:2.2rem}
+#rvaFoot #rvaFirst, #rvaFoot #rvaPrev5, #rvaFoot #rvaPrev, #rvaFoot #rvaNext, #rvaFoot #rvaNext5, #rvaFoot #rvaLast{font-size:1.05rem; line-height:1; padding:.16rem .5rem; min-width:2.2rem}
 .rva-pop{position:absolute; left:50%; bottom:2.6rem; transform:translateX(-50%);
   display:flex; align-items:center; gap:.42rem; padding:.3rem .5rem;
   background:var(--card); border:1px solid var(--border); border-radius:10px;
@@ -2307,6 +2388,11 @@ body.setwin .cp-themes button{padding:.2rem .22rem .18rem; gap:.14rem}
 body.setwin .cp-th-sw{height:1.15rem; min-height:1.15rem; flex:0 0 auto}
 body.setwin .cp-th-nm{font-size:.62rem}
 body.setwin .cp-themes-view .cp-custom{display:flex; align-items:center; justify-content:center; margin:0 0 .42rem; height:1.9rem; flex:0 0 auto}
+body.setwin .cp-custbar{margin:0 0 .42rem; padding:.38rem}
+body.setwin .cp-custbar .cp-custom{width:25%; flex:0 0 25%; height:auto; min-height:2.3rem; margin:0}
+body.setwin .cp-hist-item .cp-th-sw{height:1.05rem; min-height:1.05rem}
+body.setwin .cp-hist-nm{font-size:.56rem}
+body.setwin .cp-custom-view .cp-apply{height:1.62rem; font-size:.78rem}
 /* Custom page: fills the small window; text/buttons vertically centred; RGB number boxes lengthened, code box shrunk to 0.4 of original */
 body.setwin .cp-custom-view{overflow-y:auto; padding-right:2px; gap:.62rem}
 body.setwin .cp-custom-view .cp-cush{padding-bottom:.25rem}

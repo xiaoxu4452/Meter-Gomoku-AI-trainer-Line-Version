@@ -8,7 +8,7 @@
      Note: rc.exe embeds this file verbatim as RT_MANIFEST (id=1), so a rebuild is required. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity type="win32" name="Meter.DesktopGomokuLink"
-                    version="4.52.0.0" processorArchitecture="amd64"/>
+                    version="4.52.7.0" processorArchitecture="amd64"/>
 
   <!-- Run with the caller's privileges (asInvoker): this application never needs administrator
        rights and never requests elevation. Without this section, security software tends to flag

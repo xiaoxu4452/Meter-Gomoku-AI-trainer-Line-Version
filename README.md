@@ -277,6 +277,16 @@ One click replaces the button area with the six thresholds; the statistics row f
 
 ## 8. What's new
 
+### 4.52.7
+
+| Area | Change |
+|---|---|
+| **WebView2 isolation (fix)** | The trainer and the review program used to share one WebView2 user-data folder. Whoever started first owned `msedgewebview2.exe`, and the other one killed it on exit, leaving a window that never painted again; the review program now has its own folder and no process is terminated by hand. A failed renderer or browser process is rebuilt from the main window instead (`RecoverMainWebView`). |
+| **Host hardening** | The app window only loads the built-in UI (`https://gbcalc.test/`) — any other navigation is rejected in `NavigationStarting`, so a remote page can never reach the `chrome.webview` bridge; `window.open` is marked handled, built-in DevTools are off, and the history inbox accepts only `POST /history` with a 2 MB body cap and a 5 s socket timeout. |
+| **Review UI** | Detached panes (drag review analysis or history to either side, or give one a side of its own), a separate row for batch/history controls, and layout tightening for 1024×600 and 1280×720 sessions. Language switching in detached mode no longer re-opens the hidden trainer cards and squeezes the board. |
+| **Themes** | Eight fresh light palettes plus a history of the last three custom themes; the custom editor works on a draft that is applied only when OK is pressed. |
+| **History and report** | Import txt / tsv / csv / json / sgf, paste straight into the code box, filter by trainer history and date, multi-select, and export merged CSV or SGF. The Word report adds an estimated rating (800–3300), a style profile and per-side advice on top of the move table and win-rate chart. |
+
 ### 4.52
 
 | Area | Change |
