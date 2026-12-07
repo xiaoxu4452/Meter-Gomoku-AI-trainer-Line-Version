@@ -11559,15 +11559,15 @@ function rvaBatchInit() {
       '<span class="bp-foot-r">' +
         '<button type="button" class="bp-btn bp-blue" id="bpSelAll"></button>' +
                 '<span class="bp-foot-del">' +
-          '<button type="button" class="bp-btn bp-blue bp-sym" id="bpGrpDel">' +
-            '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.3h10M6.3 2.3h3.4v1M4.6 3.3l.6 10.4h5.6l.6-10.4' +
-            'M5.6 5.6h4.8v3.1H5.6zM8 5.6v3.1M5.6 7.15h4.8M6.6 10.2v1.7M9.4 10.2v1.7"/></svg></button>' +
           '<button type="button" class="bp-btn bp-blue bp-sym" id="bpDelOne">' +
-            '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.3h10M6.3 2.3h3.4v1M4.6 3.3l.6 10.4h5.6l.6-10.4' +
-            'M5.1 6h5.8v2H5.1zM6.6 10.2v1.7M9.4 10.2v1.7"/></svg></button>' +
+            '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1.7 1.7 5.3 5.3M5.3 1.7 1.7 5.3' +
+            'M7.3 7.5h9.2v3.2H7.3z"/></svg></button>' +
+          '<button type="button" class="bp-btn bp-blue bp-sym" id="bpGrpDel">' +
+            '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1.7 1.7 5.3 5.3M5.3 1.7 1.7 5.3' +
+            'M7.2 2.2h9v13.6h-9zM8.7 4.5h6v1.8h-6zM8.7 11.7h6v1.8h-6z"/></svg></button>' +
           '<button type="button" class="bp-btn bp-blue bp-sym" id="bpDelAll">' +
-            '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.3h10M6.3 2.3h3.4v1M4.6 3.3l.6 10.4h5.6l.6-10.4' +
-            'M5.5 5.5h5v4.2h-5zM6.4 6.5h3.2M6.4 7.4h3.2M6.4 8.3h3.2M6.6 10.8v1.1M9.4 10.8v1.1"/></svg></button>' +
+            '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1.7 1.7 5.3 5.3M5.3 1.7 1.7 5.3' +
+            'M7.2 2.2h9v13.6h-9zM8.7 5.3h6M8.7 9h6M8.7 12.7h6"/></svg></button>' +
         '</span></span></div>' +
     '<input type="file" id="bpFileInput" multiple accept=".txt,.tsv,.csv,.json,.sgf,text/plain,text/csv,application/json" style="display:none">' +
     '<div class="bp-menu" id="bpMenu"></div>';

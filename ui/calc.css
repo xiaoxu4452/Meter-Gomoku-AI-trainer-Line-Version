@@ -2428,9 +2428,9 @@ body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.17rem .
   height:1.8rem; min-height:1.8rem; box-sizing:border-box;
   display:inline-flex; align-items:center; justify-content:center}
 .bp-foot-del{display:flex; gap:.2rem; flex:0 0 auto; align-items:center}
-.bp-foot .bp-sym{width:1.8rem; min-width:1.8rem; height:1.8rem; padding:0;
+.bp-foot .bp-sym{width:1.8rem; min-width:1.8rem; height:1.8rem; padding:0 !important;
   display:inline-flex; align-items:center; justify-content:center}
-.bp-foot .bp-sym svg{width:1.05rem; height:1.05rem; fill:none; stroke:currentColor;
+.bp-foot .bp-sym svg{width:20px !important; height:20px !important; fill:none; stroke:currentColor;
   stroke-width:1.45; stroke-linecap:round; stroke-linejoin:round}
 .bp-foot .bp-sym:disabled{opacity:.42; cursor:default}
 .bp-foot[hidden]{display:none}
