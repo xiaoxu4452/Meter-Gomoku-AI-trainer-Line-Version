@@ -121,10 +121,10 @@ static void CreateSetWindow();
 
 #define GB_BRAND_NAME L"Meter Gomoku"
 #define GB_BRAND_ACCENT L"Meter"
-#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.54.2）"
+#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.55）"
 
 static const wchar_t* kRvcCls = L"GbCalcReviewChart";
-static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.54.2";
+static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.55";
 static HWND      g_rvcHwnd = nullptr;
 static ICoreWebView2* g_rvcWebview = nullptr;
 static ICoreWebView2Controller* g_rvcController = nullptr;

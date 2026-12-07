@@ -2416,20 +2416,22 @@ body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.17rem .
 .bp-datesep{display:block; margin:.32rem 0 .26rem; color:#3fb3f0; font-size:.76rem; font-weight:600}
 .bp-datesep:after{content:""; display:block; height:1px; background:#3fb3f0; margin-top:.1rem}
 
-.bp-foot{display:flex; flex-wrap:nowrap; gap:.18rem; flex:0 0 auto; align-items:center; justify-content:space-between; min-width:0}
+.bp-foot{display:flex; flex-wrap:nowrap; gap:.2rem; flex:0 0 auto; align-items:center; justify-content:space-between; min-width:0}
 
-.bp-foot-r{display:flex; gap:.16rem; margin-left:auto; min-width:0; flex-wrap:nowrap}
+.bp-foot-r{display:flex; gap:.2rem; margin-left:auto; min-width:0; flex-wrap:nowrap}
 .bp-foot-mid{display:flex; gap:.2rem; flex-wrap:nowrap; min-width:0}
 .bp-foot #bpTrainerHist.on{color:#3fb3f0; border-color:#3fb3f0; font-weight:700}
 .bp-foot #bpTrainerHist[hidden]{display:none !important}
 .bp-foot #bpExpAll{margin-right:auto}
-.bp-foot .bp-btn{flex:0 0 auto; white-space:nowrap; padding:.1rem .28rem; font-size:.72rem}
 
-.bp-foot-del{display:flex; gap:.14rem; flex:0 0 auto; align-items:center}
-.bp-foot .bp-sym{width:1.58rem; min-width:1.58rem; height:1.58rem; padding:0;
+.bp-foot .bp-btn{flex:0 0 auto; white-space:nowrap; padding:.1rem .3rem; font-size:.72rem;
+  height:1.8rem; min-height:1.8rem; box-sizing:border-box;
   display:inline-flex; align-items:center; justify-content:center}
-.bp-foot .bp-sym svg{width:.92rem; height:.92rem; fill:none; stroke:currentColor;
-  stroke-width:1.3; stroke-linecap:round; stroke-linejoin:round}
+.bp-foot-del{display:flex; gap:.2rem; flex:0 0 auto; align-items:center}
+.bp-foot .bp-sym{width:1.8rem; min-width:1.8rem; height:1.8rem; padding:0;
+  display:inline-flex; align-items:center; justify-content:center}
+.bp-foot .bp-sym svg{width:1.05rem; height:1.05rem; fill:none; stroke:currentColor;
+  stroke-width:1.45; stroke-linecap:round; stroke-linejoin:round}
 .bp-foot .bp-sym:disabled{opacity:.42; cursor:default}
 .bp-foot[hidden]{display:none}
 .fileDrop{outline:2px dashed #3fb3f0; outline-offset:-5px; border-radius:.3rem}
