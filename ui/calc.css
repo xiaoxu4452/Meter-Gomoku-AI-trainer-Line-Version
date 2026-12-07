@@ -2424,7 +2424,9 @@ body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.17rem .
 .bp-foot #bpTrainerHist[hidden]{display:none !important}
 .bp-foot #bpExpAll{margin-right:auto}
 .bp-foot .bp-btn{flex:0 0 auto; white-space:nowrap; padding:.1rem .28rem; font-size:.72rem}
-.bp-foot .bp-sym{width:1.5rem; min-width:1.5rem; height:1.5rem; padding:0;
+
+.bp-foot-del{display:flex; gap:.14rem; flex:0 0 auto; align-items:center}
+.bp-foot .bp-sym{width:1.58rem; min-width:1.58rem; height:1.58rem; padding:0;
   display:inline-flex; align-items:center; justify-content:center}
 .bp-foot .bp-sym svg{width:.92rem; height:.92rem; fill:none; stroke:currentColor;
   stroke-width:1.3; stroke-linecap:round; stroke-linejoin:round}

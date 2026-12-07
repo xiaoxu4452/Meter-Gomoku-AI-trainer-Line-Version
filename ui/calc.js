@@ -7242,7 +7242,8 @@ var RVA_I18N = {
     indep: '独立板块', indepCancel: '取消独立板块', histTitle: '历史与批量分析',
     bpImport: '导入', bpHistory: '历史', bpBack: '返回', bpFile: '文件', bpCode: '代码',
     bpCodeClose: '关闭代码', bpLoad: '加载', bpSelAll: '全选', bpExport: '导出', bpDelete: '删除',
-    bpExportAll: '全部导出', bpClear: '清除', bpDblRename: '双击重命名', bpMoves: '{n} 手',
+    bpExportAll: '全部导出', bpDelOne: '删除选中条目', bpDelAll: '全部删除（含组）', bpAllRemoved: '已删除全部条目与分组',
+    bpDblRename: '双击重命名', bpMoves: '{n} 手',
     bpEmpty: '还没有局面：用「文件」导入 txt/tsv/csv/json，或点「代码」输入。',
     bpRename: '重命名', bpReport: '生成分析报告', bpCopy: '复制 (Ctrl+C)',
     bpLoadBoard: '载入棋盘', bpReportOff: '还没有分析：先分析这盘棋，才能生成分析报告',
@@ -7393,7 +7394,8 @@ var RVA_I18N = {
     indep: 'Independent', indepCancel: 'Merge panels', histTitle: 'History & Batch Analysis',
     bpImport: 'Import', bpHistory: 'History', bpBack: 'Back', bpFile: 'File', bpCode: 'Code',
     bpCodeClose: 'Close code', bpLoad: 'Load', bpSelAll: 'Select all', bpExport: 'Export',
-    bpDelete: 'Delete', bpExportAll: 'Export all', bpClear: 'Clear',
+    bpDelete: 'Delete', bpExportAll: 'Export all', bpDelOne: 'Delete selected items',
+    bpDelAll: 'Delete all (incl. groups)', bpAllRemoved: 'Deleted all items and groups',
     bpDblRename: 'Double-click to rename', bpMoves: '{n} moves',
     bpEmpty: 'No positions yet: import txt/tsv/csv/json with “File”, or type a code with “Code”.',
     bpRename: 'Rename', bpReport: 'Generate report', bpCopy: 'Copy (Ctrl+C)',
@@ -9969,8 +9971,13 @@ function batchGroupMark() {
     del.title = known ? (rvaT('bpGrpDel') + '：' + cur) : rvaT('bpGrpDelNone');
     del.setAttribute('aria-label', del.title);
   }
-  var clr = rvaEl('bpClear');
-  if (clr) { clr.title = rvaT('bpClear'); clr.setAttribute('aria-label', rvaT('bpClear')); }
+  var one = rvaEl('bpDelOne');
+  if (one) {
+    var nSel = BATCH.hist ? Object.keys(BATCH.histSel || {}).length : Object.keys(BATCH.sel || {}).length;
+    one.title = rvaT('bpDelOne'); one.setAttribute('aria-label', one.title); one.disabled = !nSel;
+  }
+  var all = rvaEl('bpDelAll');
+  if (all) { all.title = rvaT('bpDelAll'); all.setAttribute('aria-label', all.title); }
 }
 function batchGroupVisit(key, kind) {
   if (BATCH.hist || kind !== 'grp' || !key) return;
@@ -10054,6 +10061,9 @@ function batchGroupDeleteCur() {
   var g = BATCH.curGrp || BATCH.penGrp;
   if (BATCH.hist || !g || (BATCH.groups || []).indexOf(g) < 0) { batchMsg(rvaT('bpGrpDelNone')); return; }
   batchGroupDelete(g, 'grp');
+}
+function batchDeleteOneCur() {
+  if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected();
 }
 function batchGroupForget(key) {
   BATCH.groups = (BATCH.groups || []).filter(function (g) { return g !== key; });
@@ -10260,7 +10270,7 @@ function batchPaintSel() {
     var id = el.getAttribute('data-id') || el.getAttribute('data-hid');
     el.classList.toggle('sel', !!map[id]);
   });
-}
+  try { batchGroupMark(); } catch (eG) {}   }
 function batchFind(id) {
   for (var i = 0; i < BATCH.items.length; i++) if (BATCH.items[i].id === id) return BATCH.items[i];
   return null;
@@ -11023,8 +11033,9 @@ function batchSelectAll() {
   }
   batchPaintSel();
 }
-function batchClear() {
-  if (!BATCH.items.length) return;
+function batchClear(withGroups) {
+  var groups = BATCH.groups || [];
+  if (!BATCH.items.length && (!withGroups || !groups.length)) return;
   var dels = [];
   BATCH.items.forEach(function (x) {
     var j = rvaJobAnyForItem(x);
@@ -11036,8 +11047,21 @@ function batchClear() {
   });
   batchHistDeleteFiles(dels);
   BATCH.items = []; BATCH.sel = {};
+  if (withGroups) {
+        BATCH.groups = []; BATCH.fileOpen = {};
+    BATCH.penOn = false; BATCH.penGrp = ''; BATCH.curGrp = '';
+  }
   BATCH.sessName = ''; BATCH.sessDate = '';     batchSave(); batchRender(); batchStartBtn();
-  batchMsg(rvaT('bpCleared'));
+  batchMsg(rvaT(withGroups ? 'bpAllRemoved' : 'bpCleared'));
+}
+function batchDeleteAll() {
+  if (BATCH.hist) {
+    var keys = {};
+    BATCH.histItems.forEach(function (it) { keys[it.date + '/' + it.name] = 1; });
+    batchHistDeleteKeys(keys);
+    return;
+  }
+  batchClear(true);
 }
 function batchSelectFirstUnanalyzed() {
   for (var i = 0; i < BATCH.items.length; i++) {
@@ -11534,12 +11558,17 @@ function rvaBatchInit() {
       '</span>' +
       '<span class="bp-foot-r">' +
         '<button type="button" class="bp-btn bp-blue" id="bpSelAll"></button>' +
-                '<button type="button" class="bp-btn bp-blue bp-sym" id="bpGrpDel">' +
-          '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 4.4h10.4M6 4.4V2.8h4v1.6' +
-          'M4.3 4.4l.6 8.8h6.2l.6-8.8M6.5 7v3.6M9.5 7v3.6"/></svg></button>' +
-        '<button type="button" class="bp-btn bp-blue bp-sym" id="bpClear">' +
-          '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 13.3 2.7 9.8a1 1 0 0 1 0-1.4l5.1-5.1a1 1 0 0 1 1.4 0l4 4a1 1 0 0 1 0 1.4L8.7 13.3H6.2Z' +
-          'M5 9.5 10.5 15H14"/></svg></button></span></div>' +
+                '<span class="bp-foot-del">' +
+          '<button type="button" class="bp-btn bp-blue bp-sym" id="bpGrpDel">' +
+            '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.2 1h5.6v2.6H5.2zM8 1v2.6M5.2 2.3h5.6' +
+            'M2.8 5.1h10.4M6 5.1V3.9h4v1.2M4.3 5.1l.6 8.6h6.2l.6-8.6M6.5 7.6v3.5M9.5 7.6v3.5"/></svg></button>' +
+          '<button type="button" class="bp-btn bp-blue bp-sym" id="bpDelOne">' +
+            '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 1h7.6v2.3H4.2z' +
+            'M2.8 5h10.4M6 5V3.7h4V5M4.3 5l.6 8.6h6.2l.6-8.6M6.5 7.5v3.5M9.5 7.5v3.5"/></svg></button>' +
+          '<button type="button" class="bp-btn bp-blue bp-sym" id="bpDelAll">' +
+            '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.7 .9h6.6v3.2H4.7zM6 1.8h4M6 2.5h4M6 3.2h4' +
+            'M2.8 5h10.4M6 5V3.9h4V5M4.3 5l.6 8.6h6.2l.6-8.6M6.5 7.5v3.5M9.5 7.5v3.5"/></svg></button>' +
+        '</span></span></div>' +
     '<input type="file" id="bpFileInput" multiple accept=".txt,.tsv,.csv,.json,.sgf,text/plain,text/csv,application/json" style="display:none">' +
     '<div class="bp-menu" id="bpMenu"></div>';
   var codeIn = rvaEl('bpCodeIn');
@@ -11856,8 +11885,9 @@ function rvaBatchInit() {
   });
     onId('bpPenBtn', batchPenToggleTop);
   onId('bpNewGrp', batchGroupNew);
-  onId('bpClear', batchClear);
   onId('bpGrpDel', batchGroupDeleteCur);
+  onId('bpDelOne', batchDeleteOneCur);
+  onId('bpDelAll', batchDeleteAll);
   onId('bpIndep', function () { rvaIndepToggle(); });
   onId('bpTrainerHist', function () {
         BATCH.trainerOnly = !BATCH.trainerOnly;
