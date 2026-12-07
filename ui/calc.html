@@ -492,6 +492,15 @@
           <input id="chk_undoMark" class="chk-dot" type="checkbox" checked>
           <span class="hint" id="t_undoMarkHint">撤销 / 前进后，用细圆环标出刚消失 / 恢复的那一手位置</span>
         </div>
+
+        <div class="row"><label id="t_stoneSound">棋子音效</label>
+          <select id="sel_stoneSound">
+            <option value="off">关闭</option>
+            <option value="place">落子</option>
+            <option value="both">落子 + 撤回</option>
+          </select>
+          <span class="hint" id="t_stoneSoundHint">落子一声清脆；撤回是棋子放回棋碗的那种混响</span>
+        </div>
           </div>
         </div>
       </div>
@@ -613,6 +622,19 @@
           <textarea id="inp_code" rows="4" spellcheck="false" placeholder="h8h9g7…" data-tip="codeTip" title="局面代码：小写列字母 + 行号，逐手拼接（与 gomocalc.com 同格式）"></textarea>
         </div>
 
+      </div>
+    </section>
+
+    <!-- ★ 2026-12-07 (user): the trainer's fourth card, history and batch -- the same panel as the review app, but without batch analysis, the trainer history, the state chips or the right-click re-analyse / report items; it only imports, picks a game and copies it out. -->
+    <section class="card" data-id="hist" hidden>
+      <div class="card-h">
+        <span class="ttl" id="t_hist">历史与批量</span>
+        <span class="grow"></span>
+        <span class="dash" data-tip="dragCard" title="点击折叠 / 展开；按住标题栏拖动换位"></span>
+        <button class="pinkey" data-tip="closeCard" data-pin="hist" title="关闭卡片">✕</button>
+      </div>
+      <div class="card-b hist-card">
+        <div class="rva-batchp trn-hist" id="rvaBatchP" style="display:flex"></div>
       </div>
     </section>
 

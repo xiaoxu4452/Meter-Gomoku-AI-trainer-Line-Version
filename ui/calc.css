@@ -198,21 +198,17 @@ body.rva ::-webkit-scrollbar-thumb:hover{background:var(--sub)}
 body.rva ::-webkit-scrollbar-corner{background:transparent}
 body.rva .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 
-/* responsive: three card width levels (272 / 236 / 189) */
-@media (max-width:1180px){
-  /* Second tier: aligned with JS COMPACT_W; when cards merge to one side use 236px, giving horizontal space to the board. */
-  body.compactDock{--dock-w:236px}
-}
-@media (max-width:900px){
-  /* Third tier: for even narrower windows shrink again to 0.8 of current narrowest (236 x 0.8 ~= 189px). */
-  body.compactDock{--dock-w:189px}
+/* responsive: two card width levels (272 / 218 = 272 × 0.8) */
+@media (max-width:1259px){
+  /* ★ 2026-12-07 (user): keep only two width steps; the narrow one moves from 0.6 to 0.8 (272 x 0.8 = 218) so cards are no longer squeezed to 189px; aligned with the JS COMPACT_W, used whenever the cards merge to one side. */
+  body.compactDock{--dock-w:218px}
 }
 @media (max-width:860px){
   /* When the UI shrinks, board/section gaps grew slightly - the old gap:.5rem / padding:.5rem enlarged spacing to 6.75px on narrow windows, the opposite of '2px gutters on both sides'. Gap is now decided only by --dock-gap, no longer by width. */
   #stage{gap:var(--dock-gap); padding:.4rem}
 }
-/* At the third card-width tier, tighten card padding / label column too so controls do not wrap or overflow */
-@media (max-width:900px){
+/* Narrow window (the one-column step): tighten card padding and the label column so controls do not wrap or overflow */
+@media (max-width:1259px){
   body.compactDock .card{padding:.42rem .44rem .48rem}
   body.compactDock .card-h{font-size:.9rem; gap:.34rem}
   body.compactDock .card .row{gap:.36rem}
@@ -2090,12 +2086,33 @@ body.rva .rva-card #rvaMode button[data-rvam="both"].on{
 .rva-chartfoot{display:flex; align-items:center; gap:.45rem; margin:.2rem 0 .02rem}
 .rva-chartfoot .rva-legend{margin:0; min-height:0; flex:0 1 auto}
 /* The separate window sits on the legend row, outside the sky-blue batch frame */
-.rva-chartfoot #rvaDetach{flex:0 0 auto; margin-left:auto; height:auto; min-height:1.45rem;
-  padding:.1rem .4rem; font-size:.72rem; line-height:1.15; text-align:center;
+.rva-chartfoot #rvaDetach{flex:0 0 auto; margin-left:auto; text-align:center;
   max-width:7.2rem; white-space:normal; overflow-wrap:anywhere}
 /* 'Detached window' shares the button style of 'Other Settings' */
 .rva-card #rvaDetach{background:transparent; border:1px solid var(--border); border-radius:8px;
-  height:auto; padding:.12rem .42rem; color:#3fb3f0; font-size:.78rem; font-weight:600}
+  color:#3fb3f0; font-weight:600}
+/* ★ 2026-12-07 (user): More settings must be the same size as Detached window -- same height, font size and padding, instead of one using a 1.45rem minimum and the other being pushed open by its text. */
+.rva-card #rvaMore, .rva-card #rvaDetach{
+  display:inline-flex; align-items:center; justify-content:center;
+  height:1.5rem; min-height:1.5rem; padding:0 .46rem; font-size:.74rem; line-height:1;
+  border-radius:8px}
+/* ★ 2026-12-07 (user): the six labelled rows at the top of the review console get a thin dashed frame, so they read as settings and the row below (start / calculate / clear) reads as actions. */
+.rva-setbox{border:1px dashed var(--border); border-radius:10px;
+  padding:.42rem .45rem .46rem; margin:0 0 .5rem;
+  display:flex; flex-direction:column; gap:.26rem}
+.rva-setbox>.row{margin:0}
+/* ★ 2026-12-07 (user): drop the Display options sub-card from Game setup -- those rows only belong on the Display page of the settings window and no longer crowd the setup card (the settings window is body.setwin, so this rule does not affect it). */
+body:not(.setwin) .card[data-id="setup"] .sec[data-sec="view"]{display:none}
+/* ★ 2026-12-07 (user): the four card toggles in Window cards are laid out in two rows of two */
+.sp-row.sp-cards2{display:grid; grid-template-columns:1fr 1fr; gap:.34rem}
+.sp-row.sp-cards2>.sp-tgl{width:100%}
+/* ★ 2026-12-07 (user): the trainer's fourth card, history and batch -- reuses the review app's batch panel but drops the review-only pieces: batch analysis, trainer history, the history switch, the state chips and the analysis menu items. */
+.card[data-id="hist"]>.card-b.hist-card{padding:0; min-height:12rem; max-height:26rem; display:flex}
+.trn-hist{flex:1 1 auto; min-height:0; max-height:26rem; overflow:hidden}
+.trn-hist .bp-list{max-height:15rem}
+.trn-hist #bpHistBtn, .trn-hist #bpTrainerHist, .trn-hist #bpDateBar{display:none !important}
+.trn-hist .bp-status, .trn-hist .bp-chip{display:none !important}
+.trn-hist .bp-foot{gap:.3rem}
 .rva-card #rvaDetach:hover{color:#7fd0f7; border-color:#3fb3f0}
 /* Detached chart open: the main UI hides the whole review panel, keeping only the board */
 /* Detached chart open: the main UI temporarily hides only the chart itself; log / buttons / text box stay visible */

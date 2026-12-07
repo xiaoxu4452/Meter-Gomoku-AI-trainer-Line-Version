@@ -89,9 +89,11 @@ var I18N = {
     showCode: '局面代码', showCodeHint: '显示局面代码输入框',
     showCoord: '棋盘坐标', showCoordHint: '棋盘四周的字母 / 数字坐标',
     undoMark: '撤销步标记', undoMarkHint: '撤销 / 前进后，用细圆环标出刚消失 / 恢复的那一手位置',
+    stoneSound: '棋子音效', stoneSoundHint: '落子一声清脆；撤回是棋子放回棋碗的那种混响',
+    stoneSoundOff: '关闭', stoneSoundPlace: '落子', stoneSoundBoth: '落子 + 撤回',
     anaDataOn: '已显示分析数据',
     anaDataOff: '已隐藏分析数据',
-    spCards: '窗口功能卡片展示',
+    spCards: '窗口功能卡片展示', spHist: '历史与批量',
     dynTime: '动态时间', dynTimeHint: '自动分配每手思考时间：总时限充裕时用满设定，接近用光才提前收手，不会算超时',
     bgThink: '后台思考', bgThinkHint: '轮到你思考时，引擎在后台继续深算这一局面，你一落子就能更快给出应对',
     bgThinkOffAi: 'AI 对打期间已自动关闭', bgThinkOffBusy: '有计算在跑，已自动暂停',
@@ -454,7 +456,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     cards: '卡片', cardsHint: '选择显示的面板',
     cardSideL: '左', cardSideR: '右',
 
-    analysis: '计算评估',
+    analysis: '计算评估', hist: '历史与批量',
 
     anCalc: '分析计算', anStop: '停止计算', anDefend: '扫描分析', anStopScan: '停止分析',
     anNbest: '多点分析', anBal: '平衡点', anBaln: '点数', anBalBtn: '平衡点',
@@ -696,9 +698,11 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     showCode: 'Position code', showCodeHint: 'Show the position code box',
     showCoord: 'Coordinates', showCoordHint: 'Column letters / row numbers around the board',
     undoMark: 'Undo marker', undoMarkHint: 'After undo / redo, ring the position that just disappeared / was restored',
+    stoneSound: 'Stone sound', stoneSoundHint: 'A crisp tap when a stone lands; undo sounds like dropping it back into the bowl',
+    stoneSoundOff: 'Off', stoneSoundPlace: 'Placement', stoneSoundBoth: 'Placement + undo',
     anaDataOn: 'Analysis data shown',
     anaDataOff: 'Analysis data hidden',
-    spCards: 'Window cards',
+    spCards: 'Window cards', spHist: 'History and batch',
     dynTime: 'Dynamic time', dynTimeHint: 'Adjusts thinking time automatically: use the full per-move time while the match clock is ample, and stop a little earlier as it runs low',
     bgThink: 'Background thinking', bgThinkHint: 'While you think about your move, the engine keeps analysing in the background so it can reply faster once you play',
     bgThinkOffAi: 'auto-off while AI plays both sides', bgThinkOffBusy: 'paused while a calculation runs',
@@ -1049,7 +1053,7 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     cpBad: 'Cannot read that colour: use #rrggbb or rgb(r,g,b)',
     cards: 'Cards', cardsHint: 'Pick the panels shown right of the board',
     cardSideL: 'L', cardSideR: 'R',
-    analysis: 'Analysis',
+    analysis: 'Analysis', hist: 'History and batch',
     anCalc: 'Analyze', anStop: 'Stop', anDefend: 'Scan', anStopScan: 'Stop',
     anNbest: 'Multi-point', anBal: 'Balance picks', anBaln: 'Points', anBalBtn: 'Balance',
     anDefendDone: 'Scanned {c} points: higher % = more urgent (W = to win, L = to lose)',
@@ -1271,6 +1275,7 @@ var S = {
 
   // ★ 2026-12-06: on by default -- see the pre-search of the opponent's reply in bgThinkStart(); measured, this is free depth
   bgThink: true,
+  stoneSound: 'both',
   dynTime: true,
 
   showNum: true,
@@ -1465,7 +1470,7 @@ function grab() {
    't_dynTime','btn_dynTime','t_dynTimeHint',
    'btn_rv_num',
    't_preview','chk_preview','t_previewHint',
-   't_undoMark','chk_undoMark','t_undoMarkHint',
+   't_undoMark','chk_undoMark','t_undoMarkHint','t_stoneSound','sel_stoneSound','t_stoneSoundHint',
    'fwdBox','btn_fwd','btn_fwd_vcf','btn_fwd_vct','btn_fwd_ok','btn_fwd_prev','btn_fwd_next','fwdBody','fwdMsg','fwdSeq','fwdLg','fwdLgB','fwdLgW','btn_fwd_clear',
    'vcxPop','vcxPopBody','vcxPop_close','t_vcxPop',
    't_engine','t_depth','t_speed','t_nodes','t_time','t_eval','t_best',
@@ -3756,6 +3761,78 @@ async function aiAssistOnce() {
   if (S.coach && !G.over) refreshCoach().then(paint);
 }
 
+// ==================== Stone sounds (2026-12-07) ====================
+// No audio file is loaded: ui.pak only holds js/css/html, and adding a wav would touch both the packer and the host.
+// The two sounds are synthesised with WebAudio instead:
+// - placement = a short burst of high-frequency noise (the tap of stone on wood) plus two fast falling sines, gone in 30-45 ms -- crisp;
+// - undo = three short taps at slightly different pitches plus one low thud, like a stone picked up and dropped back into the bowl.
+// The AudioContext is created lazily (on the first stone), and the muted setting never touches the audio device at all.
+var SFX = { ctx: null, noise: null };
+function sfxContext() {
+  if (SFX.ctx) return SFX.ctx;
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    SFX.ctx = new AC();
+  } catch (e) { SFX.ctx = null; }
+  return SFX.ctx;
+}
+function sfxNoiseBuf(ac) {
+  if (SFX.noise) return SFX.noise;
+  var n = Math.round(ac.sampleRate * 0.06);
+  var buf = ac.createBuffer(1, n, ac.sampleRate);
+  var d = buf.getChannelData(0);
+  for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  SFX.noise = buf;
+  return buf;
+}
+function sfxClick(ac, at, freq, gain, dur) {
+  var o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(freq, at);
+  o.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 0.55), at + dur);
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(gain, at + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  o.connect(g); g.connect(ac.destination);
+  o.start(at); o.stop(at + dur + 0.01);
+}
+function sfxStone(kind) {
+  var mode = S.stoneSound || 'both';
+  if (mode === 'off') return;
+  if (kind === 'undo' && mode !== 'both') return;
+  var ac = sfxContext();
+  if (!ac) return;
+  try { if (ac.state === 'suspended') ac.resume(); } catch (e0) {}
+  var t = ac.currentTime + 0.002;
+  if (kind === 'undo') {
+    // Stone back into the bowl: three uneven taps plus one low thud
+    for (var i = 0; i < 3; i++) {
+      sfxClick(ac, t + i * (0.035 + Math.random() * 0.02), 1150 + Math.random() * 500, 0.16, 0.045);
+    }
+    sfxClick(ac, t + 0.09, 240, 0.10, 0.10);
+    return;
+  }
+  // Placement: a noise tap plus two falling sines (wood and stone together)
+  var src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = sfxNoiseBuf(ac);
+  bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 1.1;
+  g.gain.setValueAtTime(0.34, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+  src.connect(bp); bp.connect(g); g.connect(ac.destination);
+  src.start(t); src.stop(t + 0.05);
+  sfxClick(ac, t, 1900, 0.20, 0.042);
+  sfxClick(ac, t + 0.004, 980, 0.12, 0.030);
+}
+function sfxApplySelect() {
+  var sel = document.getElementById('sel_stoneSound');
+  if (!sel) return;
+  var v = (S.stoneSound === 'off' || S.stoneSound === 'place') ? S.stoneSound : 'both';
+  sel.value = v;
+  var d = I18N[S.lang] || I18N.zh;
+  var map = { off: d.stoneSoundOff, place: d.stoneSoundPlace, both: d.stoneSoundBoth };
+  [].forEach.call(sel.options, function (o) { if (map[o.value]) o.textContent = map[o.value]; });
+}
 function place(x, y, fromRedo, byAI) {
   if (x < 0 || y < 0 || x >= N || y >= N) return false;
   if (G.board[y][x]) return false;
@@ -3794,6 +3871,7 @@ function place(x, y, fromRedo, byAI) {
   balBoardChanged();
   bgThinkKick(140);
   paint();
+  try { sfxStone('place'); } catch (eSFX) {}   // Placement sound (can be switched off in the display options)
 
   if (G.fwd && G.fwd.on && !G.fwd.hold) fwdQueue();
   if (wasScan && !G.over) setTimeout(function () {
@@ -5665,7 +5743,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.54.1';
+var APP_VERSION = '4.54.2';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -7689,7 +7767,7 @@ function rvaApplyLang() {
   var mr = rvaEl('rvaMvRight'); if (mr) mr.title = rvaT('mvRightT');
   var det = rvaEl('rvaDetach');
   if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
-  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.54.1）'; } catch (e1) {}
+  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.54.2）'; } catch (e1) {}
   rvaSyncPin();
   var htitle = rvaEl('rvaHistTitle');
   if (htitle) htitle.textContent = rvaT('histTitle');
@@ -7719,6 +7797,7 @@ var RVA_PANE_HTML =
       '<span class="rva-hd-count" id="rvaCount">手数（黑 0 子　白 0 子）</span>' +
       '<button type="button" id="rvaMore" class="btn rva-more" data-rva="more">其他设置</button></div>' +
     '<div class="card-b">' +
+      '<div class="rva-setbox" id="rvaSetBox">' +
       '<div class="row" id="rvaModeRow"><label data-rva="mode">分析对象</label>' +
         '<div class="seg s3" id="rvaMode">' +
           '<button type="button" data-rvam="both" data-rva="both" class="on">黑白</button>' +
@@ -7751,6 +7830,7 @@ var RVA_PANE_HTML =
           '<button type="button" data-rvas="win" data-rva="win" class="on">胜率</button>' +
           '<button type="button" data-rvas="eval" data-rva="eval">评估</button>' +
         '</div></div>' +
+      '</div>' +
       '<div class="rva-actions">' +
         '<button type="button" id="rvaRun" class="btn" data-rva="run">开始分析</button>' +
         '<button type="button" id="rvaAnaBtn" class="btn" data-rva="calc">计算评估</button>' +
@@ -8986,6 +9066,8 @@ function batchItemRunning(it) {
 }
 // Status badge on a history or batch entry: analysing / analysed / not analysed.
 function batchStatusChip(it) {
+  // The trainer's history and batch does not review games, so there is no pending / analysing / analysed state here
+  if (BATCH.trainerCard) return '';
   var st = batchItemRunning(it) ? 'run' : ((it && it.analyzed) ? 'an' : 'un');
   var txt = st === 'run' ? (S.lang === 'en' ? 'Analyzing' : '分析中')
     : (st === 'an' ? (S.lang === 'en' ? 'Analyzed' : '已分析')
@@ -9384,12 +9466,17 @@ function batchParseTsv(text, fallbackName) {
 function batchCodesFromTxt(text) {
   var out = [];
   String(text || '').replace(/^\uFEFF/, '').split(/\s+/).forEach(function (seg) {
-    seg = batchSanitizeCode(seg, false);
     if (!seg) return;
-    var mv = [];
-    try { mv = parseCode(seg) || []; } catch (e) {}
-    // File import: chunks with fewer than 5 moves are skipped; duplicate coordinates are already truncated by batchSanitizeCode.
-    if (mv.length >= 5) out.push(seg);
+    // ★ 2026-12-07 (user): one segment may hold several games glued together -- split them first by the five-in-a-row / repeated-stone boundary,
+    // then sanitise and parse each game; the old code truncated at the first repeated point, so such a file only ever imported its first game.
+    splitCodeGames(seg).forEach(function (g0) {
+      var seg2 = batchSanitizeCode(g0, false);
+      if (!seg2) return;
+      var mv = [];
+      try { mv = parseCode(seg2) || []; } catch (e) {}
+      // File import: fragments shorter than five moves are not imported
+      if (mv.length >= 5) out.push(seg2);
+    });
   });
   return out;
 }
@@ -9569,6 +9656,7 @@ function batchToggle(force) {
   BATCH.paused = false;
   batchRender(); batchStartBtn();
   setTimeout(batchSyncTrainerHist, 350);   // The default list also pulls in trainer history
+  try { rvaLayoutSave(); } catch (eLS) {}
 }
 
 // ==================== Standalone panes: review analysis and history/batch analysis are draggable ====================
@@ -9655,6 +9743,7 @@ function rvaIndepUp() {
   rvaIndepSyncDocks();
   try { layoutBoard(); } catch (e1) {}
   rvaIndepLayout();
+  rvaLayoutSave();      // The side it was dragged to is remembered too
 }
 function rvaIndepSyncDocks() {
   [els.dockL, els.dockR].forEach(function (d) {
@@ -9780,6 +9869,62 @@ function rvaSyncPin() {
   b.setAttribute('aria-pressed', on ? 'true' : 'false');
   b.classList.toggle('on', on);
 }
+// ★ 2026-12-07 (user: after choosing to dock the batch and history panels, reopening the program must show the same docked state):
+// record whether independent panels are on, which side each panel sits on, and whether the batch panel is expanded, then restore it next time.
+// Only those three facts are stored, never pixels or scroll positions -- changing resolution cannot misplace anything.
+var RVA_LAYOUT_KEY = 'gbcalc.rva.layout.v1';
+function rvaPaneSide(p) {
+  if (!p || !p.parentNode) return '';
+  if (p.parentNode === els.dockR) return 'R';
+  if (p.parentNode === els.dockL) return 'L';
+  return '';
+}
+function rvaLayoutSave() {
+  try {
+    var rev = rvaEl('rvaPane'), hist = rvaEl('rvaHistPane');
+    localStorage.setItem(RVA_LAYOUT_KEY, JSON.stringify({
+      indep: !!RVA.indep,
+      rev: rvaPaneSide(rev) || 'L',
+      hist: rvaPaneSide(hist) || 'R',
+      histOpen: !!BATCH.open
+    }));
+  } catch (e) {}
+}
+function rvaLayoutLoad() {
+  try {
+    var o = JSON.parse(localStorage.getItem(RVA_LAYOUT_KEY) || 'null');
+    return (o && typeof o === 'object') ? o : null;
+  } catch (e) { return null; }
+}
+function rvaLayoutRestore() {
+  var o = rvaLayoutLoad();
+  if (!o) return;
+  var rev = rvaEl('rvaPane'), hist = rvaEl('rvaHistPane');
+  if (o.indep && !hist) {
+    RVA.indep = true;
+    try { rvaIndepBuild(); } catch (e1) { return; }
+    hist = rvaEl('rvaHistPane');
+    // Put it back on the side it was dragged to (history on the right, review on the left by default)
+    var hd = (o.hist === 'L') ? els.dockL : els.dockR;
+    if (hist && hd && hist.parentNode !== hd) {
+      try { hd.appendChild(hist); } catch (e2) {}
+      if (hd === els.dockL) els.dockL.classList.add('has');
+      if (hd === els.dockR) els.dockR.classList.add('has');
+    }
+    var rd = (o.rev === 'R') ? els.dockR : els.dockL;
+    if (rev && rd && rev.parentNode !== rd) {
+      try { rd.appendChild(rev); } catch (e3) {}
+      if (rd === els.dockL) els.dockL.classList.add('has');
+      if (rd === els.dockR) els.dockR.classList.add('has');
+    }
+    try { rvaSyncPin(); rvaIndepSyncDocks(); rvaIndepAutoFit(); rvaIndepLayout(); } catch (e4) {}
+  } else if (!o.indep && hist) {
+    RVA.indep = true;
+    try { rvaIndepToggle(); } catch (e5) {}
+  }
+  if (o.histOpen && !BATCH.open) { try { batchToggle(true); } catch (e6) {} }
+  try { layoutBoard(); paint(); rvaDrawChart(); } catch (e7) {}
+}
 function rvaIndepToggle() {
   RVA.indep = !RVA.indep;
   if (RVA.indep) rvaIndepBuild(); else rvaIndepTeardown();
@@ -9788,6 +9933,7 @@ function rvaIndepToggle() {
   try { if (RVA.indep) rvaIndepLayout(); } catch (e1) {}
   try { layoutBoard(); } catch (e2) {}
   try { rvaDrawChart(); } catch (e3) {}
+  rvaLayoutSave();
 }
 function batchRender() {
   var list = rvaEl('bpList');
@@ -9960,8 +10106,42 @@ function batchPauseForManual() {
     setTimeout(waitStopped, 60);
   })();
 }
+// ★ 2026-12-07 (user): open a history entry, change a few stones, then click the next entry -- the previous entry must save
+// what the user changed: the entry itself is unchanged, but the position inside it is different.
+// The test is simply whether the board differs from the position the entry remembers: equal means untouched, so leave it alone; different
+// means write the current board back into this entry (name / date / place all unchanged) and clear the old analysis -- the position changed, so the old numbers no longer apply.
+function batchCommitDirty() {
+  var it = BATCH.cur;
+  if (!it || !G.moves || !G.moves.length) return false;
+  if (it._trainerHist) return false;          // The trainer history is an SGF on disk: read-only
+  if (batchCurMatches()) return false;        // not modified
+  it._mv = G.moves.map(function (m) { return [m.x, m.y, m.c]; });
+  try { it.code = movesToCode(G.moves) || it.code; } catch (e0) {}
+  it.res = null;
+  it.analyzed = false;
+  it.ruleDefined = false;
+  it.running = false;
+  try { batchSave(); } catch (e1) {}
+  try { batchHistWrite(it); } catch (e2) {}
+  // Entries of the same game (history rows / items with the same name) follow the new move count, so the list does not keep showing the old number
+  try {
+    var base = String(it._histFile || batchFileBase(it)).replace(/\.tsv$/i, '');
+    for (var i = 0; i < BATCH.histItems.length; i++) {
+      var h = BATCH.histItems[i];
+      if (h === it) continue;
+      if ((h.date === it.date && String(h.name || '').replace(/\.tsv$/i, '') === base)) {
+        h._mv = it._mv.slice(); h.code = it.code; h.res = null; h.analyzed = false;
+      }
+    }
+  } catch (e3) {}
+  if (BATCH.hist) { try { batchRenderHist(); } catch (e4) {} } else { try { batchRender(); } catch (e5) {} }
+  try { batchStartBtn(); } catch (e6) {}
+  return true;
+}
 function batchOpenItem(it) {
   if (!it) return;
+  // ★ 2026-12-07: before switching away, save the position that was changed in the previous entry.
+  try { if (BATCH.cur && BATCH.cur !== it) batchCommitDirty(); } catch (eCD) {}
   // Switch the view only, never interrupt the game being analysed: the old job keeps computing silently in the background and remembers its progress.
   // The old job is only stopped when the user later presses start / continue / re-analyse, i.e. inside rvaAnalyzeAll.
   batchLoadBoard(it);
@@ -10293,6 +10473,12 @@ function batchRenameInline(id) {
 function batchMenuShow(ev, items, onAct) {
   var menu = rvaEl('bpMenu');
   if (!menu) return;
+  // Trainer version: the right-click menu keeps only load / rename / copy / export / delete -- no report, no re-analyse
+  if (BATCH.trainerCard && items && items.length) {
+    items = items.filter(function (x) {
+      return x.act !== 'report' && x.act !== 'reana' && x.act !== 'clear';
+    });
+  }
   var html = '';
   items.forEach(function (it) {
     var dis = !!it.disabled;
@@ -11274,18 +11460,51 @@ function batchHistIndex(id) {
     if (BATCH.histItems[i].date + '/' + BATCH.histItems[i].name === id) return i;
   return -1;
 }
+// ★ 2026-12-07 (user): some files hold position codes glued together -- the old reader walked straight down,
+// skipped repeated points with `continue` and stopped at five in a row with `break`, so a long glued run only yielded the first game.
+// Here it reads differently: stones are replayed in order on the board of the current game,
+// - the game has already ended (five in a row / forbidden move) -> the next stone starts a new game;
+// - the point is already occupied in this game (a game cannot place twice on one point) -> the next stone starts a new game.
+// Both conditions only fire when a game really changes, so an ordinary game is never chopped up;
+// coordinates outside the board (g..z and the like) are dropped without polluting the board.
+function splitCodeGames(txt) {
+  var s = String(txt || '').toLowerCase();
+  var re = /([a-o])(1[0-5]|[1-9])/g, m;
+  var games = [], cur = [], board = newBoard(), ended = false;
+  while ((m = re.exec(s))) {
+    var x = m[1].charCodeAt(0) - 97;
+    var y = N - parseInt(m[2], 10);
+    if (x < 0 || x >= N || y < 0 || y >= N) continue;
+    if (cur.length && (board[y][x] || ended)) {
+      games.push(cur); cur = []; board = newBoard(); ended = false;
+    }
+    if (board[y][x]) continue;                 // If it is still occupied (a repeated point at a seam), drop that stone
+    var c = (cur.length % 2 === 0) ? 1 : 2;
+    board[y][x] = c;
+    cur.push(m[0]);
+    if (winAt(board, x, y, c, exactFiveRule(c))) ended = true;
+  }
+  if (cur.length) games.push(cur);
+  return games.map(function (g) { return g.join(''); });
+}
 function batchAddCode(text) {
   var codes = String(text || '').split(/\s+/).filter(Boolean);
   var add = [];
-  codes.forEach(function (c) {
-    c = batchSanitizeCode(c, false);
-    if (!c) return;
-    var mv = [];
-    try { mv = parseCode(c) || []; } catch (e) {}
-    if (mv.length) add.push({ id: batchNewId(), name: batchLimitName(batchNowName()),
-      code: c, _mv: mv, res: null, analyzed: false, ruleDefined: false,
-      rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
-      created: Date.now(), date: batchDate() });
+  codes.forEach(function (c0) {
+    // One token may hold several games: split it and add each one
+    var parts = splitCodeGames(c0);
+    if (!parts.length) parts = [batchSanitizeCode(c0, false)];
+    parts.forEach(function (c) {
+      c = batchSanitizeCode(c, false);
+      if (!c) return;
+      var mv = [];
+      try { mv = parseCode(c) || []; } catch (e) {}
+      if (!mv.length) return;
+      add.push({ id: batchNewId(), name: batchLimitName(batchNowName()),
+        code: c, _mv: mv, res: null, analyzed: false, ruleDefined: false,
+        rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
+        created: Date.now(), date: batchDate() });
+    });
   });
   if (!add.length) { batchMsg(rvaT('bpCodeBad')); return; }
   if (BATCH.items.length + add.length > 500) { batchMsg(rvaT('bpTooManyImport')); return; }
@@ -14545,7 +14764,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.54.1';
+  document.title = 'Chart · Meter Gomoku 4.54.2';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -14576,7 +14795,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.54.1';
+  document.title = 'Chart · Meter Gomoku 4.54.2';
 
   // Detached chart window: top info bar + the whole chart (including the in-chart slider), no keys / log.
   document.body.innerHTML =
@@ -14657,6 +14876,8 @@ function bootReviewAnalyze() {
   wireBoardFileDrop();
   wireSaveShortcut();
   rvaApplyShowOptions();
+  // ★ 2026-12-07: restore the previous panel layout (independent panels / which side / whether the batch panel is expanded)
+  try { rvaLayoutRestore(); } catch (eLo) {}
   rvaBindChart();
   var bsR = document.getElementById('btn_settings');
   if (bsR) bsR.onclick = function (e) { e.stopPropagation(); openSettingsWindow(); };
@@ -15674,6 +15895,7 @@ function undoOne() {
   // Mark the cell of the stone that was just undone and disappeared (an empty cell), not the new last move
   G.navMark = { x: m.x, y: m.y, c: m.c };
   paint(); refreshUI();
+  try { sfxStone('undo'); } catch (eSFXu) {}   // The sound of a stone going back into the bowl
   refreshCoach();
 }
 function stepBack() {
@@ -15855,7 +16077,7 @@ function layKey() { return 'gbcalc.layout.v8'; }
 // - wide window: order.L / order.R each keep a copy, cards split to either side of the board per user drag;
 // - narrow window (< COMPACT_W): all cards merge to side (default L); persistence writes only side, never the merged result,
 // so overriding the wide-window order restores the original left/right layout when the window is widened again.
-var COMPACT_W = 1180;
+var COMPACT_W = 1260;   // 2026-12-07 (user): loosen the test -- merge into one column as soon as the board starts to be squeezed
 var LAY_SIDE = 'L';
 function isCompactLayout() {
   if (SET_MODE || LINK_MODE || RV_MODE || VIS_MODE) return false;
@@ -16181,7 +16403,7 @@ function applyLang() {
   if (cpaA && d.cpApply) { cpaA.textContent = d.cpApply; cpaA.title = d.cpApplyTtl || ''; }
   ['title','setup','mode','side','turn','rule','cores','hash','variant','weights','candRange','multiPv','maxDepth','maxNodes','heat','heatHint',
    'showNum','showNumHint','showLog','showLogHint','showCode','showCodeHint',
-   'showCoord','showCoordHint','bgThink','preview','previewHint','undoMark','undoMarkHint','engine','depth','speed','nodes','time','eval','best','curve',
+   'showCoord','showCoordHint','bgThink','preview','previewHint','undoMark','undoMarkHint','stoneSound','stoneSoundHint','engine','hist','depth','speed','nodes','time','eval','best','curve',
    'blackCurve','whiteCurve','curveHint','reciteHint','code','drTip',
    'heatBest','heatGood','heatFair','heatPoor','coach','coachHint',
    'swapTtl','swapFirst','swapSecond',
@@ -16190,6 +16412,7 @@ function applyLang() {
     if (el) el.textContent = d[k];
   });
   try { dashEvalRefresh(); } catch (eEV) {}
+  try { sfxApplySelect(); } catch (eSS2) {}
   try { rtRender(); } catch (eRT) {}
   try { if (els.t_bgThinkHint) els.t_bgThinkHint.removeAttribute('data-base'); } catch (eBH1) {}
   try { bgThinkHintSync(); } catch (eBH2) {}
@@ -17229,8 +17452,8 @@ function wireColors() {
   };
 }
 
-var CARD_IDS = ['setup', 'analysis', 'engine'];
-var DEFAULT_CARDS = { setup: 0, analysis: 0, engine: 1 };
+var CARD_IDS = ['setup', 'analysis', 'engine', 'hist'];
+var DEFAULT_CARDS = { setup: 0, analysis: 0, engine: 1, hist: 0 };
 
 var MIN_THREADS = 2;
 var PREFS_KEY = 'gbcalc.prefs.v1';
@@ -17239,7 +17462,7 @@ var PREFS_KEY = 'gbcalc.prefs.v1';
 // ENGINE_PREF_KEY and are written only on an explicit change.
 var PREF_FIELDS = ['cores', 'hashMB', 'turnMs', 'rule', 'lang', 'theme',
                    'cards', 'customBase', 'aiB', 'aiW', 'linkAuto', 'linkClicks',
-                   'candRange', 'maxDepth', 'maxNodes', 'uiFont'];
+                   'candRange', 'maxDepth', 'maxNodes', 'uiFont', 'stoneSound'];
 function prefsAll() {
   var o = null;
   try { o = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null'); } catch (e) { o = null; }
@@ -17602,10 +17825,11 @@ function buildSetPane() {
         '</div>' +
         '<div class="sp-sec">' +
           '<div class="sec-h"><span class="sec-t" id="t_spCards">窗口功能卡片展示</span></div>' +
-          '<div class="sp-row">' +
+          '<div class="sp-row sp-cards2">' +
             '<button class="sp-tgl" data-card="engine"><span class="sw"><i></i></span><span class="sp-kn" id="t_spEngine">引擎仪表盘</span></button>' +
             '<button class="sp-tgl" data-card="analysis"><span class="sw"><i></i></span><span class="sp-kn" id="t_spAnalysis">计算评估</span></button>' +
             '<button class="sp-tgl" data-card="setup"><span class="sw"><i></i></span><span class="sp-kn" id="t_spSetup">对局设置</span></button>' +
+            '<button class="sp-tgl" data-card="hist"><span class="sw"><i></i></span><span class="sp-kn" id="t_spHist">历史与批量</span></button>' +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -18156,6 +18380,7 @@ function syncSetLabels() {
   tx('t_spEngine', d.engine);
   tx('t_spAnalysis', d.analysis);
   tx('t_spSetup', d.setup);
+  tx('t_spHist', d.spHist);
   // while the palette page is open the title reads Custom (same header, no second row)
   tx('t_spColorTtl', document.body.classList.contains('sp-custing') ? d.cpCustom : d.color);
   tx('t_spFont', d.font);
@@ -18477,6 +18702,10 @@ function wireSetSetup() {
   if (cpv) cpv.onchange = function () { S.previewOn = !!cpv.checked; save(); };
   var cum = q('#chk_undoMark');
   if (cum) cum.onchange = function () { S.undoMark = !!cum.checked; save(); };
+  // ★ 2026-12-07 (user): the stone-sound selector -- off / placement / placement + undo
+  var css2 = q('#sel_stoneSound');
+  if (css2) css2.onchange = function () { S.stoneSound = String(css2.value || 'both'); save(); sfxApplySelect(); };
+  try { sfxApplySelect(); } catch (eSS) {}
 }
 
 // Review-edition Settings window: keeps the main Settings window's look, but drops the Game and Window-Card-Display sections,
@@ -22005,6 +22234,11 @@ function boot() {
   try { applyFontVars(); } catch (eFontBoot) {}
   initPanels();
   applyLayout();
+  // ★ 2026-12-07 (user): the trainer's fourth card, history and batch -- initialise the same batch panel,
+  // but mark it as the trainer version: drop the batch analysis, the trainer history, the state chips and the analysis menu items.
+  if (!RVA_MODE && rvaEl('rvaBatchP')) {
+    try { BATCH.trainerCard = true; rvaBatchInit(); batchRender(); } catch (eHist) {}
+  }
   try { applyFontPrefs(); layoutBoard(); } catch (eFontBoot2) {}
   try { syncPinKeys(); } catch (e) {}
   try { applyShowOptions(); } catch (eSO) {}

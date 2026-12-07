@@ -277,6 +277,19 @@ One click replaces the button area with the six thresholds; the statistics row f
 
 ## 8. What's new
 
+### 4.54.2
+
+| Area | Change |
+|---|---|
+| **Review: layout survives a restart** | Independent panels for the batch/history column (and the side each panel sits on) are remembered in `gbcalc.rva.layout.v1`; reopening the program restores them. |
+| **Review: entries save their position** | Change a few stones in a history entry and click the next one: the entry you left keeps its name, date and place, but stores the position you set up, and its old analysis is cleared. |
+| **Review: layout details** | The six labelled rows above the run buttons get a thin dashed frame; More settings is now the same size as the detached-window button. |
+| **Trainer: two width steps** | 272 px and 218 px (= 272 × 0.8); the old 189 px step is gone. Cards merge to one column earlier (`COMPACT_W` 1260). |
+| **Trainer: stone sounds** | Synthesised with WebAudio (no audio assets): a crisp tap on placement and a bowl rattle on undo, chosen in Display options (off / placement / both). |
+| **Trainer: fourth card** | History and batch: same panel as the review app without batch analysis, the trainer-history button, the state chips or the analysis menu items. Settings shows four card toggles in two rows of two. |
+| **Import: split glued codes** | A line holding several concatenated games is split at the same boundaries the duplicate check used (game ended, or point already taken), repeatedly instead of once. |
+
+### 4.54.1
 ### 4.54.1
 
 | Area | Change |
