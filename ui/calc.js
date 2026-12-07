@@ -7261,7 +7261,9 @@ var RVA_I18N = {
     bpJson: '导出JSON', bpJsonSel: '导出选中JSON', bpJsonGroup: '导出整组JSON', bpJsonDone: '已导出 JSON：{name}',
     bpGrpNew: '新建组', bpGrpEdit: '修改分组', bpGrpCheck: '完成分组', bpGrpCancel: '取消',
     bpGrpName: '分组名称', bpGrpAddRow: '添加导入栏', bpGrpImport: '导入', bpGrpSel: '选中整组',
-    bpGrpDel: '删除整组', bpGrpCsv: '导出整组CSV', bpGrpHint: '点击此框后，新建一局会保存进该分组',
+    bpGrpDel: '删除整组（含局面）', bpGrpDissolve: '解散分组（保留局面）', bpGrpFold: '折叠/展开组',
+    bpGrpDissolved: '已解散分组：{name}', bpGrpRemoved: '已删除分组：{name}', bpGrpHintR: '右键组名可操作',
+    bpGrpCsv: '导出整组CSV', bpGrpHint: '点击此框后，新建一局会保存进该分组；右键组名可操作',
     bpPen: '编辑', bpPenOn: '编辑状态「{name}」：可双击改名、导入局面', bpPenOff: '退出编辑状态',
     bpGrpDefault: '默认组', bpMoveGrp: '移动到组', bpGrpRenamed: '分组已改名：{name}',
     bpDragJson: '已拖出导出 JSON：{name}', bpMovedGrp: '已移动 {n} 个局面到「{name}」',
@@ -7411,7 +7413,9 @@ var RVA_I18N = {
     bpJson: 'Export JSON', bpJsonSel: 'Export selected JSON', bpJsonGroup: 'Export group JSON', bpJsonDone: 'Exported JSON: {name}',
     bpGrpNew: 'New group', bpGrpEdit: 'Edit group', bpGrpCheck: 'Finish group', bpGrpCancel: 'Cancel',
     bpGrpName: 'Group name', bpGrpAddRow: 'Add import row', bpGrpImport: 'Import', bpGrpSel: 'Select group',
-    bpGrpDel: 'Delete group', bpGrpCsv: 'Export group CSV', bpGrpHint: 'With this box selected, New game saves into the group',
+    bpGrpDel: 'Delete group (with items)', bpGrpDissolve: 'Ungroup (keep items)', bpGrpFold: 'Collapse / expand group',
+    bpGrpDissolved: 'Group dissolved: {name}', bpGrpRemoved: 'Group deleted: {name}', bpGrpHintR: 'Right-click the name for options',
+    bpGrpCsv: 'Export group CSV', bpGrpHint: 'With this box selected, New game saves into the group; right-click the name for more',
     bpPen: 'Edit', bpPenOn: 'Editing "{name}": double-click to rename, import positions', bpPenOff: 'Exit edit mode',
     bpGrpDefault: 'Default group', bpMoveGrp: 'Move to group', bpGrpRenamed: 'Group renamed: {name}',
     bpDragJson: 'Drag-out JSON saved: {name}', bpMovedGrp: 'Moved {n} positions to "{name}"',
@@ -9339,7 +9343,19 @@ function batchImportFiles(files) {
   });
   Promise.all(tasks).then(function (all) {
     var add = [], bad = 0;
-    all.forEach(function (r) { if (r.bad) bad++; add = add.concat(r.items || []); });
+    all.forEach(function (r) {
+      if (r.bad) bad++;
+      var its = r.items || [];
+                  if (its.length > 1) {
+        var g = String(its[0]._file || '');
+        if (g) {
+          its.forEach(function (it) { it._grp = g; it._group = true; it._fromCode = false; });
+          if (BATCH.groups.indexOf(g) < 0) BATCH.groups.push(g);
+          BATCH.fileOpen[g] = 1;
+        }
+      }
+      add = add.concat(its);
+    });
     if (!add.length) { batchMsg(rvaT('bpImportBad')); return; }
     if (batchEditRoute(add)) return;
     if (BATCH.items.length + add.length > BATCH_LIMIT) {
@@ -9702,7 +9718,8 @@ function batchGroupHead(key, label, open, kind) {
       '" data-kind="' + kind + '" title="' + (open ? (S.lang === 'en' ? 'Collapse' : '收起')
         : (S.lang === 'en' ? 'Expand' : '展开')) + '">▶</button>' +
     '<span class="bp-grp-line' + (kind === 'date' ? ' blue' : '') + '"></span>' +
-    '<span class="bp-grp-name" data-grpname="' + batchEsc(key) + '" title="' + batchEsc(label) + '">' + batchEsc(label) + '</span>' +
+    '<span class="bp-grp-name" data-grpname="' + batchEsc(key) + '" title="' +
+      batchEsc(label + ' · ' + rvaT('bpGrpHintR')) + '">' + batchEsc(label) + '</span>' +
     '<span class="bp-grp-line' + (kind === 'date' ? ' blue' : '') + '"></span>' + penBtn + '</div>';
 }
 function batchItemHtml(it) {
@@ -9938,25 +9955,54 @@ function batchGroupSelect(key, kind) {
 }
 function batchGroupMenu(ev, key, kind) {
   var arr = batchGroupItems(key, kind);
-  if (!arr.length) return;
-  batchMenuShow(ev, [
+    if (!arr.length && kind !== 'grp') return;
+  var menu = [];
+  if (arr.length) menu.push(
     { act: 'sel', label: rvaT('bpGrpSel') },
     { act: 'json', label: rvaT('bpJsonGroup') },
-    { act: 'csv', label: rvaT('bpGrpCsv') },
-    { act: 'pen', label: rvaT('bpPen') },
+    { act: 'csv', label: rvaT('bpGrpCsv') }
+  );
+  menu.push({ act: 'pen', label: rvaT('bpPen') },
     { act: 'rename', label: rvaT('bpGrpEdit') },
-    { act: 'del', label: rvaT('bpGrpDel') }
-  ], function (act) {
+    { act: 'fold', label: rvaT('bpGrpFold') });
+    if (kind === 'grp') menu.push({ act: 'dissolve', label: rvaT('bpGrpDissolve') });
+  menu.push({ act: 'del', label: rvaT('bpGrpDel') });
+  batchMenuShow(ev, menu, function (act) {
     if (act === 'sel') { batchGroupSelect(key, kind); return; }
     if (act === 'pen') { batchPenSet(key); return; }
     if (act === 'rename') { batchPenSet(key, true); setTimeout(function () { batchGrpRename(key); }, 0); return; }
     if (act === 'json') { batchGroupSelect(key, kind); batchExportJson(BATCH.hist ? batchHistSelItems() : batchSelItems(), kind === 'date' ? key : (kind === 'file' ? key.split('/').pop() : rvaT('bpJson'))); return; }
     if (act === 'csv') { batchGroupSelect(key, kind); if (BATCH.hist) batchHistExportSel(); else batchExportMany(batchSelItems()); return; }
+    if (act === 'fold') {
+      var m = kind === 'date' ? BATCH.dateOpen : BATCH.fileOpen;
+      m[key] = m[key] === 0 ? 1 : 0;
+      batchSave();
+      if (BATCH.hist) batchRenderHist(); else batchRender();
+      return;
+    }
+    if (act === 'dissolve') {
+      batchGroupItems(key, 'grp').forEach(function (it) { it._grp = ''; it._group = false; });
+      batchGroupForget(key);
+      batchRender(); batchStartBtn();
+      batchMsg(rvaT('bpGrpDissolved', { name: key }));
+      return;
+    }
     if (act === 'del') {
-      batchGroupSelect(key, kind);
-      if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected();
+      batchGroupForget(key);
+      if (arr.length) {
+        batchGroupSelect(key, kind);
+        if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected();
+      } else {
+        batchSave(); batchRender(); batchStartBtn();
+        batchMsg(rvaT('bpGrpRemoved', { name: key }));
+      }
     }
   });
+}
+function batchGroupForget(key) {
+  BATCH.groups = (BATCH.groups || []).filter(function (g) { return g !== key; });
+  delete BATCH.fileOpen[key];
+  if (BATCH.penOn && BATCH.penGrp === key) { BATCH.penOn = false; BATCH.penGrp = ''; }
 }
 function batchDragIds() {
   var ids = BATCH.dragIds || [];
@@ -10592,18 +10638,31 @@ function batchExportSelected() {
   if (arr.length === 1) { batchExportOne(arr[0]); return; }
   batchExportMany(arr);
 }
+function batchHistDeleteFiles(pairs) {
+  if (!HOST || !pairs || !pairs.length) return false;
+  BATCH.delQuietUntil = Date.now() + 900;
+  pairs.forEach(function (p) {
+    try { tellHost({ type: 'batchHistDelete', date: p.date, name: p.name }); } catch (e) {}
+  });
+  setTimeout(function () {
+    try { tellHost({ type: 'batchHistList' }); } catch (e) {}
+  }, 260);
+  return true;
+}
 function batchDeleteSelected() {
   var ids = Object.keys(BATCH.sel).filter(function (id) { return BATCH.sel[id]; });
   if (!ids.length) { batchMsg(rvaT('bpSelectDelete')); return; }
+  var dels = [];
   ids.forEach(function (id) {
     var it = batchFind(id);
     if (!it) return;
     var j = rvaJobAnyForItem(it);
     if (j) { rvaJobStop(j, true); rvaJobDetachUI(j); }
     rvaJobCancelQueuedItem(it);
-    var hname = it._histFile || (batchFileBase(it) + '.tsv');
-    if (HOST) try { tellHost({ type: 'batchHistDelete', date: it._histDate || it.date || batchDate(), name: hname }); } catch (e) {}
+    dels.push({ date: it._histDate || it.date || batchDate(),
+      name: it._histFile || (batchFileBase(it) + '.tsv') });
   });
+  batchHistDeleteFiles(dels);
   BATCH.items = BATCH.items.filter(function (it) { return !BATCH.sel[it.id]; });
   BATCH.sel = {}; batchSave(); batchRender(); batchStartBtn();
   batchMsg(rvaT('bpDeleted', { n: ids.length }));
@@ -10901,14 +10960,16 @@ function batchSelectAll() {
 }
 function batchClear() {
   if (!BATCH.items.length) return;
+  var dels = [];
   BATCH.items.forEach(function (x) {
     var j = rvaJobAnyForItem(x);
     if (j) { rvaJobStop(j, true); rvaJobDetachUI(j); }
     rvaJobCancelQueuedItem(x);
-                if (HOST && x._histFile) {
-      try { tellHost({ type: 'batchHistDelete', date: x._histDate || x.date || batchDate(), name: x._histFile }); } catch (eD) {}
+                if (x._histFile) {
+      dels.push({ date: x._histDate || x.date || batchDate(), name: x._histFile });
     }
   });
+  batchHistDeleteFiles(dels);
   BATCH.items = []; BATCH.sel = {};
   BATCH.sessName = ''; BATCH.sessDate = '';     batchSave(); batchRender(); batchStartBtn();
   batchMsg(rvaT('bpCleared'));
@@ -11008,12 +11069,19 @@ function batchHistReanalyze(h) {
 function batchHistDeleteSel() {
   var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
   if (!ids.length) return;
+  var dels = [], keys = {};
   ids.forEach(function (id) {
     var it = BATCH.histItems.filter(function (x) { return x.date + '/' + x.name === id; })[0];
-    if (!it || !HOST) return;
-    try { tellHost({ type: 'batchHistDelete', date: it.date, name: it.name }); } catch (e) {}
+    if (!it) return;
+    dels.push({ date: it.date, name: it.name });
+    keys[id] = 1;
   });
-  batchMsg(rvaT('bpHistDeleteReq', { n: ids.length }));
+  if (!dels.length) return;
+    BATCH.histItems = BATCH.histItems.filter(function (x) { return !keys[x.date + '/' + x.name]; });
+  BATCH.histSel = {};
+  if (BATCH.hist) batchRenderHist();
+  batchHistDeleteFiles(dels);
+  batchMsg(rvaT('bpHistDeleteReq', { n: dels.length }));
 }
 function batchHistExportSel() {
   var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
@@ -11211,6 +11279,7 @@ function batchOnHost(d) {
       }
     } else batchMsg(rvaT('bpHistBad', { name: d.name }));
   } else if (d.type === 'batchHistDeleted') {
+        if (BATCH.delQuietUntil && Date.now() < BATCH.delQuietUntil) return;
     if (d.ok) {
       BATCH.histItems = BATCH.histItems.filter(function (x) { return !(x.date === d.date && x.name === d.name); });
       delete BATCH.histSel[d.date + '/' + d.name];
@@ -11797,6 +11866,14 @@ function batchAddCode(text) {
     });
   });
   if (!add.length) { batchMsg(rvaT('bpCodeBad')); return; }
+    if (add.length > 1) {
+    var cg = String(add[0]._file || '');
+    if (cg) {
+      add.forEach(function (it) { it._grp = cg; it._group = true; });
+      if (BATCH.groups.indexOf(cg) < 0) BATCH.groups.push(cg);
+      BATCH.fileOpen[cg] = 1;
+    }
+  }
   if (batchEditRoute(add)) return;
   if (BATCH.items.length + add.length > BATCH_LIMIT) { batchMsg(rvaT('bpTooManyImport')); return; }
   add.forEach(function (it) { it.name = batchUniqueName(it.name); batchHistWrite(it); });
