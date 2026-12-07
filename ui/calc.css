@@ -2285,16 +2285,23 @@ body.rva-dragging *{cursor:grabbing !important}
 
 .bp-list{flex:1 1 auto; min-height:0; overflow:auto; border:1px solid var(--border);
   border-radius:8px; padding:.16rem; position:relative; background:var(--page,var(--card))}
+
+.bp-list:focus,.bp-list:focus-visible{outline:none}
+.bp-list:focus-visible{box-shadow:inset 0 0 0 1px rgba(63,179,240,.34)}
+.rva-batchp button:focus,.rva-batchp button:focus-visible{outline:none}
+.rva-batchp button:focus-visible{border-color:rgba(63,179,240,.75)}
 .bp-list.drop{box-shadow:inset 0 0 0 2px #3fb3f0}
 
 .bp-grpbox{border:1px solid var(--border); border-radius:9px; padding:.06rem .18rem .18rem;
   margin:.14rem .06rem .28rem; background:rgba(63,179,240,.045)}
 
 .bp-grpbox.cur{background:rgba(63,179,240,.115); border-color:rgba(63,179,240,.72)}
+.bp-grpbox:hover{background:rgba(63,179,240,.115); border-color:rgba(63,179,240,.72)}
 .bp-grpbox.pen{background:rgba(63,179,240,.20); border-color:#3fb3f0;
   box-shadow:inset 0 0 0 1px rgba(63,179,240,.30)}
 [data-theme="dark"] .bp-grpbox{background:rgba(63,179,240,.075)}
 [data-theme="dark"] .bp-grpbox.cur{background:rgba(63,179,240,.155); border-color:rgba(63,179,240,.72)}
+[data-theme="dark"] .bp-grpbox:hover{background:rgba(63,179,240,.155); border-color:rgba(63,179,240,.72)}
 [data-theme="dark"] .bp-grpbox.pen{background:rgba(63,179,240,.24)}
 .bp-grpbody{min-height:1rem; border-radius:6px}
 

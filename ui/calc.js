@@ -7265,7 +7265,7 @@ var RVA_I18N = {
     bpJson: '导出JSON', bpJsonSel: '导出选中JSON', bpJsonGroup: '导出整组JSON', bpJsonDone: '已导出 JSON：{name}',
     bpGrpNew: '新建组', bpGrpEdit: '修改分组', bpGrpCheck: '完成分组', bpGrpCancel: '取消',
     bpGrpName: '分组名称', bpGrpAddRow: '添加导入栏', bpGrpImport: '导入', bpGrpSel: '选中整组',
-    bpGrpDel: '删除整组（含局面）', bpGrpDelNone: '请先点选一个组', bpGrpCur: '当前组：{name}',
+    bpGrpDel: '删除当前访问的组（含局面）', bpGrpDelNone: '请先访问一个组',
     bpGrpDissolve: '解散分组（保留局面）', bpGrpFold: '折叠/展开组',
     bpGrpDissolved: '已解散分组：{name}', bpGrpRemoved: '已删除分组：{name}', bpGrpHintR: '右键组名可操作',
     bpGrpCsv: '导出整组CSV', bpGrpHint: '点击此框后，新建一局会保存进该分组；右键组名可操作',
@@ -7418,7 +7418,7 @@ var RVA_I18N = {
     bpJson: 'Export JSON', bpJsonSel: 'Export selected JSON', bpJsonGroup: 'Export group JSON', bpJsonDone: 'Exported JSON: {name}',
     bpGrpNew: 'New group', bpGrpEdit: 'Edit group', bpGrpCheck: 'Finish group', bpGrpCancel: 'Cancel',
     bpGrpName: 'Group name', bpGrpAddRow: 'Add import row', bpGrpImport: 'Import', bpGrpSel: 'Select group',
-    bpGrpDel: 'Delete group (with items)', bpGrpDelNone: 'Select a group first', bpGrpCur: 'Current group: {name}',
+    bpGrpDel: 'Delete visited group (with items)', bpGrpDelNone: 'Visit a group first',
     bpGrpDissolve: 'Ungroup (keep items)', bpGrpFold: 'Collapse / expand group',
     bpGrpDissolved: 'Group dissolved: {name}', bpGrpRemoved: 'Group deleted: {name}', bpGrpHintR: 'Right-click the name for options',
     bpGrpCsv: 'Export group CSV', bpGrpHint: 'With this box selected, New game saves into the group; right-click the name for more',
@@ -9972,6 +9972,13 @@ function batchGroupMark() {
   var clr = rvaEl('bpClear');
   if (clr) { clr.title = rvaT('bpClear'); clr.setAttribute('aria-label', rvaT('bpClear')); }
 }
+function batchGroupVisit(key, kind) {
+  if (BATCH.hist || kind !== 'grp' || !key) return;
+  if (BATCH.curGrp === key) return;
+  BATCH.curGrp = key;
+  batchGroupMark();
+  batchSave();
+}
 function batchGroupSelect(key, kind) {
   var arr = batchGroupItems(key, kind);
     if (!BATCH.hist && kind === 'grp' && key) BATCH.curGrp = key;
@@ -10029,13 +10036,19 @@ function batchGroupDelete(key, kind) {
   var arr = batchGroupItems(key, kind);
   batchGroupForget(key);
   if (arr.length) {
-    batchGroupSelect(key, kind);
-    BATCH.curGrp = '';       if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected();
-    batchGroupMark();
+    if (BATCH.hist) {
+      var keys = {};
+      arr.forEach(function (it) { keys[it.date + '/' + it.name] = 1; });
+      batchHistDeleteKeys(keys, true);
+    } else {
+      batchDeleteIds(arr.map(function (it) { return it.id; }), true);
+    }
+    batchSave(); batchGroupMark(); batchStartBtn();
   } else {
     batchSave(); if (BATCH.hist) batchRenderHist(); else batchRender();
-    batchStartBtn(); batchMsg(rvaT('bpGrpRemoved', { name: key }));
+    batchStartBtn();
   }
+  batchMsg(rvaT('bpGrpRemoved', { name: key }));
 }
 function batchGroupDeleteCur() {
   var g = BATCH.curGrp || BATCH.penGrp;
@@ -10693,23 +10706,31 @@ function batchHistDeleteFiles(pairs) {
   }, 260);
   return true;
 }
-function batchDeleteSelected() {
-  var ids = Object.keys(BATCH.sel).filter(function (id) { return BATCH.sel[id]; });
-  if (!ids.length) { batchMsg(rvaT('bpSelectDelete')); return; }
-  var dels = [];
+function batchDeleteIds(ids, silent) {
+  ids = (ids || []).filter(Boolean);
+  var dels = [], gone = {};
   ids.forEach(function (id) {
     var it = batchFind(id);
     if (!it) return;
+    gone[id] = 1;
     var j = rvaJobAnyForItem(it);
     if (j) { rvaJobStop(j, true); rvaJobDetachUI(j); }
     rvaJobCancelQueuedItem(it);
     dels.push({ date: it._histDate || it.date || batchDate(),
       name: it._histFile || (batchFileBase(it) + '.tsv') });
   });
+  var n = Object.keys(gone).length;
+  if (!n) return;
   batchHistDeleteFiles(dels);
-  BATCH.items = BATCH.items.filter(function (it) { return !BATCH.sel[it.id]; });
-  BATCH.sel = {}; batchSave(); batchRender(); batchStartBtn();
-  batchMsg(rvaT('bpDeleted', { n: ids.length }));
+  BATCH.items = BATCH.items.filter(function (it) { return !gone[it.id]; });
+  Object.keys(gone).forEach(function (id) { delete BATCH.sel[id]; });
+  batchSave(); batchRender(); batchStartBtn();
+  if (!silent) batchMsg(rvaT('bpDeleted', { n: n }));
+}
+function batchDeleteSelected() {
+  var ids = Object.keys(BATCH.sel).filter(function (id) { return BATCH.sel[id]; });
+  if (!ids.length) { batchMsg(rvaT('bpSelectDelete')); return; }
+  batchDeleteIds(ids);
 }
 function batchCopySelected() {
   var arr = BATCH.items.filter(function (it) { return BATCH.sel[it.id]; });
@@ -11110,22 +11131,25 @@ function batchHistReanalyze(h) {
   BATCH.histActionQueue = { date: h.date, name: h.name, act: 'reana' };
   batchHistLoad(h.date, h.name);
 }
-function batchHistDeleteSel() {
-  var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
-  if (!ids.length) return;
-  var dels = [], keys = {};
-  ids.forEach(function (id) {
+function batchHistDeleteKeys(keys, silent) {
+  var dels = [];
+  Object.keys(keys || {}).forEach(function (id) {
     var it = BATCH.histItems.filter(function (x) { return x.date + '/' + x.name === id; })[0];
-    if (!it) return;
-    dels.push({ date: it.date, name: it.name });
-    keys[id] = 1;
+    if (it) dels.push({ date: it.date, name: it.name });
   });
   if (!dels.length) return;
     BATCH.histItems = BATCH.histItems.filter(function (x) { return !keys[x.date + '/' + x.name]; });
-  BATCH.histSel = {};
+  Object.keys(keys).forEach(function (id) { delete BATCH.histSel[id]; });
   if (BATCH.hist) batchRenderHist();
   batchHistDeleteFiles(dels);
-  batchMsg(rvaT('bpHistDeleteReq', { n: dels.length }));
+  if (!silent) batchMsg(rvaT('bpHistDeleteReq', { n: dels.length }));
+}
+function batchHistDeleteSel() {
+  var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
+  if (!ids.length) return;
+  var keys = {};
+  ids.forEach(function (id) { keys[id] = 1; });
+  batchHistDeleteKeys(keys);
 }
 function batchHistExportSel() {
   var ids = Object.keys(BATCH.histSel).filter(function (k) { return BATCH.histSel[k]; });
@@ -11609,8 +11633,7 @@ function rvaBatchInit() {
                 var gbox = e.target.closest ? e.target.closest('.bp-grpbox') : null;
         if (gbox && !e.target.closest('.bp-item')) {
           e.preventDefault();
-          batchGroupSelect(gbox.getAttribute('data-boxgrp'), 'grp');
-          batchMsg(rvaT('bpGrpCur', { name: BATCH.curGrp }));
+          batchGroupVisit(gbox.getAttribute('data-boxgrp'), 'grp');
           return;
         }
       }
@@ -11666,7 +11689,7 @@ function rvaBatchInit() {
         e.preventDefault();
         var gk = gh.querySelector('.bp-grp-t').getAttribute('data-grp');
         var gkind = gh.querySelector('.bp-grp-t').getAttribute('data-kind');
-        batchGroupSelect(gk, gkind === 'date' ? 'date' : (gkind === 'grp' ? 'grp' : 'file'));
+        batchGroupVisit(gk, gkind === 'date' ? 'date' : (gkind === 'grp' ? 'grp' : 'file'));
         return;
       }
       if (BATCH.hist) return;
