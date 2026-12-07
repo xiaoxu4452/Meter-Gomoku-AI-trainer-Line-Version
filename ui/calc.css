@@ -2102,6 +2102,10 @@ body:not(.setwin) .card[data-id="setup"] .sec[data-sec="view"]{display:none}
 
 .sp-row.sp-cards2{display:grid; grid-template-columns:1fr 1fr; gap:.34rem}
 .sp-row.sp-cards2>.sp-tgl{width:100%}
+.sp-row.sp-cards2>.sp-tgl[data-card="engine"]{grid-area:1/1}
+.sp-row.sp-cards2>.sp-tgl[data-card="hist"]{grid-area:1/2}
+.sp-row.sp-cards2>.sp-tgl[data-card="analysis"]{grid-area:2/1}
+.sp-row.sp-cards2>.sp-tgl[data-card="setup"]{grid-area:2/2}
 
 
 
@@ -2333,7 +2337,7 @@ body.rva-dragging .rva-batchp *{cursor:default !important}
 .bp-icon:hover{background:rgba(63,179,240,.13)}
 
 .bp-icon.bp-pen{color:#1f8fd0; border:1px solid #3fb3f0; border-radius:5px; font-size:.92rem;
-  width:1.42rem; height:1.42rem; margin-right:.05rem}
+  width:1.42rem; height:1.5rem; margin-right:.05rem}
 .bp-icon.bp-pen.on{background:rgba(63,179,240,.22); box-shadow:inset 0 0 0 1px #3fb3f0; font-weight:700}
 .bp-newgrp{white-space:nowrap}
 .bp-newgrp[hidden],.bp-icon.bp-pen[hidden]{display:none !important}
@@ -2345,24 +2349,26 @@ body.rva-dragging .rva-batchp *{cursor:default !important}
 .bp-src:not(.hist) .bp-src-h>.bp-newgrp{order:4; margin-left:auto}
 .bp-src:not(.hist) .bp-src-h>#bpActs{order:6}
 .bp-src:not(.hist) .bp-src-h>.bp-datebar{order:7}
-.bp-src:not(.hist) #bpNormActs>.bp-btn{flex:1 1 auto; padding:.1rem .3rem; font-size:.74rem}
-.bp-src:not(.hist) #bpNewGrp{width:1.42rem; height:1.42rem}
+.bp-src:not(.hist) #bpNormActs>.bp-btn{flex:1 1 auto; padding:.14rem .3rem; font-size:.74rem}
+.bp-src:not(.hist) #bpNewGrp{width:1.42rem; height:1.5rem}
 .bp-src:not(.hist) #bpNewGrp svg{width:.95rem; height:.95rem}
+
+.bp-src:not(.hist) .bp-src-h .bp-btn{min-height:1.55rem}
 [data-lang="zh"] .bp-src:not(.hist) .bp-ttl{margin-right:.02rem; font-size:.76rem}
 [data-lang="zh"] .bp-src:not(.hist) #bpNormActs{gap:.08rem}
-[data-lang="zh"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.1rem .26rem; font-size:.72rem}
+[data-lang="zh"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.14rem .26rem; font-size:.72rem}
 
 body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-src-h{flex-wrap:wrap; row-gap:.2rem}
 body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-src-h::after{content:""; flex:0 0 100%; height:0; order:4; margin:0}
 body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-src-h>.bp-newgrp{order:3; margin-left:auto}
 body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-src-h>#bpNormActs{order:5}
 body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-ttl{margin-right:.02rem; font-size:.8rem; white-space:nowrap}
-body:not(.rva)[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.14rem .42rem; font-size:.78rem}
+body:not(.rva)[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.17rem .42rem; font-size:.78rem}
 
 body.rva[data-lang="en"] .bp-src:not(.hist) .bp-src-h{flex-wrap:nowrap; gap:.14rem}
 body.rva[data-lang="en"] .bp-src:not(.hist) .bp-ttl{margin-right:.02rem; font-size:.8rem}
 body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs{gap:.18rem}
-body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.14rem .5rem; font-size:.8rem}
+body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.17rem .5rem; font-size:.8rem}
 .bp-grp-ed.on{background:rgba(63,179,240,.24); border-color:#3fb3f0}
 
 .bp-grp-h.ren .bp-grp-name{flex:0 1 auto; width:auto; max-width:min(60%,18rem)}

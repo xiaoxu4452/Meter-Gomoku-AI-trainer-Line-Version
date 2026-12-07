@@ -3945,6 +3945,7 @@ function persistGame() {
   GAME_TS = o.ts;
   try { localStorage.setItem('gbcalc.game.v1', JSON.stringify(o)); } catch (e) {}
   try { stateSaveSoon(o); } catch (e) {}
+      try { batchHistEditPersist(false); } catch (eHE) {}
 }
 
 function restoreGame() {
@@ -7188,7 +7189,7 @@ function pageBgHex() {
 var RVA_PREF_KEY = 'gbcalc.rva.prefs.v1';
 var RVA = { mode: 'both', chart: 'bar', secs: 5, from: 1, show: 'win', label: true,
             showNum: true, res: {}, pos: {}, run: false, stop: false, geo: null,
-            everRan: false, lastCompleted: false, autoTimer: 0, scrollN: 0,
+            everRan: false, lastCompleted: false, doneN: 0, autoTimer: 0, scrollN: 0,
             hover: 0, hoverPart: '', hoverSeries: '', _hoverKey: '',
             anaOpen: false, statusText: '在棋盘上落子，然后点「开始分析」', uiLang: '',
             vA: 0, vB: 0, anaMs: 0, runStart: 0, chartWin: false, indep: false, indepAuto: false,
@@ -7678,7 +7679,7 @@ function rvaSaveGameNow() {
   if (!RVA_MODE) return;
   try {
     var o = { ts: Date.now(), rule: (+S.rule || 0), lastCompleted: !!RVA.lastCompleted,
-              moves: [], res: {} };
+              doneN: RVA.doneN || 0, moves: [], res: {} };
     for (var i = 0; i < G.moves.length; i++) {
       var m = G.moves[i];
       o.moves.push([m.x, m.y, m.c]);
@@ -7746,6 +7747,8 @@ function rvaRestoreGame() {
   }
   var stale = rvaSanitizeRes();
   RVA.lastCompleted = !stale && !!o.lastCompleted && Object.keys(RVA.res).length > 0;
+    RVA.doneN = RVA.lastCompleted
+    ? Math.max(0, Math.min(mv.length, +o.doneN || mv.length)) : 0;
   RVA.everRan = RVA.lastCompleted;
   RVA.hover = 0; RVA.hoverText = ''; RVA.hoverPart = ''; RVA.hoverSeries = ''; RVA._hoverKey = '';
   RVA.vA = 0; RVA.vB = 0; RVA.rangeN = 0; RVA.rangeUser = false;
@@ -7794,8 +7797,9 @@ function rvaSyncPane() {
   if (from && document.activeElement !== from) from.value = String(Math.min(RVA.from, Math.max(1, n)));
   if (from) { from.max = String(Math.max(1, n)); }
   var hasAnyRes = !!(RVA.res && Object.keys(RVA.res).length);
+    var addedAfterDone = RVA.lastCompleted && G.moves.length > (RVA.doneN || 0);
   var runTxt = RVA.run ? (RVA.stop ? rvaT('stopping') : rvaT('stop'))
-                       : (RVA.lastCompleted ? rvaT('bpReAna')
+                       : (RVA.lastCompleted ? (addedAfterDone ? rvaT('resume') : rvaT('bpReAna'))
                           : (hasAnyRes ? rvaT('resume') : rvaT('run')));
   var run = rvaEl('rvaRun');
   if (run) {
@@ -8192,7 +8196,7 @@ function rvaApplyCodeText(text) {
   RVA.res = {};
   RVA.pos = {};
   RVA.everRan = false;
-  RVA.lastCompleted = false;
+  RVA.lastCompleted = false; RVA.doneN = 0;
   RVA.anaMs = 0; RVA.runStart = 0;
   RVA.vA = 0; RVA.vB = 0;
   RVA.scrollN = 0;
@@ -10184,6 +10188,7 @@ function batchPauseForManual() {
 }
 function batchCommitDirty() {
   var it = BATCH.cur;
+    if (BATCH.curHist) { try { batchHistEditPersist(true); } catch (eHE) {} }
   if (!it || !G.moves || !G.moves.length) return false;
   if (it._trainerHist) return false;            if (batchCurMatches()) return false;          it._mv = G.moves.map(function (m) { return [m.x, m.y, m.c]; });
   try { it.code = movesToCode(G.moves) || it.code; } catch (e0) {}
@@ -10262,6 +10267,7 @@ function batchLoadBoard(it) {
       RVA.run = false; RVA.stop = false;
       RVA.lastCompleted = !!it.analyzed;
       if (rvaSanitizeRes()) { RVA.lastCompleted = false; RVA.everRan = false; }
+      RVA.doneN = RVA.lastCompleted ? mv.length : 0;
       RVA.everRan = !!(it.analyzed || Object.keys(RVA.res).length);
     }
     RVA._openKey = '';
@@ -10406,11 +10412,10 @@ function batchSyncSelected() {
   return true;
 }
 function batchHistEditPersist(force) {
-  if (!HOST || !BATCH.curHist || !G.moves || !G.moves.length) return false;
+  if (!HOST || !BATCH.curHist || !G.moves) return false;
   var code = '';
   try { code = movesToCode(G.moves) || ''; } catch (e) { return false; }
-  if (!code) return false;
-  if (BATCH.cur && code === BATCH.cur.code) return false;     var now = Date.now();
+    if (BATCH.cur && code === (BATCH.cur.code || '')) return false;     var now = Date.now();
   if (!force && now - (BATCH._histEditT || 0) < 1200) return false;
   BATCH._histEditT = now;
   var h = BATCH.curHist;
@@ -10693,7 +10698,7 @@ function batchClearBoardAnalysis() {
   RVA.res = {};
   RVA.pos = {};
   RVA.run = false; RVA.stop = false;
-  RVA.lastCompleted = false; RVA.everRan = false;
+  RVA.lastCompleted = false; RVA.everRan = false; RVA.doneN = 0;
   RVA.anaMs = 0; RVA.runStart = 0;
   RVA.vA = 0; RVA.vB = 0; RVA.scrollN = 0;
   RVA._hoverKey = ''; RVA.hover = 0; RVA.hoverText = '';
@@ -14122,6 +14127,7 @@ function rvaJobFinish(job) {
     RVA.runStart = 0;
     RVA.anaMs = (+RVA.anaMs || 0) + (+job.anaMs || 0);
     RVA.lastCompleted = !!job.completed;
+    RVA.doneN = job.completed ? job.moves.length : 0;
     RVA.everRan = true;
     rvaSyncPane();
     rvaStatusRender();
@@ -14183,7 +14189,7 @@ function rvaJobStop(job, discard) {
     if (job.runStart) { job.anaMs = (+job.anaMs || 0) + (Date.now() - job.runStart); job.runStart = 0; }
     RVA.run = false; RVA.stop = false; RVA.runStart = 0;
     RVA.anaMs = (+RVA.anaMs || 0) + (+job.anaMs || 0);
-    RVA.lastCompleted = false;
+    RVA.lastCompleted = false; RVA.doneN = 0;
     try { rvaSyncPane(); rvaStatusRender(); rvaSetHover(0); } catch (eU) {}
     rvaStatus(rvaT('statusStoppedShort') + ' · ' + rvaT('logStopped', { n: job.doneCount }));
     rvaLog(rvaT('logStopped', { n: job.doneCount }));
@@ -14512,7 +14518,7 @@ async function rvaAnalyzeAll(auto) {
         if (RVA_JOB && !rvaJobForCurrent()) rvaJobStop(RVA_JOB, false);
     rvaJobCancelQueueOnly();
   }
-    if (!auto && RVA.lastCompleted) {
+    if (!auto && RVA.lastCompleted && G.moves.length <= (RVA.doneN || 0)) {
     var curIt = (BATCH.cur && batchCurMatches()) ? BATCH.cur : null;
     if (curIt) batchClearAnalysis(curIt, null);
     else batchClearBoardAnalysis();
@@ -14521,7 +14527,7 @@ async function rvaAnalyzeAll(auto) {
   var n = G.moves.length;
   if (!n) { rvaStatus(rvaT('statusBoardEmpty')); return null; }
     if (rvaSanitizeRes()) {
-    RVA.lastCompleted = false; RVA.everRan = false;
+    RVA.lastCompleted = false; RVA.everRan = false; RVA.doneN = 0;
     try { paint(); rvaDrawChart(); } catch (eP0) {}
   }
   var spec = rvaJobSpecFromCurrent(auto);
@@ -14634,7 +14640,7 @@ function rvaClearAll() {
   RVA.res = {};
   RVA.pos = {};
   RVA.everRan = false;
-  RVA.lastCompleted = false;
+  RVA.lastCompleted = false; RVA.doneN = 0;
   RVA.anaMs = 0; RVA.runStart = 0;
   RVA.vA = 0; RVA.vB = 0;
   RVA.scrollN = 0;
@@ -14807,6 +14813,7 @@ function rvcApplySnap(sn) {
   if (typeof sn.showNum === 'boolean') RVA.showNum = sn.showNum;
   RVA.run = !!sn.run;
   RVA.lastCompleted = !!sn.done;
+  RVA.doneN = RVA.lastCompleted ? G.moves.length : 0;
   RVA.secs = +sn.secs || RVA.secs;
   RVA.from = +sn.from || 1;
   RVA.vA = +sn.a || 0; RVA.vB = +sn.b || 0;
