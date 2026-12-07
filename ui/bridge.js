@@ -253,7 +253,6 @@ var pendingN = 0;
 var STABLE_FRAMES = 2;
 var forceScan = false;
 var busy = false, engineBusy = false;
-// Whether the in-flight search is a 'background relay' (bgThink chain) - when a new board arrives, invalidate it immediately.
 var chainBusy = false;
 var analyzeRetryTimer = null, analyzeRetryCount = 0;
 
@@ -270,15 +269,11 @@ try {
       var ch = [];
       if (typeof o.bgThink === 'boolean' && o.bgThink !== S.bgThink) {
         S.bgThink = o.bgThink;
-        // Turning background thinking off = make the engine stop native pondering immediately (ponder runs only between two moves,
-        // so there is no in-flight ask; do not disturb a running calculation, the next ask will carry noPonder).
-        if (!o.bgThink && !engineBusy) { try { natEng().cancelAll(); } catch (eBT) {} }
+                        if (!o.bgThink && !engineBusy) { try { natEng().cancelAll(); } catch (eBT) {} }
         ch.push('bgThink=' + (o.bgThink ? 'on' : 'off'));
       }
       if (o.turnMs >= 200 && o.turnMs !== S.turnMs) { S.turnMs = o.turnMs; ch.push('turnMs=' + o.turnMs); }
-      // Follow the main window's Dynamic Time switch - the two official timecontrol modes are mapped by the host
-      // (dyn=1 -> INFO TIMEOUT_MATCH 100000 for official adaptive; dyn=0 -> TIMEOUT_MATCH 0 for fixed ratio).
-      if (typeof o.dynTime === 'boolean' && o.dynTime !== (S.dynTime !== false)) {
+                  if (typeof o.dynTime === 'boolean' && o.dynTime !== (S.dynTime !== false)) {
         S.dynTime = o.dynTime;
         ch.push('dynTime=' + (o.dynTime ? 'on' : 'off'));
       }
@@ -528,11 +523,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
                   side: (b.side === 1 || b.side === 2) ? b.side : 0,
                   rule: b.rule | 0,
                   budgetMs: Math.max(200, b.turnMs | 0),
-                  // Use the Rapfi-YixinBoard / official Rapfi approach (user request):
-                  // the link page has no separate Dynamic Time button, it follows the main window setting (S.dynTime).
-                  // Quantize to the two official protocol time limits: budgetMs -> TIMEOUT_TURN, matchMs -> TIMEOUT_MATCH
-                  // (whole-game time limit; 600000 + 2000 ms per move => ample => each move uses 0.9*(2000-30)=1773 ms).
-                  dyn: (b.dyn === undefined) ? ((S.dynTime === false) ? 0 : 1) : (b.dyn ? 1 : 0),
+                                                                                          dyn: (b.dyn === undefined) ? ((S.dynTime === false) ? 0 : 1) : (b.dyn ? 1 : 0),
                   matchMs: (b.matchMs > 0) ? (b.matchMs | 0) : ((S.matchMs > 0) ? (S.matchMs | 0) : 600000),
                   key: b.key || 0 };
         if (op === 'balance') {
@@ -550,10 +541,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
       function submit(job) {
         if (wait) { wait.resolve(emptyRes(true)); wait = null; }
         if (!cur) { startJob(job); return; }
-        // Background relay (chain) is the lowest-priority long search -
-        // any 'non-relay' search (our new round after the opponent moves) must be able to preempt it immediately,
-        // otherwise the new board can only queue in wait until the relay finishes its whole turnMs.
-        if (job.exclusive && (!cur.exclusive || (cur.chain && !job.chain))) {
+                                if (job.exclusive && (!cur.exclusive || (cur.chain && !job.chain))) {
           var old = cur; cur = null; delete pend[old.id];
           clearTimeout(old.timer);
           try { post({ engine: 1, op: 'stop', id: ++seq, q: {} }); } catch (e) {}
@@ -664,8 +652,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
         bridgeDiag('LINK_ENG_CANCEL_ALL n=' + jobs.length);
         return jobs.length;
       }
-      // Invalidate only the 'background relay' entry (running and queued), not scans / balance searches initiated by the user.
-      function cancelChain() {
+            function cancelChain() {
         var n = 0;
         if (cur && cur.chain) {
           var c0 = cur; cur = null; delete pend[c0.id]; clearTimeout(c0.timer);
@@ -940,8 +927,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
     return bNearAny(m, x, y);
   }
 
-  // Only for the debug hook window.__gbTacTest, **no longer part of the actual budget** (see the comment in analyze).
-  function tacPlan(m, toMove, baseMs) {
+    function tacPlan(m, toMove, baseMs) {
     var out = { ms: baseMs, why: '', oppWin: null, oppFour: null, decided: boardDecided(m) };
     if (out.decided) return out;
     out.oppWin = findWinningFive(m, 3 - toMove);
@@ -1004,12 +990,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
     if (bgChainTimer) { clearTimeout(bgChainTimer); bgChainTimer = 0; }
     if (engineBusy) {
       pendingEvalKey = fpNow;
-      // Background relay (bgThink chain) is a long search that continues indefinitely on **our turn**. When a new board (the opponent
-      // has just moved) arrives while it is still running, merely queuing it into pendingEvalKey would make the new game wait
-      // for the relay to finish its whole turnMs.
-      // This is 'the opponent's move was recognized but our move is not being computed'. Invalidate the in-flight background relay here
-      // (both running and queued) so the finally below immediately recomputes on the **latest board**.
-      if (!isChain) {
+                                    if (!isChain) {
         try { natEng().cancelChain(); } catch (eCA) {}
         chainBusy = false;
       }
@@ -1026,12 +1007,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
       bridgeDiag('LINK_BUDGET base=' + (S.turnMs || 0) + ' opp=' + linkOppThinkMs +
                        ' ms=' + turnMsNow + ' ad=' + (adOn ? 1 : 0));
 
-      // Use the Rapfi-YixinBoard / official Rapfi approach (user request):
-      // the old code called tacPlan() here to multiply each move's budget by 1.5 / 1.25 / 0.8 (opponent live-five / live-four / our five),
-      // a page-invented time coefficient - the official protocol has no such arithmetic. Now turnMs is forwarded to the host verbatim:
-      // the host only sends `INFO TIMEOUT_TURN <turnMs>` + `INFO TIMEOUT_MATCH`, and the engine's search/timecontrol.cpp decides
-      // when to wrap up by the official formula (the reference bundle Rapfi-YixinBoard uses it the same way).
-
+                              
       var publish = function (r, final) {
         var c00 = r.candidates[0];
         S.rawEval = c00.eval || '';
@@ -1097,9 +1073,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
         } catch (eTK) {}
       };
       var res = await onMainLane(function () {
-        // When the relay round continues in the background, if the board has changed (opponent moved), invalidate the whole round -
-        // do not spend another turnMs computing on the stale position.
-        if (isChain && fpNow !== boardKey(lastBl, lastWh)) {
+                        if (isChain && fpNow !== boardKey(lastBl, lastWh)) {
           return { candidates: [], best: null, elapsed: 0, depth: 0, nodeCount: 0,
                    superseded: true, error: '' };
         }
@@ -1111,14 +1085,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
           side: rootSide,
           exclusive: true,
           chain: isChain,
-          // The official background-thinking algorithm is not this one (user request):
-          // same official approach as the main calc.js (where bgThinkStart() is empty): the page **no longer starts relay
-          // searches itself**, it only passes the switch through to the host - which sends `INFO PONDERING 1/0`;
-          // the engine ponders natively after its own move (rapfi command/gomocup.cpp:148-151
-          // startPonderAfterThinking -> startThinking(board, options, /*inPonder=*/true)), continues deepening while the opponent thinks
-          // to warm the TT for the next move; when the opponent moves, the engine stops on receiving YXBOARD/TURN and computes for us.
-          // There is no 'page relay holding the in-flight search'.
-          noPonder: !S.bgThink,
+                                                                                noPonder: !S.bgThink,
           onTick: onTick,
         }, Math.max(12000, turnMsNow + 12000) + laneSlack);
       });
@@ -1162,29 +1129,16 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
       engineBusy = false;
       chainBusy = false;
 
-      // pendingEvalKey records the **latest** fingerprint when 'a new board arrived during a search'.
-      // The old code compared it with boardKey(lastBl,lastWh) - but lastBl/lastWh were already updated to the new board by the
-      // recognition thread, so the two were always equal and 'recompute after the opponent moves' was swallowed:
-      // background relay stopped continuing, but the new board was never analyzed either, so the UI stuck on the previous move's eval.
-      // The correct comparison target is **the board used by this round's search**, fpNow.
-      if (pendingEvalKey && pendingEvalKey !== fpNow && boardGeo) {
+                                    if (pendingEvalKey && pendingEvalKey !== fpNow && boardGeo) {
         var pk = pendingEvalKey; pendingEvalKey = null;
         analyze(lastBl, lastWh);
       } else {
         pendingEvalKey = null;
-        // The official background-thinking algorithm is not this one (user request):
-        // this used to call scheduleBgChain() and send another 'relay ask' to continue on **our turn** -
-        // a page-invented page-level relay that occupied the only in-flight search slot (the new board had to wait for it to finish),
-        // and 120 ms later interrupted the engine's just-started native pondering (any INFO command triggers
-        // stopThinking, see gomocup.cpp:861-868). Background thinking is now entirely the engine's `INFO PONDERING`
-        // (see noPonder above); the page does nothing here.
-      }
+                                                      }
     }
   }
 
-  // The old page-level 'background relay' (bgChainWanted/scheduleBgChain) was removed -
-  // background thinking is now the engine's native `INFO PONDERING` (host sends it per noPonder), same as the main window.
-
+    
   function boardToScreen(x, y) {
     if (!boardGeo) return null;
     var xs = boardGeo.x_lines, ys = boardGeo.y_lines;
@@ -2194,10 +2148,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
   }
 
   function waitOpponent() {
-    // Our turn has ended - continuing the background relay on the stale board is pointless,
-    // and it holds the only in-flight search slot so the new position after the opponent's move can only queue until it finishes turnMs.
-    // Invalidate the relay immediately here, guaranteeing 'the moment the opponent moves we start computing our move'.
-    if (bgChainTimer) { clearTimeout(bgChainTimer); bgChainTimer = 0; }
+                if (bgChainTimer) { clearTimeout(bgChainTimer); bgChainTimer = 0; }
     if (chainBusy) {
       try { natEng().cancelChain(); } catch (eWO) {}
       chainBusy = false;

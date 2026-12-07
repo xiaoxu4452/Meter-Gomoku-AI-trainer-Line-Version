@@ -9,7 +9,7 @@
 
   --accent:#2f86d6; --accent-ink:#ffffff;
   --guide:#3aa0e8;
-  /* Spacing between the card column and board: slider gutters on both sides (both = --dock-gap, plus the 4px scrollbar width). */
+  
   --dock-gap:.15rem;
   --dock-sb:4px;
 
@@ -36,7 +36,7 @@
 }
 
 *{box-sizing:border-box}
-/* Titles / labels in the app are no longer selectable or copyable (no drag-select, no double-click word select); only genuinely input/paste places (input boxes, textareas, status text, position code) keep text selection. */
+
 body{-webkit-user-select:none; user-select:none}
 input, textarea, select, [contenteditable="true"],
 #lkStatus, #visInput, #visCode, #codeText, .copyable{-webkit-user-select:text; user-select:text}
@@ -141,7 +141,7 @@ button[hidden]{display:none !important}
 #ab_body .ab-tb .ab-n{white-space:normal; width:27%; overflow-wrap:anywhere}
 #ab_body .ab-tb .ab-d{white-space:normal; overflow-wrap:anywhere}
 #ab_body .ab-tb .ab-l{white-space:normal; width:22%; text-align:left; overflow-wrap:anywhere}
-/* About -> Shortcuts: the whole table uses sky-blue border and text colour */
+
 #ab_body .ab-tb.ab-keys{width:100%; border:1px solid #3fb3f0; border-radius:8px; overflow:hidden; margin:.25rem 0 .45rem}
 #ab_body .ab-tb.ab-keys td{border-bottom:1px solid rgba(63,179,240,.35); color:#3fb3f0}
 #ab_body .ab-tb.ab-keys tr:nth-child(odd) td{background:rgba(63,179,240,.07)}
@@ -164,24 +164,24 @@ button[hidden]{display:none !important}
 .hdr-actions{margin-left:auto; display:flex; gap:4px}
 
 /* app shell: board column + right dock */
-/* The slider between the card column and board must be thinner, with smaller and consistent gutters on both sides (to card / to board) - both use --dock-gap, changing one place updates both. */
+
 #stage{flex:1 1 auto; display:flex; gap:var(--dock-gap); padding:.4rem; min-height:0; overflow:hidden}
 /* docks */
-/* Slider gutters must be **equal** and thinner. Note the scrollbar sits **on top of padding**: padding-right must exceed the scrollbar width for a real gap between card and scrollbar (measured padding=4px gave card->bar=0px, bar->board=4px, looking lopsided). So padding = target gap + scrollbar width; scrollbar-gutter:stable keeps geometry constant with/without a scrollbar. */
+
 .dock{
   display:flex; flex-direction:column; gap:.7rem;
   overflow-y:auto; overflow-x:hidden; scrollbar-gutter:stable;
-  /* scrollbar-gutter already reserves the scrollbar track, so here only the target gap itself remains */
+  
   padding-right:var(--dock-gap); min-height:0;
 }
-/* Thin scrollbar (4px): the default 8px is too distracting next to the card column */
+
 .dock::-webkit-scrollbar{width:var(--dock-sb)}
 .dock::-webkit-scrollbar-thumb{border-radius:2px}
 
 .dock:not(.has){flex:0 0 0; width:0; min-width:0; padding:0; overflow:hidden}
 /* fixed px width: maximising the window must not grow the cards (font size / board scale only) */
 .dock.has{flex:0 0 var(--dock-w,272px); width:var(--dock-w,272px); min-width:0; max-width:none}
-/* Three-level card width: narrowest tier 189px (= 236 x 0.8); the board's min width is twice the narrowest card (189 x 2 = 378px), keeping the board the star. */
+
 #boardCol{flex:1 1 auto; display:flex; flex-direction:column; gap:.25rem; min-width:378px; min-height:0; overflow:hidden; position:relative}
 
 *::-webkit-scrollbar{width:8px; height:8px}
@@ -189,7 +189,7 @@ button[hidden]{display:none !important}
 *::-webkit-scrollbar-thumb:hover{background:var(--sub)}
 *::-webkit-scrollbar-track{background:transparent}
 *::-webkit-scrollbar-corner{background:transparent}
-/* Review app: uniform thin scrollbars, hide the up/down arrow buttons */
+
 body.rva ::-webkit-scrollbar{width:6px; height:6px}
 body.rva ::-webkit-scrollbar-button{display:none !important; width:0 !important; height:0 !important; background:transparent}
 body.rva ::-webkit-scrollbar-track{background:transparent}
@@ -198,24 +198,20 @@ body.rva ::-webkit-scrollbar-thumb:hover{background:var(--sub)}
 body.rva ::-webkit-scrollbar-corner{background:transparent}
 body.rva .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 
-/* responsive: two card width levels (272 / 218 = 272 × 0.8) */
-@media (max-width:1259px){
-  /* ★ 2026-12-07 (user): keep only two width steps; the narrow one moves from 0.6 to 0.8 (272 x 0.8 = 218) so cards are no longer squeezed to 189px; aligned with the JS COMPACT_W, used whenever the cards merge to one side. */
-  body.compactDock{--dock-w:218px}
-}
+
 @media (max-width:860px){
-  /* When the UI shrinks, board/section gaps grew slightly - the old gap:.5rem / padding:.5rem enlarged spacing to 6.75px on narrow windows, the opposite of '2px gutters on both sides'. Gap is now decided only by --dock-gap, no longer by width. */
+  
   #stage{gap:var(--dock-gap); padding:.4rem}
 }
-/* Narrow window (the one-column step): tighten card padding and the label column so controls do not wrap or overflow */
-@media (max-width:1259px){
+
+@media (max-width:979px){
   body.compactDock .card{padding:.42rem .44rem .48rem}
   body.compactDock .card-h{font-size:.9rem; gap:.34rem}
   body.compactDock .card .row{gap:.36rem}
-  /* Narrow windows: 'Mode / AI side' title and buttons had a big blank gap -.row.head is a column, so this flex-basis would become the **title height** (4.5rem ~= 61px); it must apply only to normal horizontal rows; head-row labels keep auto height. */
+  
   body.compactDock .card .row:not(.head)>label{flex:0 0 4.5rem; font-size:.85rem}
   body.compactDock .card .row.head>label{flex:0 0 auto; font-size:.85rem}
-  /* A 189px card cannot fit two columns of 'AI Black/White': shrink the toggles and padding together to avoid clipping to 'AI ...'. */
+  
   body.compactDock #seg_side .tglbtn{gap:.2rem; padding:.3rem .12rem; font-size:.8rem}
   body.compactDock #seg_side .tgl{width:1.5rem; height:.9rem}
   body.compactDock #seg_side .tgl i{width:.68rem; height:.68rem; top:.05rem; left:.06rem}
@@ -308,7 +304,11 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 #aiSidePop .ai-grp{
   display:inline-flex; align-items:center; gap:.45rem; padding:.24rem .5rem;
   border:1px dashed var(--border); border-radius:.55rem;
+  max-width:100%; flex-wrap:wrap; justify-content:center; min-width:0;
 }
+
+#boardFoot > #shiftPop .sp-btns,
+#boardFoot > #mirrorPop .sp-btns{flex-wrap:wrap; justify-content:center; max-width:100%; min-width:0}
 #aiSidePop .ai-turn{font-size:.82rem; color:var(--sub); white-space:nowrap}
 #aiSidePop .ainum{position:relative; width:4.8rem; display:flex; min-width:0}
 #aiSidePop .ainum input{width:100%; padding-right:1.15rem}
@@ -316,31 +316,32 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 #setPop .btn.on{color:var(--accent); border-color:var(--accent)}
 #aiSidePop .tglbtn .tgl-txt{font-size:.84rem}
 
-/* AI side / board shift / flip pop-ups become a block **inside the button row**: no extra line height => board size never changes; other buttons in the row hide while open, giving horizontal space to the pop-up; overall height ~0.8 of before (shift/flip titles moved to one line on the left). */
+
 #boardFoot > #aiSidePop,
 #boardFoot > #shiftPop,
 #boardFoot > #mirrorPop{
-  margin:0; width:auto; max-width:none; flex:0 1 auto; min-width:0;
+  
+  margin:0; width:auto; max-width:100%; flex:0 1 auto; min-width:0;
   padding:0 .45rem; gap:.4rem; border-radius:10px;
-  /* Shift pop-up was shorter than the AI pop-up, arrow keys nearly filled it and rounded corners were covered. All three pop-ups share a min height, inner buttons are pinned to 1.64rem with ~1px margin top/bottom. Second fix: match the in-row 'three transform modes' dashed box (.bgroup = .18rem padding + 1.6px dashed border) - syncFootPops() writes the exact footer-row pixel height; the rem values here are a fallback if JS does not run. */
+  
   align-items:center; min-height:2.2rem;
 }
 #boardFoot > #shiftPop,
 #boardFoot > #mirrorPop{flex-direction:row; align-items:center; gap:.45rem}
-/* Height must be <= the button row's own height, otherwise the row grows and the board shrinks (measured 41 vs 30 => board -10px) */
+
 #boardFoot > #aiSidePop .ai-grp{padding:0 .34rem; gap:.32rem}
 #boardFoot > #aiSidePop .ai-turn{font-size:.78rem}
 #boardFoot > #aiSidePop .ainum{width:4.2rem}
 #boardFoot > #aiSidePop .tglbtn{padding:.06rem .3rem}
-/* AI-side toggles: sized to match the Settings window's 'Window Card Display' small toggles (.sp-tgl .sw 1.55 x .88rem) */
+
 #boardFoot > #aiSidePop .tgl{width:1.55rem; height:.88rem; border-radius:999px}
 #boardFoot > #aiSidePop .tgl i{width:.64rem; height:.64rem; top:.08rem; left:.1rem}
 #boardFoot > #aiSidePop .tglbtn.on .tgl i{left:.73rem}
-/* Think-time input: the integer number box was .28rem padding + .92rem font = 27.2px measured - taller than the pop-up, stretching it. Compressed to ~20px to visually match the neighbouring keys. */
+
 #boardFoot > #aiSidePop .ainum input{
   padding:.14rem .4rem; font-size:.86rem; line-height:1.15;
 }
-/* Uniform button height inside pop-ups (.ico's shorthand padding has higher specificity; here only height and vertical centring are pinned) */
+
 #boardFoot > #aiSidePop .btn,
 #boardFoot > #shiftPop .btn,
 #boardFoot > #mirrorPop .btn{
@@ -354,7 +355,7 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 #boardFoot > #shiftPop .sp-ttl,
 #boardFoot > #mirrorPop .sp-ttl{white-space:nowrap}
 
-/* While a pop-up is open: hide the other in-row buttons except its trigger (giving horizontal space to the pop-up) */
+
 #boardFoot.pop-ai .bf-l,
 #boardFoot.pop-ai #boardBtns{display:none !important}
 #boardFoot.pop-shift .bf-l,
@@ -364,7 +365,7 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 #boardFoot.pop-mirror #boardBtns > :not(.lay-group),
 #boardFoot.pop-mirror .lay-group > :not(#btn_mirror){display:none !important}
 
-/* Narrow windows: bottom buttons fold evenly into two rows (the break point is decided by JS after measuring width and inserting .bf-brk) */
+
 #boardFoot.bf-two{row-gap:.28rem}
 #boardFoot.bf-two > .bf-l,
 #boardFoot.bf-two > .bf-r,
@@ -850,7 +851,7 @@ button.sq2{flex:0 0 auto; padding:.22rem .52rem; font-size:.82rem; border-radius
 .anbtns .btn:disabled{opacity:.38; cursor:default; border-color:var(--border)}
 .anbtns .btn.on:disabled{opacity:.38}
 
-/* Balance + point count merged into one segmented control - left half = Balance toggle, right half = point cycle (1 pt <-> 2 pt), with a thin vertical divider (same style as the depth/speed divider). It shares the second row with Clear, each half width; both keys are narrower than before and the row fills without wrapping. */
+
 .anbtns .balseg{
   display:inline-flex; align-items:stretch; width:100%; min-width:0; max-width:100%;
   border:1px solid var(--border); border-radius:.4rem; overflow:hidden;
@@ -872,7 +873,7 @@ body.compactDock .anbtns .balseg .segbtn{font-size:.75rem; padding:.34rem .04rem
 body.compactDock .anbtns .balseg .seg-n{flex:0 0 2.25rem}
 body.compactDock .anbtns> .btn{font-size:.78rem; padding:.34rem .08rem}
 
-/* English Balance key wraps to two lines (Balance / Point) - smaller font and tighter line-height fit the button height without clipping or squeezing the '2 pt' on the right; Chinese stays single-line. */
+
 html[lang="en"] #btn_an_bal{
   white-space:pre-line; text-align:center;
   font-size:.7rem; line-height:1.02; padding:.06rem .03rem; letter-spacing:0;
@@ -880,18 +881,18 @@ html[lang="en"] #btn_an_bal{
 html[lang="en"] body.compactDock #btn_an_bal{font-size:.64rem; line-height:1; padding:.03rem .02rem}
 html[lang="en"] .anbtns .balseg .seg-n{font-size:.78rem; letter-spacing:0}
 
-/* Routes: one line per candidate, each = rank / depth / win rate+score / whole PV (referencing gomocalc) */
+
 .routes-box{margin:0 0 .42rem; border:1px solid var(--border); border-radius:8px;
   background:var(--card); overflow:hidden}
 .rt-head{display:flex; align-items:center; flex-wrap:wrap; gap:.1rem .3rem; padding:.26rem .42rem;
   border-bottom:1px solid var(--border); background:var(--chip)}
 .rt-ttl{font-size:.82rem; font-weight:700; color:var(--ink)}
-/* Legend text (score = engine eval, depth = completed full round, win rate = viewpoint of that row's first move) is centred only in the empty state; fully hidden when routes exist, so it never takes an extra line below and pushes layout down. */
+
 .rt-empty-msg{font-size:.78rem; line-height:1.55; color:var(--sub)}
 .rt-empty-lg{font-size:.68rem; line-height:1.5; color:var(--sub); opacity:.86;
   white-space:normal; word-break:break-word; max-width:24rem}
-/* Scrollbar: no up/down arrows, uniform thin standard style (Chromium default buttons hidden) */
-/* Empty state: placeholder text centred in the empty routes area (not top-aligned); when results exist the node is removed and routes start from the top. min-height is fixed so empty and filled boxes have the same height and do not jump. */
+
+
 .rt-empty{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.4rem;
   flex:1 1 auto; min-height:0; padding:.6rem 1rem; text-align:center; color:var(--sub)}
 .rt-list{display:flex; flex-direction:column; height:auto; min-height:13.5rem; max-height:27rem; overflow-y:auto; overflow-x:hidden;
@@ -904,7 +905,7 @@ html[lang="en"] .anbtns .balseg .seg-n{font-size:.78rem; letter-spacing:0}
 .rt-list::-webkit-scrollbar-thumb:hover{background:var(--sub); background-clip:content-box}
 .rt-row{flex:0 0 auto; padding:.14rem 0}
 .rt-row + .rt-row{border-top:1px dashed var(--border); margin-top:.12rem}
-/* 'Header': rank / depth / win rate / score, compressed above that route's code line */
+
 .rt-h{display:flex; align-items:baseline; flex-wrap:wrap; gap:.06rem .42rem;
   margin:0 0 .16rem .05rem; font-family:ui-monospace,Consolas,"Courier New",monospace}
 .rt-i{font-size:.72rem; font-weight:700; color:var(--sub); min-width:.9rem; white-space:nowrap}
@@ -912,7 +913,7 @@ html[lang="en"] .anbtns .balseg .seg-n{font-size:.78rem; letter-spacing:0}
 .rt-w{font-size:.74rem; font-weight:700; color:var(--sub); white-space:nowrap}
 .rt-s{font-size:.76rem; font-weight:700; color:var(--ink); white-space:nowrap}
 .rt-s.neg{color:#a8443f}
-/* Code line directly reuses the engine log's .pv-box / .pv-mv, identical styling */
+
 .rt-line.pv-box{margin:0}
 .anlist{
   display:flex; flex-direction:column; gap:.12rem; margin-top:.24rem;
@@ -999,7 +1000,7 @@ html[lang="en"] .anbtns .balseg .seg-n{font-size:.78rem; letter-spacing:0}
 }
 .cp-themes button.on .cp-th-nm{font-weight:700}
 
-/* 'Custom' sits below the 20 themes; when opened the block becomes a palette, absent when closed */
+
 .cp-custom{
   flex:0 0 auto; width:100%; height:2.1rem; margin-top:.15rem;
   display:flex; align-items:center; justify-content:center;
@@ -1011,7 +1012,7 @@ html[lang="en"] .anbtns .balseg .seg-n{font-size:.78rem; letter-spacing:0}
 }
 .cp-custom:hover{border-color:var(--sub)}
 .cp-custom.on{border-color:var(--accent); color:var(--accent); font-weight:700}
-/* Custom plus the last three custom themes: the group is drawn in a dashed frame, the custom key takes a quarter and the other three share small placeholders */
+
 .cp-custbar{
   display:flex; align-items:stretch; gap:.34rem;
   padding:.42rem; margin-top:.15rem;
@@ -1043,7 +1044,7 @@ html[lang="en"] .anbtns .balseg .seg-n{font-size:.78rem; letter-spacing:0}
 .cp-custom-view{flex:1 1 auto; min-height:0}
 .cp-cush{display:flex; align-items:center; gap:.5rem; padding-bottom:.45rem}
 .cp-cus-ttl{font-size:.92rem; font-weight:600; color:var(--ink)}
-/* OK in the corner of the custom palette: only this writes the current colours into the theme */
+
 .cp-apply{
   flex:0 0 auto; margin-left:auto; height:1.7rem; padding:0 .85rem;
   display:inline-flex; align-items:center; justify-content:center;
@@ -1117,7 +1118,7 @@ body.vis :is(#hdr,#dockL,#dockR,#openBar,#swapPop,#boardFoot,#rvBar){display:non
 .vis-view{flex:1 1 auto; display:flex; flex-direction:column; gap:.5rem; min-height:0;
   overflow-y:auto; overflow-x:hidden}
 .vis-imgbar{display:flex; align-items:center; gap:.28rem; flex:0 0 auto; flex-wrap:nowrap; min-width:0}
-/* When the recognition window narrows this row should tighten, not wrap ('Next >' used to be pushed to a second line) */
+
 .vis-imgbar .btn{flex:0 1 auto; min-width:0; padding:.14rem .38rem; white-space:nowrap; overflow:hidden}
 .vis-imgbar .pill{min-width:2.7rem; text-align:center}
 
@@ -1146,7 +1147,7 @@ body.vis :is(#hdr,#dockL,#dockR,#openBar,#swapPop,#boardFoot,#rvBar){display:non
 [data-lang="en"] .vis-acts .btn{font-size:.78rem}
 .vis-acts .btn[hidden]{display:none !important}
 
-/* All buttons in the recognition window smaller, same size as under the main board: it inherited .btn base (.42rem/.8rem + .95rem font), one size bigger than #boardFoot .btn. Top bar / edit bar / crop / code bar unified to .16rem/.5rem + .86rem; the '0 / 0' capsule shrinks too. */
+
 .vis-imgbar .btn,
 .vis-codebar .btn,
 .vis-del,
@@ -1424,7 +1425,7 @@ body.link{overflow:hidden}
   scrollbar-gutter:stable;
   overflow-wrap:anywhere; word-break:break-word;
 }
-/* With a fixed height, show a thin scrollbar when text overflows (WebView2/Chromium) */
+
 .lk-status::-webkit-scrollbar{width:6px; height:6px}
 .lk-status::-webkit-scrollbar-track{background:transparent; border-radius:3px}
 .lk-status::-webkit-scrollbar-thumb{background:var(--border); border-radius:3px}
@@ -1753,9 +1754,7 @@ body.setwin #colorPop .cp-card{
 }
 body.setwin #colorPop .modal-head{display:none}
 body.setwin #colorPop .cp-body{padding:.55rem .82rem 1rem; overflow:auto; flex:1 1 auto; min-height:0}
-/* 36 swatches (4 x 9) are laid out to fill the little settings window: the grid takes the
-   remaining height and every row shares it, so the keys end up taller than the old 5-row
-   block without leaving a blank half-page underneath. */
+
 body.setwin #cpThemesView{flex:1 1 auto; min-height:0; display:flex; flex-direction:column}
 body.setwin #cp_theme_presets{
   flex:1 1 auto; min-height:0; align-content:stretch;
@@ -1764,26 +1763,25 @@ body.setwin #cp_theme_presets{
 body.setwin .cp-themes button{padding:.26rem .26rem .22rem; gap:.2rem}
 body.setwin .cp-th-sw{height:auto; flex:1 1 auto; min-height:1.3rem}
 body.setwin .cp-th-nm{font-size:.66rem}
-/* the custom palette key moved into the page header, right of the Theme title */
+
 body.setwin .sp-color-h .sp-cust-key{
   margin:0 0 0 auto; flex:0 0 auto; width:auto; height:1.66rem;
   padding:0 .82rem; font-size:.76rem; border-radius:8px; border-style:solid;
 }
 body.setwin .cp-themes-view .cp-custom{display:none}
-/* the palette reuses the page header (title switches to Custom), so its own back row is gone */
+
 body.setwin .cp-custom-view .cp-cush{display:none}
-/* settings embed: the section headers sit on their own tinted bar - the extra hairline under
-   it (the body's top border) reads as a stray line, so drop it here only */
+
 body.setwin .sp-setup .sec-b{border-top:0}
 body.setwin #cp_sv, body.setwin #cp_hue{width:100%; height:auto; display:block}
 
-/* ---- settings: About page (whole-window switch, back arrow top-left like the Theme page) ---- */
+
 .sp-about{flex:1 1 auto; min-height:0; display:none; flex-direction:column}
 body.sp-abouting .sp-scroll{display:none}
 body.sp-abouting .sp-about{display:flex}
 .spa-body{flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden;
   padding:.7rem .95rem 1.3rem; font-size:.9rem; line-height:1.6}
-/* About page: the open-source components table uses fixed column widths and allows wrapping, avoiding a horizontal scrollbar */
+
 .spa-body .ab-tb{table-layout:fixed}
 .spa-body .ab-tb .ab-n{white-space:normal; width:25%; overflow-wrap:anywhere}
 .spa-body .ab-tb .ab-d{white-space:normal; overflow-wrap:anywhere}
@@ -1800,7 +1798,7 @@ body.sp-fonting .sp-font{display:flex}
   flex:1 1 auto; min-height:0; overflow:hidden;
   padding:.45rem .55rem .6rem; display:flex; flex-direction:column; gap:.5rem;
 }
-/* 'Font size' title and the three tier buttons on one line; the button text itself shows the corresponding size */
+
 .spf-size{flex:0 0 auto; display:flex; flex-direction:row; align-items:center; gap:.55rem}
 .spf-lbl{flex:0 0 auto; font-weight:600; font-size:.88rem; color:var(--ink); white-space:nowrap}
 .spf-seg{display:flex; flex:1 1 auto; gap:.36rem; min-width:0}
@@ -1856,11 +1854,11 @@ body.sp-fonting .sp-font{display:flex}
 .spf-row.on{border-color:rgba(58,160,232,.78); background:rgba(58,160,232,.14); color:var(--ink)}
 .spf-row-n{font-size:.67rem; color:var(--sub); letter-spacing:.02em; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .spf-row-s{font-size:.98rem; line-height:1.28; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-/* Only the top 'Default font' row of each tab is sky blue (a brighter shade of the same colour in dark themes) */
+
 .spf-row.spf-def .spf-row-s{color:#2f86d6}
 [data-theme="dark"] .spf-row.spf-def .spf-row-s{color:#7cc7ff}
 
-/* Font page bottom: the list fills the remaining height, the bottom is just a settings row (no longer fixed 1/3). System / Hints: one line (weight slider + italic + OK); Stones: two lines (top = weight + italic, bottom = black/white stone preview + S/M/L + real/flat + OK). */
+
 .spf-foot{
   flex:0 0 auto; display:flex; flex-direction:column; gap:.3rem;
   padding:.36rem .5rem .44rem; border-top:1px solid var(--border);
@@ -1869,7 +1867,7 @@ body.sp-fonting .sp-font{display:flex}
 .spf-fbar{display:flex; align-items:center; gap:.42rem; min-width:0}
 .spf-fbar[hidden]{display:none !important}
 .spf-fbar-stone{flex-wrap:nowrap; gap:5px; row-gap:0}
-/* At 'Large' font the rem scale grows and this row wraps, pushing OK down. Use fixed px for everything in the row, decoupled from root font size; the 'S/M/L' and 'Real/Jade/Flat' groups split remaining width with flex so the row fills exactly (no wrap/overflow/gaps at Normal / Large / Small). */
+
 .spf-fbar-stone .spf-stones{gap:5px; flex:0 0 auto}
 .spf-fbar-stone .spf-stone{width:33px; height:33px}
 .spf-fbar-stone .spf-numseg{flex:1 1 0; display:flex; gap:2px; min-width:0}
@@ -1880,7 +1878,7 @@ body.sp-fonting .sp-font{display:flex}
 .spf-wlbl{flex:0 0 auto; display:flex; align-items:baseline; gap:.26rem; min-width:0}
 .spf-lbl2{font-size:.72rem; font-weight:600; color:var(--sub); letter-spacing:.02em}
 .spf-wname{font-size:.7rem; font-weight:600; color:var(--accent); white-space:nowrap}
-/* Weight slider: a 1px thin line + one dot per tier (5 tiers) */
+
 .spf-wsl{
   position:relative; flex:1 1 auto; min-width:4.6rem; height:1.5rem;
   display:flex; align-items:center; justify-content:space-between;
@@ -1913,7 +1911,7 @@ body.sp-fonting .sp-font{display:flex}
   width:2.5rem; height:2.5rem; border-radius:50%; flex:0 0 auto;
   display:flex; align-items:center; justify-content:center;
 }
-/* Flat = the system's original solid-colour stones (default); Real = radial gradient + upper-left highlight */
+
 .spf-stones.flat .spf-stone.blk{
   background:#191715; color:#f3efe4; border:1px solid #55504a; box-shadow:none;
 }
@@ -1954,29 +1952,25 @@ body.sp-fonting .sp-font{display:flex}
 .spf-ok{
   flex:0 0 auto; margin-left:auto; height:1.56rem; padding:0 .78rem;
   font-size:.8rem; font-weight:600;
-  /* OK button grew when clicked and nudged neighbouring keys: JS (spfOkFixWidth) sets minWidth to the wider of 'OK / Applied' plus this row's padding, so width no longer changes with the label; padding remains so text has breathing room. */
+  
   white-space:nowrap; box-sizing:border-box; text-align:center;
 }
 .spf-ok-done{border-color:rgba(58,160,232,.9); color:#0f5c8f; background:rgba(58,160,232,.16)}
 [data-theme="dark"] .spf-ok-done{color:#bfe4ff}
 
-/* user-chosen hint face (--logfont / --logweight / --logstyle are set on body).
-   The fallback must be a real family list, never the `inherit` keyword: a keyword inside
-   the list makes the whole font-family declaration invalid and the hint silently stays
-   on the default face. */
+
 .eng-msg, .eng-msg .line, .hint, .pv-box, .lk-status, .fwd-body, .vis-msg{
   font-family:var(--logfont, inherit);
   font-weight:var(--logweight, inherit);
   font-style:var(--logstyle, normal);
 }
 
-/* Option labels inside Settings -> Game Setup turn sky blue. JS (syncLabelAccent) replaces --lbl-accent with black/white when the user's own page colour is close to it, because blue-on-blue would be unreadable. */
+
 body.setwin .sp-setup .row>label,
 body.setwin .sp-setup .ab-sys-t,
 body.setwin .si-k{color:var(--lbl-accent,#2f9ae0); opacity:.92}
 
-/* the three main-window card toggles at the top get their own titled frame, same look as
-   the sections below (dashed frame + grey caption bar) */
+
 .sp-rows .sp-sec{
   border:1px dashed rgba(58,160,232,.62); border-radius:10px;
   margin:0; overflow:hidden; background:rgba(58,160,232,.028);
@@ -1987,17 +1981,17 @@ body.setwin .si-k{color:var(--lbl-accent,#2f9ae0); opacity:.92}
 .sp-rows .sp-sec .sec-h{background:rgba(0,0,0,.07); border-radius:0}
 .sp-rows .sp-sec .sp-row{padding:.4rem .5rem .46rem}
 
-/* ==== Review and analyze (?rva=1): standalone review-analysis edition ==== */
+
 body.rva :is(#hdr,#dockR,#boardFoot,#rvBar,#drawer){display:none !important}
-/* In standalone-pane mode the right column has to be visible again (history and batch analysis can dock right or take a side of their own). */
+
 body.rva.rvaIndep #dockR.has{display:flex !important; flex-direction:column; gap:.7rem;
   padding-right:0; overflow-y:auto; overflow-x:hidden}
-/* Cards that belong to the main Meter UI (the engine dashboard, for instance) must not come back with it. */
+
 body.rva.rvaIndep #dockR>:not(#rvaHistPane):not(#rvaPane):not(.rva-ph){display:none !important}
 body.rva.rvaIndep #dockR::-webkit-scrollbar{width:6px}
 body.rva.rvaIndep #dockR::-webkit-scrollbar-thumb{background:var(--border); border-radius:99px}
 body.rva.rvaIndep #dockR::-webkit-scrollbar-track{background:transparent}
-/* The left column can be emptied in standalone-pane mode: an empty column must collapse to zero width, overriding the fixed body.rva #dockL width. */
+
 body.rva.rvaIndep #dockL:not(.has){flex:0 0 0; width:0; min-width:0; padding:0; overflow:hidden}
 body.rva #stage{padding:.4rem}
 body.rva #dockL{flex:0 0 var(--dock-w,324px); width:var(--dock-w,324px); max-width:none; padding-right:0;
@@ -2013,9 +2007,9 @@ body.rva #boardWrap{padding:.2rem}
 .rva-card .row>label{flex:0 0 4.1rem; font-size:.88rem; white-space:normal; line-height:1.2; overflow-wrap:anywhere}
 .rva-card .seg button{padding:.3rem .2rem; font-size:.85rem}
 .rva-card .numbox{position:relative; display:flex; flex:0 0 5.4rem; min-width:0}
-/* Dock section subtitle: sky blue */
+
 .rva-card>.card-b>.row>label,.rva-code-h>label,.rva-log-h>span:first-child{color:#3fb3f0}
-/* Review title row: title and move count stay on one line; when the English runs long each may wrap and the count moves right, so the title never stacks on top of it. */
+
 .rva-card>.card-h.rva-hd{position:relative; cursor:default; min-height:1.9rem; margin-bottom:.35rem;
   display:flex; flex-wrap:nowrap; align-items:center; gap:.3rem}
 .rva-hd .ttl{flex:0 1 auto; min-width:0; font-size:.92rem; font-weight:700; line-height:1.2;
@@ -2028,25 +2022,25 @@ body.rva #boardWrap{padding:.2rem}
 .rva-hd-count{position:static; transform:none; order:0; flex:0 1 auto; margin-left:auto; text-align:right;
   font-size:.76rem; font-weight:600; color:var(--ink); white-space:normal; overflow-wrap:anywhere;
   line-height:1.2; pointer-events:none}
-/* Two-column control rows: each control key takes 1/2 of the dock, number inputs stretch automatically */
+
 .rva-row-2{gap:.35rem; flex-wrap:nowrap}
 .rva-half{flex:1 1 0; min-width:0; display:flex; align-items:center; gap:.3rem}
 .rva-half>label{flex:0 0 auto; font-size:.86rem; color:#3fb3f0; white-space:normal; line-height:1.2; overflow-wrap:anywhere}
 .rva-half .numbox{flex:1 1 auto; width:auto; min-width:0}
 .rva-half .tglbtn{flex:0 0 auto; margin-left:auto}
-/* Review left selected state: whole key sky blue; Black only = violet; Both = violet left / sky-blue right (very short transition at the seam) */
+
 body.rva .rva-card .seg button.on{background:#3fb3f0; border-color:#3fb3f0; color:#03131f}
 body.rva .rva-card #rvaMode button[data-rvam="black"].on{background:#7a5af8; border-color:#7a5af8; color:#fff}
 body.rva .rva-card #rvaMode button[data-rvam="both"].on{
   background:linear-gradient(90deg,#7a5af8 0%,#7a5af8 44%,#6a83f6 50%,#3fb3f0 56%,#3fb3f0 100%);
   border-color:#5f8ef5; color:#fff; text-shadow:0 1px 1px rgba(0,0,0,.35)}
-/* Evaluate: no top-right close any more; inner keys changed to sky-blue borders */
+
 #rvaAnaHost .rva-ana-close{display:none!important}
 #rvaAnaHost .card-h{display:none!important}
 #rvaAnaHost .anbtns .btn,#rvaAnaHost .anbtns .balseg .segbtn{border-color:#3fb3f0}
 #rvaAnaHost .anbtns .balseg{border-color:#3fb3f0}
 #rvaAnaHost .anbtns .btn:hover,#rvaAnaHost .anbtns .balseg .segbtn:hover{border-color:#7fd0f7}
-/* Evaluate: the main software section inserted below the key row */
+
 .rva-anahost{display:none; margin:.25rem 0; padding:.17rem; border:1px solid var(--border);
   border-radius:11px; background:var(--chip); position:relative}
 .rva-anahost .card{margin:0; border:0; background:transparent; box-shadow:none}
@@ -2054,11 +2048,11 @@ body.rva .rva-card #rvaMode button[data-rvam="both"].on{
 .rva-anahost .card-b{padding:0; overflow:visible}
 .rva-anahost .anbtns{flex-wrap:wrap; gap:.1rem; margin-bottom:.14rem}
 .rva-anahost .anbtns .btn{flex:1 1 auto}
-/* Routes: up to 1.5x height (27rem), scrolling only inside the route content box; the Lookahead section is removed in the review edition */
+
 .rva-anahost .routes-box{max-height:none; overflow:visible; margin:0 0 .18rem}
 .rva-anahost .rt-list{min-height:18rem; max-height:27rem; padding-bottom:.32rem; overflow-y:auto; overflow-x:hidden}
 .rva-anahost .fwdbox{display:none}
-/* Close key of the Evaluate panel */
+
 .rva-ana-close{position:absolute; top:.15rem; right:.2rem; z-index:6; width:1.4rem; height:1.4rem;
   display:flex; align-items:center; justify-content:center; border:1px solid var(--border);
   border-radius:7px; background:var(--card); color:var(--sub); font-size:.8rem; cursor:pointer; padding:0}
@@ -2070,7 +2064,7 @@ body.rva .rva-card #rvaMode button[data-rvam="both"].on{
 .rva-actions .btn{flex:1 1 0; height:2rem; font-size:.9rem; display:inline-flex;
   align-items:center; justify-content:center; white-space:normal; line-height:1.15;
   text-align:center; min-width:0; overflow-wrap:anywhere}
-/* Top fixed info bar: line 1 hovered-move info, line 2 only 'analysis complete / analyzing' */
+
 .rva-status-inline{margin:0; padding:.32rem .55rem .3rem; border:0; border-bottom:1px solid #3fb3f0;
   border-radius:0; background:transparent; font-size:.8rem; color:var(--sub);
   line-height:1.45; overflow:hidden; height:3.25rem; box-sizing:border-box}
@@ -2082,42 +2076,58 @@ body.rva .rva-card #rvaMode button[data-rvam="both"].on{
 .rva-chartwrap{margin-top:0; padding:.25rem; border:1px solid var(--border);
   border-radius:10px; background:var(--chip)}
 #rvaChart{display:block; width:100%; height:282px; border-radius:8px; cursor:default; touch-action:none}
-/* Below the chart: black/white legend + detached window (same size as Other Settings) */
+
 .rva-chartfoot{display:flex; align-items:center; gap:.45rem; margin:.2rem 0 .02rem}
 .rva-chartfoot .rva-legend{margin:0; min-height:0; flex:0 1 auto}
-/* The separate window sits on the legend row, outside the sky-blue batch frame */
+
 .rva-chartfoot #rvaDetach{flex:0 0 auto; margin-left:auto; text-align:center;
   max-width:7.2rem; white-space:normal; overflow-wrap:anywhere}
-/* 'Detached window' shares the button style of 'Other Settings' */
+
 .rva-card #rvaDetach{background:transparent; border:1px solid var(--border); border-radius:8px;
   color:#3fb3f0; font-weight:600}
-/* ★ 2026-12-07 (user): More settings must be the same size as Detached window -- same height, font size and padding, instead of one using a 1.45rem minimum and the other being pushed open by its text. */
+
 .rva-card #rvaMore, .rva-card #rvaDetach{
   display:inline-flex; align-items:center; justify-content:center;
   height:1.5rem; min-height:1.5rem; padding:0 .46rem; font-size:.74rem; line-height:1;
   border-radius:8px}
-/* ★ 2026-12-07 (user): the six labelled rows at the top of the review console get a thin dashed frame, so they read as settings and the row below (start / calculate / clear) reads as actions. */
-.rva-setbox{border:1px dashed var(--border); border-radius:10px;
+
+.rva-setbox{border:1px dashed var(--rva-dash,#3a93d8); border-radius:10px;
   padding:.42rem .45rem .46rem; margin:0 0 .5rem;
   display:flex; flex-direction:column; gap:.26rem}
+
+[data-theme="dark"] .rva-setbox{border-color:var(--rva-dash,#5cc4f7)}
 .rva-setbox>.row{margin:0}
-/* ★ 2026-12-07 (user): drop the Display options sub-card from Game setup -- those rows only belong on the Display page of the settings window and no longer crowd the setup card (the settings window is body.setwin, so this rule does not affect it). */
+
 body:not(.setwin) .card[data-id="setup"] .sec[data-sec="view"]{display:none}
-/* ★ 2026-12-07 (user): the four card toggles in Window cards are laid out in two rows of two */
+
 .sp-row.sp-cards2{display:grid; grid-template-columns:1fr 1fr; gap:.34rem}
 .sp-row.sp-cards2>.sp-tgl{width:100%}
-/* ★ 2026-12-07 (user): the trainer's fourth card, history and batch -- reuses the review app's batch panel but drops the review-only pieces: batch analysis, trainer history, the history switch, the state chips and the analysis menu items. */
-.card[data-id="hist"]>.card-b.hist-card{padding:0; min-height:12rem; max-height:26rem; display:flex}
-.trn-hist{flex:1 1 auto; min-height:0; max-height:26rem; overflow:hidden}
-.trn-hist .bp-list{max-height:15rem}
-.trn-hist #bpHistBtn, .trn-hist #bpTrainerHist, .trn-hist #bpDateBar{display:none !important}
+
+
+
+.card[data-id="hist"]{flex:0 0 auto; height:calc(100vh - var(--appHdrH,40px) - 1px);
+  min-height:12rem; display:flex; flex-direction:column}
+.card[data-id="hist"]>.card-b.hist-card{padding:.15rem; min-height:0; max-height:none;
+  flex:1 1 auto; display:flex; overflow:hidden}
+
+.rva-batchp.trn-hist{flex:1 1 auto; height:auto; min-height:0; max-height:none;
+  margin:0; padding:0; border:0; border-radius:0; background:transparent; overflow:hidden}
+.trn-hist .bp-list{flex:1 1 auto; min-height:0; max-height:none}
+
+.trn-hist #bpTrainerHist{display:none !important}
 .trn-hist .bp-status, .trn-hist .bp-chip{display:none !important}
-.trn-hist .bp-foot{gap:.3rem}
+
+body:not(.rva) .card[data-id="hist"]{height:calc(100vh - var(--appHdrH,40px) - .9rem)}
+
+body:not(.rva) .trn-hist .bp-foot{flex-wrap:nowrap; gap:.2rem}
+body:not(.rva) .trn-hist .bp-foot-r,body:not(.rva) .trn-hist .bp-foot-mid{flex-wrap:nowrap; gap:.2rem}
+body:not(.rva) .trn-hist .bp-foot .bp-btn{padding:.1rem .3rem; font-size:.72rem}
+
 .rva-card #rvaDetach:hover{color:#7fd0f7; border-color:#3fb3f0}
-/* Detached chart open: the main UI hides the whole review panel, keeping only the board */
-/* Detached chart open: the main UI temporarily hides only the chart itself; log / buttons / text box stay visible */
+
+
 body.rva.chartdet .rva-chartwrap{display:none !important}
-/* Detached window (?rvc=1): shows only the whole chart */
+
 body.rvc{margin:0; overflow:hidden; background:var(--bg)}
 body.rvc #hdr,body.rvc #stage,body.rvc #drawer,body.rvc #about{display:none !important}
 .rvc-only{position:fixed; inset:0; display:flex; flex-direction:column; background:var(--bg);
@@ -2141,7 +2151,7 @@ body.rvc #hdr,body.rvc #stage,body.rvc #drawer,body.rvc #about{display:none !imp
 .rva-legend .lg i{width:.72rem; height:.72rem; border-radius:3px; display:inline-block}
 .rva-hint{margin-top:.35rem; text-align:center}
 
-/* Engine log (problem moves = sky blue) */
+
 .rva-logbox{margin-top:.3rem; border:1px solid var(--border); border-radius:10px;
   background:var(--chip); overflow:hidden}
 .rva-log-h{display:flex; align-items:center; gap:.4rem; padding:.3rem .5rem;
@@ -2156,16 +2166,16 @@ body.rvc #hdr,body.rvc #stage,body.rvc #drawer,body.rvc #about{display:none !imp
 .rva-log::-webkit-scrollbar-thumb{background:var(--border); border-radius:99px}
 .rva-log-line{white-space:pre-wrap; word-break:break-all; padding:.08rem 0}
 .rva-log-line.bad{color:#3fb3f0; font-weight:700}
-/* Official 26-opening detection: colour only the opening name (one colour per opening), other text stays default */
+
 .rva-open-name{font-weight:600; color:hsl(var(--oph,220), 72%, 40%)}
 [data-theme="dark"] .rva-open-name{color:hsl(var(--oph,220), 82%, 70%)}
-/* The bracketed '(direct stop D1)' goes on its own line, aligned with the text after 'Opening:' (JS aligns precisely by actual glyph width) */
+
 .rva-open-lead{white-space:pre}
 .rva-open-l2{display:block; padding-left:5em}
 
-/* ================= Batch analysis ================= */
+
 .rva-foot-mid{flex:1 1 auto; min-width:0; display:flex; align-items:center; justify-content:center}
-/* Batch / batch analysis / separate window: a row of their own, keeping the sky-blue hairline frame */
+
 .rva-batchrow{display:flex; margin:.28rem 0 .06rem}
 .rva-batchrow .rva-batchbox{display:flex; width:100%; justify-content:stretch; gap:.32rem;
   padding:3px; border-radius:10px}
@@ -2173,14 +2183,14 @@ body.rvc #hdr,body.rvc #stage,body.rvc #drawer,body.rvc #about{display:none !imp
   padding:.26rem .2rem; font-size:.78rem; line-height:1.2; display:inline-flex;
   align-items:center; justify-content:center; text-align:center;
   white-space:normal; overflow-wrap:anywhere; word-break:break-word}
-/* Left of the detached-pane title: the slashed pin cancels detachment */
+
 .rva-card .rva-indep-off{flex:0 0 1.9rem; width:1.9rem; min-width:1.9rem; height:1.9rem; padding:0;
   display:inline-flex; align-items:center; justify-content:center; color:#3fb3f0;
   border:1px solid #3fb3f0; border-radius:8px; background:transparent}
 .rva-card .rva-indep-off:hover{background:rgba(63,179,240,.12)}
 .rva-card .rva-indep-off svg{width:1rem; height:1rem; display:block; fill:none;
   stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; pointer-events:none}
-/* Detached pane: a flat pin icon fixed to the left edge of the sky-blue frame, outside the equal split */
+
 .rva-batchrow #bpIndep{flex:0 0 2.05rem; width:2.05rem; min-width:2.05rem;
   min-height:1.9rem; padding:0; margin:0}
 .rva-batchrow #bpIndep svg{width:1.05rem; height:1.05rem; display:block;
@@ -2197,7 +2207,7 @@ body.rvc #hdr,body.rvc #stage,body.rvc #drawer,body.rvc #about{display:none !imp
 .rva-batchp{height:840px; display:flex; flex-direction:column; gap:.34rem;
   border:1px solid var(--border); border-radius:10px; padding:.38rem;
   background:var(--card); margin:.28rem 0 .12rem; overflow:hidden}
-/* 2026-12-02 (user): standalone panes for history and batch - review analysis and history/batch analysis are draggable and carry no grip in the top-right corner. */
+
 body.rvaIndep #rvaPane>.card-h, body.rvaIndep #rvaHistPane>.card-h{cursor:grab}
 body.rvaIndep.rva-dragging #rvaPane>.card-h, body.rvaIndep.rva-dragging #rvaHistPane>.card-h{cursor:grabbing}
 body.rvaIndep #rvaHistPane{display:flex; flex-direction:column; min-height:0; flex:0 0 auto}
@@ -2214,7 +2224,12 @@ body.rva-dragging *{cursor:grabbing !important}
 .bp-top .bp-hist{margin-top:.28rem}
 .bp-src{flex:1 1 auto; min-width:0; border:1px solid #3fb3f0; border-radius:8px;
   padding:.28rem .4rem; background:transparent}
-.bp-src-h{display:flex; align-items:center; gap:.28rem; min-height:1.5rem; flex-wrap:wrap}
+
+.bp-src-h{display:flex; align-items:center; gap:.24rem; min-height:1.5rem; flex-wrap:wrap; row-gap:.24rem; min-width:0}
+
+.bp-src.hist .bp-src-btns{margin-left:auto; flex:0 1 auto}
+.bp-src.hist .bp-src-btns .bp-btn{flex:1 1 0; min-width:0}
+.bp-src.hist .bp-datebar{flex:1 1 100%; width:100%; min-width:0}
 .bp-ttl{font-size:.82rem; font-weight:700; color:#3fb3f0; white-space:nowrap; margin-right:.14rem}
 .bp-src-btns{display:inline-flex; align-items:center; gap:.24rem; min-width:0}
 .bp-btn,.bp-hist{font:inherit; font-size:.78rem; font-weight:600; padding:.12rem .42rem;
@@ -2235,6 +2250,11 @@ body.rva-dragging *{cursor:grabbing !important}
   max-height:11.5rem; overflow-y:auto; overscroll-behavior:contain; background:var(--card);
   border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); padding:.18rem}
 .bp-datepop[hidden]{display:none !important}
+
+.bp-dh{display:flex; align-items:center; gap:.34rem; padding:.22rem .42rem .1rem;
+  font-size:.7rem; font-weight:700; color:var(--sub); white-space:nowrap}
+.bp-dh:before,.bp-dh:after{content:""; flex:1 1 auto; min-width:.4rem; height:0;
+  border-top:1px dashed #3fb3f0; opacity:.6}
 .bp-dopt{display:block; width:100%; text-align:left; font:inherit; font-size:.76rem;
   padding:.18rem .42rem; border:0; border-radius:5px; background:transparent; color:var(--ink);
   cursor:pointer; white-space:nowrap}
@@ -2254,12 +2274,105 @@ body.rva-dragging *{cursor:grabbing !important}
   font-family:"Cascadia Mono",Consolas,"Segoe UI",monospace; white-space:pre-wrap; word-break:break-all}
 .bp-cb{min-height:1.5em; padding:.12rem 0; border-bottom:1px dashed #3fb3f0; outline:none}
 .bp-cb:last-child{border-bottom:0}
-.bp-code-in::-webkit-scrollbar,.bp-list::-webkit-scrollbar{width:8px; height:8px}
+
+.bp-code-in::-webkit-scrollbar,.bp-list::-webkit-scrollbar{width:4.8px; height:4.8px}
 .bp-code-in::-webkit-scrollbar-button,.bp-list::-webkit-scrollbar-button{display:none; width:0; height:0}
 .bp-code-in::-webkit-scrollbar-thumb,.bp-list::-webkit-scrollbar-thumb{background:var(--border); border-radius:8px}
+
 .bp-list{flex:1 1 auto; min-height:0; overflow:auto; border:1px solid var(--border);
-  border-radius:8px; padding:.32rem; position:relative; background:var(--page,var(--card))}
+  border-radius:8px; padding:.16rem; position:relative; background:var(--page,var(--card))}
 .bp-list.drop{box-shadow:inset 0 0 0 2px #3fb3f0}
+
+.bp-grpbox{border:1px solid var(--border); border-radius:9px; padding:.06rem .18rem .18rem;
+  margin:.14rem .06rem .28rem; background:rgba(63,179,240,.045)}
+.bp-grpbox.pen{background:rgba(63,179,240,.20); border-color:#3fb3f0;
+  box-shadow:inset 0 0 0 1px rgba(63,179,240,.30)}
+[data-theme="dark"] .bp-grpbox{background:rgba(63,179,240,.075)}
+[data-theme="dark"] .bp-grpbox.pen{background:rgba(63,179,240,.24)}
+.bp-grpbody{min-height:1rem; border-radius:6px}
+
+.bp-grpbody.dropgrp{box-shadow:inset 0 2px 0 #3fb3f0; background:rgba(63,179,240,.12)}
+.bp-item.dropbefore{box-shadow:0 -2px 0 #3fb3f0}
+
+.rva-batchp button,.rva-batchp input,.rva-batchp .bp-item,.rva-batchp .bp-grp-name,
+.rva-batchp .bp-icon,.rva-batchp .bp-grp-h{cursor:default}
+.bp-item[draggable="true"],.bp-item[draggable="true"]:active{cursor:default}
+body.rva-dragging .rva-batchp *{cursor:default !important}
+
+.bp-grp-h{display:flex; align-items:center; gap:.34rem; margin:.24rem .08rem .2rem; min-width:0}
+.bp-grp-t{flex:0 0 auto; width:1.05rem; height:1.05rem; padding:0; line-height:1;
+  border:0; background:transparent; color:#3fb3f0; font-size:.72rem;
+  cursor:pointer; transform:rotate(0deg); transition:transform .14s ease}
+.bp-grp-t.open{transform:rotate(90deg)}
+.bp-grp-line{flex:1 1 auto; min-width:.65rem; height:0; border-top:1px dashed #3fb3f0; opacity:.68}
+.bp-grp-line.blue{border-top-style:solid; opacity:.85}
+
+.bp-grp-name{flex:0 1 auto; width:auto; max-width:min(60%,18rem); min-width:0; font-size:.78rem; font-weight:700;
+  color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer}
+.bp-grp-h.dblhit{cursor:pointer}
+
+.bp-grp-ed{flex:0 0 auto; width:1.16rem; height:1.16rem; padding:0; line-height:1;
+  border:1px solid #3fb3f0; border-radius:5px; background:transparent; color:#1f8fd0;
+  font-size:.78rem; cursor:pointer; display:inline-flex; align-items:center; justify-content:center}
+.bp-grp-ed:hover{background:rgba(63,179,240,.12)}
+
+.bp-daygrp{border:1px solid var(--border); border-radius:9px; padding:.06rem .2rem .22rem;
+  margin:.22rem .06rem .38rem; background:rgba(63,179,240,.045)}
+.bp-daygrp.alt1{background:rgba(46,196,182,.055)}
+[data-theme="dark"] .bp-daygrp{background:rgba(63,179,240,.075)}
+[data-theme="dark"] .bp-daygrp.alt1{background:rgba(46,196,182,.075)}
+.bp-daygrp .bp-grp-h{margin-top:.14rem}
+.bp-foot-mid{display:flex; gap:.3rem; justify-self:center; min-width:0}
+.bp-foot #bpFootMid,.bp-foot .bp-foot-mid{justify-self:center}
+
+.bp-icon{flex:0 0 auto; width:1.24rem; height:1.24rem; display:inline-flex; align-items:center;
+  justify-content:center; padding:0; border:1px solid #3fb3f0; border-radius:5px;
+  background:transparent; color:#1f8fd0; cursor:pointer; font-size:.8rem; font-weight:700}
+.bp-icon svg{width:.85rem; height:.85rem; fill:none; stroke:currentColor; stroke-width:1.4;
+  stroke-linecap:round; stroke-linejoin:round}
+.bp-icon:hover{background:rgba(63,179,240,.13)}
+
+.bp-icon.bp-pen{color:#1f8fd0; border:1px solid #3fb3f0; border-radius:5px; font-size:.92rem;
+  width:1.42rem; height:1.42rem; margin-right:.05rem}
+.bp-icon.bp-pen.on{background:rgba(63,179,240,.22); box-shadow:inset 0 0 0 1px #3fb3f0; font-weight:700}
+.bp-newgrp{white-space:nowrap}
+.bp-newgrp[hidden],.bp-icon.bp-pen[hidden]{display:none !important}
+
+.bp-src:not(.hist) .bp-src-h{flex-wrap:nowrap; gap:.1rem}
+.bp-src:not(.hist) .bp-src-h>.bp-pen{order:1}
+.bp-src:not(.hist) .bp-src-h>.bp-ttl{order:2}
+.bp-src:not(.hist) .bp-src-h>#bpNormActs{order:3; flex:1 1 auto; min-width:0; gap:.14rem}
+.bp-src:not(.hist) .bp-src-h>.bp-newgrp{order:4; margin-left:auto}
+.bp-src:not(.hist) .bp-src-h>#bpActs{order:6}
+.bp-src:not(.hist) .bp-src-h>.bp-datebar{order:7}
+.bp-src:not(.hist) #bpNormActs>.bp-btn{flex:1 1 auto; padding:.1rem .3rem; font-size:.74rem}
+.bp-src:not(.hist) #bpNewGrp{width:1.42rem; height:1.42rem}
+.bp-src:not(.hist) #bpNewGrp svg{width:.95rem; height:.95rem}
+[data-lang="zh"] .bp-src:not(.hist) .bp-ttl{margin-right:.02rem; font-size:.76rem}
+[data-lang="zh"] .bp-src:not(.hist) #bpNormActs{gap:.08rem}
+[data-lang="zh"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.1rem .26rem; font-size:.72rem}
+
+body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-src-h{flex-wrap:wrap; row-gap:.2rem}
+body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-src-h::after{content:""; flex:0 0 100%; height:0; order:4; margin:0}
+body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-src-h>.bp-newgrp{order:3; margin-left:auto}
+body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-src-h>#bpNormActs{order:5}
+body:not(.rva)[data-lang="en"] .bp-src:not(.hist) .bp-ttl{margin-right:.02rem; font-size:.8rem; white-space:nowrap}
+body:not(.rva)[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.14rem .42rem; font-size:.78rem}
+
+body.rva[data-lang="en"] .bp-src:not(.hist) .bp-src-h{flex-wrap:nowrap; gap:.14rem}
+body.rva[data-lang="en"] .bp-src:not(.hist) .bp-ttl{margin-right:.02rem; font-size:.8rem}
+body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs{gap:.18rem}
+body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.14rem .5rem; font-size:.8rem}
+.bp-grp-ed.on{background:rgba(63,179,240,.24); border-color:#3fb3f0}
+
+.bp-grp-h.ren .bp-grp-name{flex:0 1 auto; width:auto; max-width:min(60%,18rem)}
+.bp-grp-h .bp-grp-name input.bp-grp-ren{display:inline-block; width:auto; max-width:100%; min-width:3.4rem;
+  font:inherit; font-size:.78rem; font-weight:700; line-height:1.25;
+  padding:.03rem .3rem; height:1.22rem; border:1px solid #3fb3f0; border-radius:5px;
+  background:rgba(63,179,240,.10); color:var(--ink); outline:none; text-align:center;
+  box-sizing:border-box; cursor:text}
+.bp-grp-h .bp-grp-name input.bp-grp-ren::selection{background:rgba(63,179,240,.30)}
+[data-theme="dark"] .bp-grp-h .bp-grp-name input.bp-grp-ren{background:rgba(63,179,240,.20)}
 .bp-item{border:1px solid var(--border); border-radius:7px; padding:.24rem .46rem;
   margin-bottom:.24rem; background:var(--card); font-size:.82rem; user-select:none}
 .bp-item.sel{border-color:#3fb3f0; background:rgba(63,179,240,.11)}
@@ -2278,7 +2391,7 @@ body.rva-dragging *{cursor:grabbing !important}
 .bp-rule{border:1px solid var(--border); border-radius:4px; padding:0 .24rem; white-space:nowrap; font-size:.74rem}
 .bp-rule.free{color:#0f8f86; border-color:#74d3c9; background:rgba(46,196,182,.10)}
 .bp-rule.long{color:#2b6fb3; border-color:#7fb8ef; background:rgba(63,179,240,.10)}
-/* Renju rule on: blue-on-white badge in the light theme, flipped to pale-on-dark in the dark theme */
+
 .bp-rule.renju{color:#1f6fbf; border-color:#5ab0e6; background:#fff}
 [data-theme="dark"] .bp-rule.renju{color:#9fdcff; border-color:#3f8fc4; background:rgba(63,179,240,.16)}
 .bp-exp{font:inherit; font-size:.75rem; padding:.02rem .34rem; border:1px solid #3fb3f0;
@@ -2286,12 +2399,14 @@ body.rva-dragging *{cursor:grabbing !important}
 .bp-date{font-size:.72rem; color:var(--sub)}
 .bp-datesep{display:block; margin:.32rem 0 .26rem; color:#3fb3f0; font-size:.76rem; font-weight:600}
 .bp-datesep:after{content:""; display:block; height:1px; background:#3fb3f0; margin-top:.1rem}
-.bp-foot{display:grid; grid-template-columns:1fr auto 1fr; gap:.3rem; flex:0 0 auto; align-items:center}
-/* Export all: bottom left; select all / clear: bottom right; trainer history centred */
-.bp-foot-r{display:flex; gap:.3rem; justify-self:end; min-width:0}
-.bp-foot #bpTrainerHist{justify-self:center}
+
+.bp-foot{display:flex; flex-wrap:wrap; gap:.3rem; flex:0 0 auto; align-items:center; justify-content:space-between}
+
+.bp-foot-r{display:flex; gap:.3rem; margin-left:auto; min-width:0}
+.bp-foot-mid{display:flex; gap:.3rem; flex-wrap:wrap; min-width:0}
 .bp-foot #bpTrainerHist.on{color:#3fb3f0; border-color:#3fb3f0; font-weight:700}
-.bp-foot #bpExpAll{justify-self:start}
+.bp-foot #bpTrainerHist[hidden]{display:none !important}
+.bp-foot #bpExpAll{margin-right:auto}
 .bp-foot .bp-btn{flex:0 0 auto; white-space:nowrap}
 .bp-foot[hidden]{display:none}
 .fileDrop{outline:2px dashed #3fb3f0; outline-offset:-5px; border-radius:.3rem}
@@ -2302,16 +2417,24 @@ body.rva-dragging *{cursor:grabbing !important}
   border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18);
   padding:.2rem; font-size:.82rem; display:none}
 .bp-menu.on{display:block}
+.bp-menu .bp-mi{position:relative}
 .bp-menu button{display:block; width:100%; text-align:left; font:inherit; font-size:.82rem;
   padding:.22rem .48rem; border:0; border-radius:5px; background:transparent; color:var(--ink); cursor:pointer}
 .bp-menu button:hover{background:rgba(63,179,240,.12); color:#1f8fd0}
-/* Not analysed: greyed out and unclickable (palely coloured, so it is clear that no report can be produced yet) */
+
+.bp-menu .bp-subarrow{float:right; color:#3fb3f0}
+.bp-menu .bp-submenu{display:none; position:absolute; left:100%; top:0; min-width:9.6rem;
+  margin-left:.12rem; padding:.2rem; background:var(--card); border:1px solid var(--border);
+  border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); z-index:100}
+.bp-menu .bp-mi.has-sub:hover > .bp-submenu{display:block}
+.bp-menu .bp-submenu button{white-space:nowrap}
+
 .bp-menu button:disabled,
 .bp-menu button.dis{opacity:.42; color:var(--sub); cursor:not-allowed; background:transparent}
 .bp-menu button:disabled:hover,
 .bp-menu button.dis:hover{background:transparent; color:var(--sub)}
 
-/* Position code box */
+
 .rva-code{margin-top:.45rem}
 .rva-code-h{display:flex; align-items:center; gap:.35rem; margin-bottom:.22rem;
   font-size:.8rem; font-weight:700; color:var(--ink)}
@@ -2325,13 +2448,13 @@ body.rva-dragging *{cursor:grabbing !important}
 .rva-code textarea:focus{border-color:var(--accent)}
 .rva-more{flex:0 0 auto; padding:.3rem .55rem; font-size:.8rem; height:1.85rem}
 .rva-card .rva-more{color:#3fb3f0}
-/* Analyze: thin sky-blue border (transparent background normally, accent fill while running) */
+
 #rvaRun, #rvaBoardRun{border:1px solid #3fb3f0}
 #rvaRun:not(.accent), #rvaBoardRun:not(.accent){background:transparent; color:#3fb3f0}
 #rvaRun.accent, #rvaBoardRun.accent{background:rgba(63,179,240,.16); border-color:#7fd0f7}
 #rvaRun:disabled, #rvaBoardRun:disabled{opacity:.55}
 
-/* Review control bar under the board (same as the trainer) */
+
 #rvaFoot{display:flex; align-items:center; gap:.4rem; flex:0 0 auto;
   min-width:0; padding:.1rem 0; position:relative}
 #rvaFoot[hidden]{display:none !important}
@@ -2354,8 +2477,8 @@ body.rva-dragging *{cursor:grabbing !important}
 .rva-pop .sp-ttl{font-size:.8rem; color:var(--sub)}
 .rva-pop .btn{height:1.7rem; padding:.1rem .48rem; font-size:.84rem}
 
-/* Low resolution / short screens: compress hint box and log height, chart height adapts to window height via JS */
-/* ---- 2026-11-27 Settings horizontal redesign: left nav + right pages (like Windows Settings) ---- */
+
+
 #setPane{flex-direction:row; background:var(--bg)}
 .sp-nav{flex:0 0 8.4rem; display:flex; flex-direction:column; gap:.18rem; padding:.55rem .45rem;
   border-right:1px solid var(--border); background:var(--card); overflow-y:auto}
@@ -2374,28 +2497,28 @@ body.rva-dragging *{cursor:grabbing !important}
 .sp-page.on{display:flex}
 .sp-page-scroll{flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; padding:.5rem .72rem .7rem}
 .sp-page-fill{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden}
-/* Language page */
+
 .sp-lang-list{display:flex; flex-direction:column; gap:.45rem; padding-top:.8rem}
 .sp-lang-opt{height:2.5rem; padding:0 .85rem; border:1px solid var(--border); border-radius:9px;
   background:var(--card); color:var(--ink); font:inherit; font-size:.95rem; text-align:left; cursor:pointer}
 .sp-lang-opt:hover{border-color:var(--sub)}
 .sp-lang-opt.on{border-color:var(--accent); color:var(--accent); font-weight:700}
-/* Theme page: palette fills the right side; Custom button stays inside the page */
+
 body.setwin .sp-page-fill > #colorPop{flex:1 1 auto; min-height:0; display:flex; flex-direction:column}
 body.setwin .sp-page-fill > #colorPop[hidden]{display:none}
 body.setwin .sp-page-fill #colorPop .cp-card{height:100%; width:100%}
 body.setwin .sp-page-fill #colorPop .cp-body{flex:1 1 auto; min-height:0; overflow-y:auto}
 body.setwin .cp-themes-view .cp-custom{display:flex}
 body.setwin .cp-custom-view .cp-cush{display:flex}
-/* Font page / About page: fill the page and scroll */
+
 .sp-page-fill .spf-body{flex:1 1 auto; min-height:0}
 .sp-page-fill .spa-body{flex:1 1 auto; min-height:0; overflow-y:auto}
-/* Card sections inside the Engine / Display pages */
+
 .sp-page-scroll.sp-setup{padding:.5rem .72rem .7rem}
 .sp-page-scroll .card.sp-embed{margin:0}
 .sp-page-scroll .sp-setup .sec{margin:.15rem 0 .5rem}
 
-/* ---- 2026-11-27 Settings simplification: sky-blue selection, theme tiles restored to original height + scroll, Custom pinned to top and compressed ---- */
+
 .sp-nav-item.on{color:#3fb3f0}
 .sp-nav-item.on::before{background:#3fb3f0}
 body.setwin .sp-page-fill #colorPop .cp-body{overflow-y:auto; padding-top:.45rem}
@@ -2410,7 +2533,7 @@ body.setwin .cp-custbar .cp-custom{width:25%; flex:0 0 25%; height:auto; min-hei
 body.setwin .cp-hist-item .cp-th-sw{height:1.05rem; min-height:1.05rem}
 body.setwin .cp-hist-nm{font-size:.56rem}
 body.setwin .cp-custom-view .cp-apply{height:1.62rem; font-size:.78rem}
-/* Custom page: fills the small window; text/buttons vertically centred; RGB number boxes lengthened, code box shrunk to 0.4 of original */
+
 body.setwin .cp-custom-view{overflow-y:auto; padding-right:2px; gap:.62rem}
 body.setwin .cp-custom-view .cp-cush{padding-bottom:.25rem}
 body.setwin .cp-custom-view .cp-cush .btn{height:1.62rem; display:flex; align-items:center; justify-content:center; line-height:1; padding:0 .5rem}
@@ -2439,13 +2562,13 @@ body.setwin .sp-page-fill #colorPop .cp-body::-webkit-scrollbar-button{display:n
 body.setwin .sp-page-fill #colorPop .cp-body::-webkit-scrollbar-track{background:transparent}
 body.setwin .sp-page-fill #colorPop .cp-body::-webkit-scrollbar-thumb{background:var(--border); border-radius:99px}
 
-/* ---- 2026-12-02 low-resolution / low-DPI adaptation ---- In a narrow window (1024x600, or 1280x720 with high scaling) the bottom action bar used to push the right-hand buttons past the window edge; tighten the button spacing and font size here and let the review footer wrap, so the move number and "generate report" stay fully clickable. */
+
 @media (max-width:1000px){
   #boardFoot{gap:.14rem .2rem}
   #boardFoot .btn{padding:.13rem .36rem; font-size:.8rem}
   #boardFoot .btn.ico{padding:.13rem .32rem}
   #boardFoot .bf-side{gap:.26rem}
-  /* The middle button group must not be squeezed until its buttons overflow (they used to spill to the right and get clipped). */
+  
   #boardBtns{gap:.26rem; flex:0 0 auto}
 
   #rvaFoot{flex-wrap:wrap; gap:.26rem .3rem}
@@ -2454,6 +2577,22 @@ body.setwin .sp-page-fill #colorPop .cp-body::-webkit-scrollbar-thumb{background
   #rvaFoot .rf-mid{gap:.3rem}
 }
 @media (max-width:960px){
-  /* The review left column follows the narrowing window and gives its width back to the board. */
+  
   body.rva{--dock-w:300px}
+}
+
+
+@media (min-width:761px){
+  body.rva[data-lang="en"] #rvaFoot{flex-wrap:nowrap; gap:.24rem}
+  body.rva[data-lang="en"] #rvaFoot .rf-l,
+  body.rva[data-lang="en"] #rvaFoot .rf-r{flex:0 0 auto; min-width:0}
+  body.rva[data-lang="en"] #rvaFoot .rf-mid{flex:1 1 auto; flex-wrap:nowrap; gap:.24rem; min-width:0}
+  body.rva[data-lang="en"] #rvaFoot .btn{padding:.13rem .34rem; font-size:.76rem}
+  body.rva[data-lang="en"] #rvaFoot .btn.ico{padding:.13rem .3rem}
+  body.rva[data-lang="en"] #rvaFoot #rvaFirst,
+  body.rva[data-lang="en"] #rvaFoot #rvaPrev5,
+  body.rva[data-lang="en"] #rvaFoot #rvaPrev,
+  body.rva[data-lang="en"] #rvaFoot #rvaNext,
+  body.rva[data-lang="en"] #rvaFoot #rvaNext5,
+  body.rva[data-lang="en"] #rvaFoot #rvaLast{font-size:.94rem; min-width:1.85rem; padding:.13rem .3rem}
 }

@@ -61,8 +61,6 @@ static ICoreWebView2* g_webview = nullptr;
 static ICoreWebView2Controller* g_controller = nullptr;
 static ICoreWebView2Environment* g_env = nullptr;
 static std::atomic<bool> g_running{true};
-// 2026-12-05: WebView2 process failure kinds (-1 = none). ProcessFailed only records the state and arms a timer;
-// the actual rebuild and reload happen on the UI thread's message loop, so no object is released inside a COM event callback.
 static std::atomic<int> g_wvFailKind{-1};
 
 static HANDLE g_job = nullptr;
@@ -82,13 +80,7 @@ static bool IsOurChildName(const wchar_t* n) {
   if (!n) return false;
   if (_wcsnicmp(n, L"RapfiEngine-", 12) == 0) return true;      
   if (_wcsicmp(n, L"GomokuVision.exe") == 0) return true;       
-  // 2026-12-05 (stability fix: the trainer went white after the review program closed):
-  // WebView2's browser process is shared per user data folder. The trainer and the review program used
-  // the same folder, so whichever started first owned msedgewebview2.exe; the second one, on exit,
-  // terminated it as if it were its own child and the other WebView lost the browser process at once
-  // -> the window remained but the page stayed white forever (measured: closing review removed every msedgewebview2 of the trainer).
-  // WebView2 processes are managed by the runtime (it winds them down when the host exits or the pipe drops), so they must never be killed here.
-  return false;
+              return false;
 }
 
 static std::string g_pending;           
@@ -127,12 +119,10 @@ static void OpenUpdateWindow();
 static void OpenSetWindow();
 static void CreateSetWindow();
 
-// Branding: Meter Gomoku (the only brand - every window, title and the review executable use it).
 #define GB_BRAND_NAME L"Meter Gomoku"
 #define GB_BRAND_ACCENT L"Meter"
 #define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.54.2）"
 
-// Review 'detached chart window' (?rvc=1): standalone Win32 + WebView2, short/wide, resizable
 static const wchar_t* kRvcCls = L"GbCalcReviewChart";
 static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.54.2";
 static HWND      g_rvcHwnd = nullptr;
@@ -306,12 +296,6 @@ static COLORREF MixColor(COLORREF a, COLORREF b, float t) {
   return RGB(cl((int)(ar + (br - ar) * t)), cl((int)(ag + (bg - ag) * t)), cl((int)(ab + (bb - ab) * t)));
 }
 
-// Interleaved log writes caused E2E false negatives ('engine ack = none'): logs are written **concurrently by multiple threads** -
-// page console messages (UI thread) and engine reader ELOG arrive together. Opening with _wfopen("ab") each time
-// and three fwrite calls (timestamp / body / newline) let two threads interleave, splitting one line into
-// '[12:46:08.073] [bridge-ui] ...depth 19' + '39 2422ms nodes=...' fragments;
-// grep '[eng] ack id=' then found nothing and a working path was judged failed.
-// Fix: assemble the whole line first, then under one lock 'open -> single write -> close'.
 static std::mutex g_logMu;
 
 static void LogMsg(const std::string& s) {
@@ -355,8 +339,7 @@ static const UINT_PTR kMainTimerOutbox = 6;
 static const UINT_PTR kMainTimerHook = 7;
 static const UINT_PTR kMainTimerPrewarmSet = 15;   // pre-create the settings window at boot
 static const UINT_PTR kMainTimerTestSetMin = 16;   // GB_TEST_SET_MINIMIZE: minimize the settings window
-static const UINT_PTR kMainTimerRecoverWv = 23;    // Rebuild the environment and reload the page after a WebView2 process failure
-
+static const UINT_PTR kMainTimerRecoverWv = 23;    
 static const UINT kMsgFlushOutbox = WM_APP + 2;
 
 static const UINT kMsgVisShot = WM_APP + 7;
@@ -374,21 +357,7 @@ static void PostToLinkPage(const std::string& json);
 
 static std::atomic<bool> g_linkSession(false);
 
-// Link-window sync recognition params (user: switch recognition to the synchronization algorithm + 'real click',
-// renamed to 'Recognition Params' with a small pop-up): link sync recognition params.
-// the host is the single authority on disk (linkrecog.json, see SaveLinkRecogPrefs/LoadLinkRecogPrefs), read back at startup;
-// every LinkScanTick injects the five thresholds into the request body ("algo":"sync","recog":{...});
-// syncInterval drives the non-locked scan period.
-// the engine loses one core only for that instant, an nps impact <10%, far smaller than the felt cost of recognition stutter.
-// restore the six recognition parameters'): hybrid 'custom board location + sync stone reading' - all six parameters apply
-// (five to sync's per-cell decisions, interval to the host scan period).
-static std::atomic<int> g_syncInterval(200);   // Sync interval (ms): non-locked scan period
-static std::atomic<int> g_syncGray(50);        // Gray offset (0-255)
-static std::atomic<int> g_syncBlackOff(96);    // Black offset (0-255)
-static std::atomic<int> g_syncWhiteOff(96);    // White offset (0-255)
-static std::atomic<int> g_syncBlackPct(33);    // Black ratio (0-100)
-static std::atomic<int> g_syncWhitePct(33);    // White ratio (0-100)
-
+static std::atomic<int> g_syncInterval(200);   static std::atomic<int> g_syncGray(50);        static std::atomic<int> g_syncBlackOff(96);    static std::atomic<int> g_syncWhiteOff(96);    static std::atomic<int> g_syncBlackPct(33);    static std::atomic<int> g_syncWhitePct(33);    
 static std::vector<std::string> g_outboxPage;
 static std::vector<std::string> g_outboxRv;
 
@@ -539,53 +508,26 @@ static COLORREF g_uiBg = RGB(0x26, 0x27, 0x2a);
 static COLORREF g_uiFg = RGB(0x9a, 0xa0, 0xa6);   
 static std::wstring g_uiText = L"加载中…";
 static bool g_mainPageShown = false;
-// Native splash overlay: a **top-level popup (owner = main window)**, not a child window.
-// Native splash overlay: a **top-level popup (owner = main window)**, not a child window.
-// Measured: WebView2 content is drawn by the DWM compositor directly into the main window's client area and covers any GDI
-// child window; only a top-level window can reliably sit above it. So from the first frame the user sees the branded splash,
-// and the WebView loads/composites underneath with no 'theme-color blank window'.
 static HWND g_splashLayer = nullptr;
-// Every 20 ms during startup, confirm the overlay still sits just above the main window's client area (handles moves/resizes/z-order changes).
 static const UINT_PTR kMainTimerSplashTop = 18;
 static const UINT_PTR kMainSplashTopIntervalMs = 20;
-// overlay removal is not an immediate DestroyWindow: first stop the 'stick to main window' timer, then let WM_TIMER step
-// At overlay removal the WebView compositor may still need 1-2 frames to present the final UI (heavy work at the end of page boot).
-// DestroyWindow directly would show a three-step jump 'logo gone -> blank background -> UI'; instead fade the
-// layered popup's alpha from 255 to 0 (~230 ms) and set WS_EX_LAYERED to 0 - a smooth splash-to-UI handoff.
 static const UINT_PTR kMainTimerSplashFade = 21;
 static const UINT kMainSplashFadeStepMs = 16;
 static const int  kMainSplashFadeStep = 18;
 static int g_splashAlpha = 255;
-static const UINT_PTR kMainTimerRevealSettle = 20;   // After painted, wait for the first full frame before removing the overlay
-static const UINT kMainRevealSettleMs = 300;
-// Preload settings-window resources at startup without slowing the splash handoff:
-// settings / review window prewarming runs hundreds of ms of COM + navigation callbacks on the host UI thread. Doing it in
-// DOMContentLoaded / ready used to push the 'remove overlay 300 ms after painted' timer back ~0.9 s,
-// so users stared at the splash almost a second longer. Now prewarming happens 120 ms after the fade ends: main UI appears on time,
-// then the settings page is prepared in the background - still instant when the user clicks Settings.
-// Do not move it earlier to 'fade start': measured that settings navigation then competes with the DWM fade for the render process,
-// stretching the fade from 415 ms to 642 ms and the settings page from 1.4 s to 2.2 s (both slower, so not worth it).
-// drag the settings page to 2.5 s, so the review window is queued at 'settings ready + 400 ms' (measured 218-970 ms to ready).
-// Wait 400 ms after the settings page is ready before creating the review window
+static const UINT_PTR kMainTimerRevealSettle = 20;   static const UINT kMainRevealSettleMs = 300;
 static const UINT_PTR kMainTimerPrewarmAll = 22;
-static const UINT kMainPrewarmDelayMs = 120;   // Leave 120 ms after the fade for the compositor to present the UI
-static const UINT kBootRvPrewarmDelayMs = 400;  // Wait 400 ms after the settings page is ready before creating the review window
-static bool g_bootPrewarmStarted = false;
+static const UINT kMainPrewarmDelayMs = 120;   static const UINT kBootRvPrewarmDelayMs = 400;  static bool g_bootPrewarmStarted = false;
 static const UINT_PTR kMainTimerReload = 5;
 static const UINT_PTR kMainTimerEval = 8;
 static const UINT_PTR kMainTimerTestLink = 10;
 static const UINT_PTR kMainTimerTestLinkScan = 11;
 static const UINT_PTR kMainTimerTestLinkCheck = 12;         
-// Regression probe (GB_TEST_LINK_PROBE=1): (1) empty-board frame (should clear the TT)
-// (2) rule sync from main window -> link window (should clear the TT and recompute under the new rule).
 static const UINT_PTR kMainTimerTestLinkProbe = 13;
 static const UINT_PTR kMainTimerTestLinkProbe2 = 14;
 
 static const UINT_PTR kMainTimerSysMem = 9;
-static const UINT_PTR kMainTimerRevealFallback = 17;   // Remove the splash as a fallback when the page never sends painted
-static const UINT_PTR kMainTimerRetryCtl = 33;         // Auto-retry when WebView controller creation fails
-static const UINT_PTR kMainTimerClipWatch = 34;        // Win+V clipboard panel: poll the sequence number as a fallback
-static const UINT kSysMemIntervalMs = 3000;
+static const UINT_PTR kMainTimerRevealFallback = 17;   static const UINT_PTR kMainTimerRetryCtl = 33;         static const UINT_PTR kMainTimerClipWatch = 34;        static const UINT kSysMemIntervalMs = 3000;
 static int g_mainReloads = 0;                    
 static int g_mainCtrlRebuilds = 0;               
 static std::wstring UiFile();
@@ -821,7 +763,6 @@ static std::string ReadTxtMessage(HWND owner) {
   return "{\"type\":\"histTxt\",\"text\":" + JsonQuote(txt) + "}";
 }
 
-// ---- Batch analysis: tsv save / folder export / Analyze history archive ----
 static std::wstring BatchSafeName(std::wstring s) {
   if (s.empty()) s = L"position";
   for (auto& c : s) {
@@ -869,7 +810,6 @@ static std::string BatchReadSmall(const std::wstring& path, size_t cap) {
   if (txt.size() > cap) txt.resize(cap);
   return txt;
 }
-// Dropped on the exe icon or started with a file path: recognise a position-code file and read it into the page
 static bool IsCodeFilePath(const std::wstring& p) {
   size_t dot = p.find_last_of(L'.');
   if (dot == std::wstring::npos) return false;
@@ -969,26 +909,39 @@ static void BatchHistoryList() {
         ext = fn.substr(dot);
         for (auto& c : ext) c = (wchar_t)towlower(c);
       }
-      if (ext != L".tsv" && ext != L".sgf") continue;   // History accepts both TSV and SGF
-      bool analyzed = false;
+      if (ext != L".tsv" && ext != L".sgf") continue;         bool analyzed = false;
       int rule = -1;
+      std::string head = BatchReadSmall(Join(dir, fn), 4096);
       if (ext == L".tsv") {
-        std::string head = BatchReadSmall(Join(dir, fn), 2048);
         analyzed = head.find("已分析") != std::string::npos ||
                    head.find("Analyzed") != std::string::npos;
       } else {
-        std::string head = BatchReadSmall(Join(dir, fn), 2048);
         if (head.find("RU[Renju]") != std::string::npos) rule = 2;
         else if (head.find("RU[Overline]") != std::string::npos ||
                  head.find("RU[Long]") != std::string::npos) rule = 1;
         else if (head.find("RU[") != std::string::npos) rule = 0;
+      }
+                  std::string src, group;
+      size_t sp = head.find("#METER_SRC:"), gp = head.find("#METER_FILE:");
+      if (sp != std::string::npos) {
+        sp += 11;
+        size_t e = head.find_first_of("\r\n", sp);
+        src = head.substr(sp, e == std::string::npos ? std::string::npos : e - sp);
+        if (src != "trainer" && src != "review" && src != "code") src.clear();
+      }
+      if (gp != std::string::npos) {
+        gp += 12;
+        size_t e = head.find_first_of("\r\n", gp);
+        group = head.substr(gp, e == std::string::npos ? std::string::npos : e - gp);
+        while (!group.empty() && group[group.size()-1] == ' ') group.resize(group.size()-1);
       }
       if (count) items += ",";
       items += "{\"date\":" + JsonQuote(WideToUtf8(d)) +
                ",\"name\":" + JsonQuote(WideToUtf8(fn)) +
                ",\"analyzed\":" + (analyzed ? "true" : "false") +
                ",\"sgf\":" + (ext == L".sgf" ? "true" : "false") +
-               ",\"rule\":" + std::to_string(rule) + "}";
+               ",\"rule\":" + std::to_string(rule) +
+               ",\"src\":" + JsonQuote(src) + ",\"file\":" + JsonQuote(group) + "}";
       count++;
       if (count >= 600) break;
     } while (FindNextFileW(hf, &fd));
@@ -1001,8 +954,7 @@ static void BatchHistoryRead(const std::string& s) {
   std::string date = JsonStrAfterDecoded(s, "\"date\":");
   std::string name = JsonStrAfterDecoded(s, "\"name\":");
   std::wstring wdate = Utf8ToWide(date);
-  if (!BatchDateOk(wdate)) {   // Block any directory traversal such as ..\
-    LogMsg("[batch] history read rejected: bad date");
+  if (!BatchDateOk(wdate)) {       LogMsg("[batch] history read rejected: bad date");
     PostToPage("{\"type\":\"batchHistText\",\"date\":" + JsonQuote(date) +
                ",\"name\":" + JsonQuote(name) + ",\"text\":\"\"}");
     return;
@@ -1033,11 +985,13 @@ static bool WriteUtf8NoBom(const std::wstring& path, const std::string& data) {
   fclose(f);
   return n == data.size();
 }
-// Trainer position save / history export as SGF: ask for a location; with map=true also mirror a Trainer-*.sgf into trainer history
 static void SaveSgfFromPage(const std::string& s, HWND owner) {
   std::string name = JsonStrAfterDecoded(s, "\"name\":");
   std::string data = JsonStrAfterDecoded(s, "\"data\":");
   bool wantMap = s.find("\"map\":true") != std::string::npos;
+    bool quiet = s.find("\"quiet\":true") != std::string::npos;
+    bool onlyMap = s.find("\"onlyMap\":true") != std::string::npos;
+  if (quiet || onlyMap) wantMap = true;
   if (name.empty()) name = "gomoku.sgf";
   if (name.size() < 4 || _stricmp(name.c_str() + name.size() - 4, ".sgf") != 0) name += ".sgf";
   if (data.empty()) {
@@ -1054,21 +1008,31 @@ static void SaveSgfFromPage(const std::string& s, HWND owner) {
     std::wstring dir = Join(BatchHistRoot(), wdate);
     BatchEnsureDir(BatchHistRoot());
     BatchEnsureDir(dir);
-    for (int n = 1; n < 1000; n++) {
-      wchar_t fn[160];
-      if (n == 1) swprintf_s(fn, L"%s.sgf", base);
-      else swprintf_s(fn, L"%s(%d).sgf", base, n);
-      std::wstring cand = Join(dir, fn);
-      if (GetFileAttributesW(cand.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
-      if (WriteUtf8NoBom(cand, data)) mapped = WideToUtf8(fn);
-      break;
+    if (quiet && !onlyMap && !name.empty()) {
+            std::wstring wname = Utf8ToWide(name);
+      if (wname.find(L'/') == std::wstring::npos) {
+        std::wstring cand = Join(dir, BatchSafeName(wname));
+        if (WriteUtf8NoBom(cand, data)) mapped = WideToUtf8(BatchSafeName(wname));
+      }
+    }
+    if (mapped.empty()) {
+      for (int n = 1; n < 1000; n++) {
+        wchar_t fn[160];
+        if (n == 1) swprintf_s(fn, L"%s.sgf", base);
+        else swprintf_s(fn, L"%s(%d).sgf", base, n);
+        std::wstring cand = Join(dir, fn);
+        if (GetFileAttributesW(cand.c_str()) != INVALID_FILE_ATTRIBUTES) continue;
+        if (WriteUtf8NoBom(cand, data)) mapped = WideToUtf8(fn);
+        break;
+      }
     }
     LogMsg("[sgf] mapped trainer history: " + mapped);
   }
   std::wstring path;
   char tv[1024] = {0};
   DWORD tn = GetEnvironmentVariableA("GB_TEST_SAVE_SGF", tv, sizeof(tv));
-  if (tn > 0 && tn < sizeof(tv)) path = Utf8ToWide(tv);
+  if (quiet || onlyMap) {
+      } else if (tn > 0 && tn < sizeof(tv)) path = Utf8ToWide(tv);
   else path = PickSavePathAs(Utf8ToWide(name), owner,
                              L"SGF 棋谱 (*.sgf)\0*.sgf\0所有文件 (*.*)\0*.*\0",
                              L"sgf", L"保存 SGF 棋谱 / Save SGF");
@@ -1076,7 +1040,7 @@ static void SaveSgfFromPage(const std::string& s, HWND owner) {
   if (!path.empty()) {
     saved = WriteUtf8NoBom(path, data);
     LogMsg(std::string("[sgf] saved: ") + (saved ? "ok " : "failed ") + WideToUtf8(path));
-  } else {
+  } else if (!quiet && !onlyMap) {
     LogMsg("[sgf] save dialog cancelled by user");
   }
   PostToPage(std::string("{\"type\":\"sgfSaved\",\"ok\":") +
@@ -1085,6 +1049,19 @@ static void SaveSgfFromPage(const std::string& s, HWND owner) {
              ",\"mapped\":" + JsonQuote(mapped) + "}");
 }
 
+static void SaveJsonFromPage(const std::string& s, HWND owner) {
+  std::string name = JsonStrAfterDecoded(s, "\"name\":");
+  std::string data = JsonStrAfterDecoded(s, "\"data\":");
+  if (name.empty()) name = "puzzles.json";
+  std::wstring path = PickSavePathAs(Utf8ToWide(name), owner,
+                                     L"JSON 题库 (*.json)\0*.json\0所有文件 (*.*)\0*.*\0",
+                                     L"json", L"导出题库 JSON / Export puzzle JSON");
+  bool ok = false;
+  if (!path.empty()) ok = WriteUtf8NoBom(path, data);
+  LogMsg(std::string("[json] export ") + (ok ? "ok: " : "failed/cancelled: ") + WideToUtf8(path));
+  PostToPage(std::string("{\"type\":\"jsonSaved\",\"ok\":") + (ok ? "true" : "false") +
+             ",\"path\":" + JsonQuote(WideToUtf8(path)) + "}");
+}
 static void GdiplusEnsure() {
   static bool done = false;
   if (!done) {
@@ -1248,7 +1225,7 @@ static int VsDpi() {
 static int VsS(int v) { return (int)((double)v * VsDpi() / 96.0 + 0.5); }
 
 #ifdef GB_REVIEW_APP
-/* Review and analyze: left analysis dock + board, default a bit wider */
+
 static const int kMainMinCssW = 980;    
 static const int kMainMinCssH = 620;    
 static const int kMainDefCssW = 1360;   
@@ -1618,8 +1595,6 @@ static void VselShot(HWND h) {
 static std::wstring FindVisionExe();                       
 
 static bool VisionScanImage(const unsigned char* img, int len, std::string& out);
-// Recognition now uses the same synchronous stone reading as 'Recognition Params' (five thresholds, algo=sync + recog).
-// When recogJson is empty, fall back to the host's current g_visRc* (VisRecogJson).
 static bool VisionRecognize(const unsigned char* img, int len, int size, bool nosnap,
                             const std::string& recogJson, std::string& out);
 
@@ -1669,21 +1644,7 @@ static bool VselScanRect(const std::string& s, RECT& out, double& stepOut) {
   return true;
 }
 
-// Recognition window 'Recognition Params' sends a message whenever a value changes -
-// with the five adjustment parameters (no time option) and auto-snap board still slow -
-// user: 'auto board snap did not work because it did not use the link window's auto snap algorithm'
-// Sync interval (ms): non-locked scan period
-// recognition is a one-shot call with no scan cadence). The host is the single authority on disk (%TEMP%\GomokuTrainer.visrecog,
-// both sides use the same recognition params for consistency), read back at startup and not reverting to defaults after restart.
-// Every 'auto-snap board' sends the five thresholds with "algo":"sync","recog":{...} to the vision service - the **server captures
-// the screen itself** (op=SCAN named pipe, fast lane), avoiding a full 'screen PNG -> shared memory -> server decode + fallback
-// spawn separate process' round trip, so it is fast and accurate; if no board is found, fall back to the image path below.
-static std::atomic<int> g_visRcGray(50);        // Gray offset (0-255)
-static std::atomic<int> g_visRcBlackOff(96);    // Black offset (0-255)
-static std::atomic<int> g_visRcWhiteOff(96);    // White offset (0-255)
-static std::atomic<int> g_visRcBlackPct(33);    // Black ratio (0-100)
-static std::atomic<int> g_visRcWhitePct(33);    // White ratio (0-100)
-
+static std::atomic<int> g_visRcGray(50);        static std::atomic<int> g_visRcBlackOff(96);    static std::atomic<int> g_visRcWhiteOff(96);    static std::atomic<int> g_visRcBlackPct(33);    static std::atomic<int> g_visRcWhitePct(33);    
 static std::wstring VisRecogPrefFile() {
   wchar_t tmp[MAX_PATH] = { 0 };
   GetTempPathW(MAX_PATH, tmp);
@@ -1738,15 +1699,7 @@ static void SaveVisRecogPrefs() {
   fclose(f);
 }
 
-static bool VisionScanScreen(const std::string& body, std::string& out);   // Server-side screen capture and recognition (fast lane)
-
-// The 'Screenshot' floating window's auto-snap board uses only the server-side fast lane:
-// board capture via the vision service, in-place on the host's side, no full-screen PNG pass.
-// the request goes to the vision service, which captures the screen itself (op=SCAN named pipe), with sync thresholds (algo=sync)
-// and the five recognition params; exclude cuts out this floating window's title bar (it overlaps the board's top edge and would disturb detection).
-// The two old paths 'host captures full-screen PNG -> shared memory (VisionScanImage) -> server decodes' and the fallback
-// spawning a separate process (--scan-image) are **removed entirely** (hard project constraint: auto-snap recognition must not keep the
-// old shared-memory implementation path). Service unavailable just means the board cannot be found; manual framing still works.
+static bool VisionScanScreen(const std::string& body, std::string& out);   
 static bool VselAutoFindRect(HWND h, RECT& br, double& step) {
   int vx = GetSystemMetrics(SM_XVIRTUALSCREEN), vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
   std::string body = std::string("{\"size\":15,\"algo\":\"sync\",\"recog\":") + VisRecogJson();
@@ -2043,11 +1996,6 @@ static int VisionScanPort() {
 
 static bool VisionServiceUp(int idx);
 
-// Priority state: recognition was slow late in the game because it competed for the vision lane -
-// Priority state = WebView2 render HIGH / engine ABOVE_NORMAL / **vision NORMAL**.
-// While the engine searches all cores with 12 threads, NORMAL recognition is scheduled last - increasingly visible in longer middlegames.
-// Reserve 2 logical cores for recognition (GomokuVision pinned + HIGH, see CpuSplit):
-// t=10 -> nps 2879K / nodes 5587K / depth 22 <- worst (neither fills SMT nor avoids scatter)
 static void BoostVisionPriority(HANDLE h) {
   if (!h) return;
   if (SetPriorityClass(h, HIGH_PRIORITY_CLASS))
@@ -2108,9 +2056,7 @@ static void EnsureVisionServer() {
       envPinned = true;
       SetEnvironmentVariableA("GB_RECOG_PORT", std::to_string(VisionRecogPort()).c_str());
       SetEnvironmentVariableA("GB_SCAN_PORT", std::to_string(VisionScanPort()).c_str());
-      // On-machine measurement (2026-10-18 23:15): pinning the engine to engMask (0x5FFF, 14 LP) was **much slower** -
-      // Recognition service screen capture (fast lane): host-side entry point - op=SCAN named pipe, handing 'full-screen capture + board
-      SetEnvironmentVariableA("GB_VISION_HTTP", "0");
+                  SetEnvironmentVariableA("GB_VISION_HTTP", "0");
       SetEnvironmentVariableA("GB_PARENT_PID", std::to_string(GetCurrentProcessId()).c_str());
     }
   }
@@ -2150,9 +2096,7 @@ static void PrewarmVisionServiceAsync() {
   bool expect = false;
   if (!g_visPrewarmStarted.compare_exchange_strong(expect, true)) return;
   std::thread([] {
-    // vision exclusively takes the remaining 4 => long searches cannot crowd recognition. Disable with GB_CPU_SPLIT=0 (or GB_NO_CPU_SPLIT=1).
-    // Fix: VisScanCall/VisPipeConnect do **not** start the service themselves; without an earlier EnsureVisionServer the fast lane could
-    for (int i = 0; i < 60; ++i) {
+            for (int i = 0; i < 60; ++i) {
       if (!g_running.load()) return;
       Sleep(100);
     }
@@ -2335,10 +2279,7 @@ static bool VisionRecognize(const unsigned char* img, int len, int size, bool no
                             const std::string& recogJson, std::string& out) {
   if (len <= 0) return false;
   EnsureVisionServer();
-  // sync stone-reading branch via algo=sync + forceSync.
-  // Log the key facts of a recognition result ('board found but 0 stones' vs 'sync loose thresholds / adaptive fallback saved it'):
-  // This is the data path behind 'dragging a recognition parameter changes the recognition result'.
-  std::string recog = recogJson.empty() ? VisRecogJson() : recogJson;
+        std::string recog = recogJson.empty() ? VisRecogJson() : recogJson;
   std::string extra = std::string("{\"size\":") + std::to_string(size) +
                       (nosnap ? ",\"nosnap\":true" : "") +
                       ",\"algo\":\"sync\",\"recog\":" + recog + "}";
@@ -2387,16 +2328,8 @@ static bool VisScanCall(const std::string& body, std::string& out) {
   return ok;
 }
 
-// Consistent with the 2026-10-17 conclusion: **the engine is fastest when freely scheduled on all logical cores**;
-// even if engine threads run on those cores they are only briefly interrupted by a recognition scan, far cheaper than cutting two cores itself.
-// captures the screen itself or transfers a full-screen PNG. If the service cannot be reached, VisScanCall tries to start it and retries
-// once; if it truly fails it returns false and the caller falls back to the image path.
-// caller falls back to the image path as before
 static bool VisionScanScreen(const std::string& body, std::string& out) {
-  // Conclusion (same as 2026-10-17, do not flip again): **the engine is fastest freely scheduled on all logical cores**.
-  // never connect => silently fell back to the old slow 'host captures full-screen PNG + spawn separate process' path
-  // falling back to the old slow path was the direct cause of 'auto-snap / recognition is very slow'.
-  EnsureVisionServer();
+        EnsureVisionServer();
   return VisScanCall(body, out);
 }
 
@@ -2446,10 +2379,6 @@ static void OpenImageFromPage(const std::string& s) {
          " bytes), hinst=" + std::to_string((long long)(INT_PTR)r));
 }
 
-// Consistent with the 2026-10-17 conclusion: **the engine is fastest when freely scheduled on all logical cores**;
-// '[recognize ok (244 bytes)]' alone cannot distinguish 'no board found', 'board found but zero stones', or a rescue by fallback.
-// When spawning the fallback separate process, also send algo=sync plus the five thresholds, otherwise the only remaining channel
-// Only string scanning, no full JSON parse (not needed here).
 static int VisCountArrObjs(const std::string& s, const char* key) {
   size_t p = s.find(key);
   if (p == std::string::npos) return -1;
@@ -2502,11 +2431,7 @@ static void RunVisionForVis(std::string req) {
   }
   if (mode != "scan") mode = "image";
 
-  // On-machine measurement (2026-10-18 23:15): pinning the engine to engMask (0x5FFF, 14 LP) was **much slower** -
-  // Recognition params (five) were simply not sent with the recognition request - the host's extra held only size/nosnap,
-  // so the server ran the old recognize() (dark-detail projection), for which thresholds are naturally ineffective.
-  // on-machine log: pinned engMask (14 LP) = 644K nps, all-core free scheduling = 3392K nps (5x).
-  int rcGray     = JsonIntAfter(req, "\"gray_offset\":");
+          int rcGray     = JsonIntAfter(req, "\"gray_offset\":");
   int rcBlackOff = JsonIntAfter(req, "\"black_offset\":");
   int rcWhiteOff = JsonIntAfter(req, "\"white_offset\":");
   int rcBlackPct = JsonIntAfter(req, "\"black_percent\":");
@@ -2548,9 +2473,7 @@ static void RunVisionForVis(std::string req) {
     std::string js;
     bool ok = false;
     if (!visUseTest) {
-      // Conclusion (same as 2026-10-17, do not flip again): **the engine is fastest freely scheduled on all logical cores**.
-      // Vision process is de-HTTPed: pure named pipe + shared memory (VisPipeCall => \\.\pipe\GomokuVision.<role>.<port>), no TCP at all.
-      if (mode == "scan")
+                  if (mode == "scan")
         ok = VisionScanImage(bytes.data(), (int)bytes.size(), js);
       else
         ok = VisionRecognize(bytes.data(), (int)bytes.size(), boardSize, skipSnap, recogJson, js);
@@ -2581,9 +2504,7 @@ static void RunVisionForVis(std::string req) {
     fclose(f);
   }
   
-  // same position, same 2000 ms: pinned Speed 644K / Node 1272K, unpinned 3392K / Node 6690K (5x).
-  // recognition fell back to the old algorithm (thresholds ineffective again).
-  std::wstring syncArgs;
+      std::wstring syncArgs;
   if (mode != "scan") {
     syncArgs = L" --algo sync --recog " +
                Utf8ToWide(std::to_string(rcGray) + "," + std::to_string(rcBlackOff) + "," +
@@ -2648,8 +2569,6 @@ static std::wstring ReadClipboardText() {
   CloseClipboard();
   return out;
 }
-// When an item is clicked in the Win+V clipboard panel the system does not always deliver a paste to the WebView.
-// While the code panel is open, poll the clipboard sequence number and push the text to the page when it changes.
 static bool g_clipWatchOn = false;
 static DWORD g_clipWatchSeq = 0;
 static std::wstring g_clipWatchLast;
@@ -2687,8 +2606,6 @@ static int        g_hashMB = 0;
 
 static int        g_linkCfgSeen = 0;
 
-// Cache at startup: no later affinity/Job restriction may change this value -
-// otherwise the chain 'pin cores -> smaller core count -> smaller drop-down cap -> user preference clamped' repeats.
 static int CpuCount() {
   static const int cached = [] {
     SYSTEM_INFO si; GetNativeSystemInfo(&si);
@@ -2696,27 +2613,7 @@ static int CpuCount() {
   }();
   return cached > 0 ? cached : 4;
 }
-// Drop-down cap = local logical cores minus reserved cores (left for WebView2 render / vision / sub·fwd lanes).
-// Thread cap changed from n-4 to n-2 (user: 'I want threads cooperating, not fighting'):
-// Thread cap changed from `n-4` to `n-2` (user: 'I want multiple threads working together, not fighting').
-// Measured (AMD 8845H, 8 cores / 16 threads, interleaved 4 rounds, cold start, same position, 2000 ms):
-// t=16 -> nps 4678K / nodes 9334K / depth 30 <- full SMT, fastest
-// t=12 -> nps 3567K / nodes 7117K / depth 29 <- old cap
-// and save() froze it into localStorage => **all existing users** ran only half the threads (6); the engine loaded fine but nps/depth
-// Pattern: **fast at both ends, slow in between** - 8-12 threads ('more than physical cores but not enough to fill SMT') fight:
-// Windows puts two threads on the two SMT siblings of one physical core, and on this machine siblings have adjacent numbers
-// (0,1)(2,3)... so two threads compete for the same execution units. Filling all logical cores gives one thread per LP,
-// filling all logical cores gives one thread per LP, a natural 1:1 mapping, and is actually fastest.
-// The recognition process stays pinned to visMask (2 LPs here) + HIGH - it uses the 'spare cores in the quota';
-// this machine => 14 threads; a 4-core small machine => 3 threads + 1 core for recognition.
-static int PhysCoreCount();   // Implementation is later in this file (used first at line ~2295).
-
-// Recommended tier (auto): conservative optimum, used on first launch.
-// Convention = physical core count, computed on each machine, no longer hard-coded 'logical cores - 2'.
-// Basis: tools/thread-quality.js systematic bench on 8P/16L - T1 23.3 / T4 23.3 / T8 24.3 /
-// T14 22.3, and 1->8 threads produced identical moves 100% of the time. Logical cores (SMT siblings) are **negative** for AB search:
-// two threads compete for one set of execution units, the main thread slows, and thermal throttling becomes more likely.
-// - 4-core thin laptop -> 4 - 8-core mainstream -> 8 - 16-core workstation -> 16 - <=2 cores -> unchanged
+static int PhysCoreCount();   
 static int ThreadsMax() {
   int phys = PhysCoreCount();
   int n    = CpuCount();
@@ -2727,12 +2624,6 @@ static int ThreadsMax() {
   return t;
 }
 
-// v4.39 used `S.cores = maxT` (16 logical cores here => 12 threads); a later build changed the factory default to 'half the cores'
-// First-launch default = **drop-down cap** (user: 'speed and depth far below 4.39', 'not smart enough'):
-// delaying real threads'): the previous 2/3 **physical core** split gave the engine only 6 physical cores (12 logical) here,
-// were half of 4.39. Now aligned with ThreadsMax(); the UI's host message and CalcFullThreads() auto tier share the same value
-// message and CalcFullThreads() auto tier share the same value (default convention lives only in the host).
-// Do not revert to 'half the cores'.
 static int ThreadsDefault() {
   int t = ThreadsMax();
   if (t < 1) t = 1;
@@ -2755,11 +2646,6 @@ static int MemAvailMB() {
   return MemTotalMB() / 2;
 }
 
-// Vendor and hybrid-architecture detection (user: 'different chip adaptation per machine, write optimization patches per Intel/AMD specs'):
-// vendor and hybrid-architecture detection: write optimization / affinity patches per Intel / AMD spec
-// - VendorIdentifier = "AuthenticAMD" / "GenuineIntel" (registry, same source as CpuName, zero cost)
-// - hybrid architecture (Intel 12th gen+ P/E cores) = two EfficiencyClass values among physical cores.
-// AMD reports all zeros => always classified non-hybrid, still using the 'one primary per core' policy.
 static std::string CpuVendor() {
   HKEY hk = nullptr;
   if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
@@ -2846,9 +2732,7 @@ struct CpuSplitInfo {
   std::string why;                                  
 };
 
-// Forward declaration (CpuSplit needs the mask computed from the **current user thread count**)
-static std::atomic<int> g_usrThreads{0};             // User thread preference (0 = auto = all cores)
-
+static std::atomic<int> g_usrThreads{0};             
 
 static int PopCountPtr(DWORD_PTR v) {
   int n = 0;
@@ -2857,13 +2741,7 @@ static int PopCountPtr(DWORD_PTR v) {
 }
 
 static const CpuSplitInfo& CpuSplit() {
-  // Mask recomputed from the current user thread count, not fixed once per process:
-  // dropping threads from 12 to 8 should give vision four more logical cores - the literal reading of 'only idle cores go to recognition'.
-  // the literal reading of 'only idle cores go to recognition': engine gets the cores it asks for, the rest to recognition.
-  // **Fixed to ThreadsMax() (does not follow the current thread count)**: the mask must stay consistent for the process lifetime,
-  // otherwise 'one mask at engine spawn, another at host pin' overlaps and makes them fight over cores.
-  // when the user lowers threads the engine has fewer threads but the mask is unchanged, so vision keeps its cores - recognition does not slow.
-  int needWanted = ThreadsMax();
+              int needWanted = ThreadsMax();
   static std::mutex csMu;
   static CpuSplitInfo cache;
   static int cachedNeed = -1;
@@ -2873,11 +2751,7 @@ static const CpuSplitInfo& CpuSplit() {
   cache = [needWanted] {
     CpuSplitInfo inf;
     
-    // Core isolation enabled by default (user: 'give vision unused cores, recognition will never slow down'):
-    // only the idle logical CPUs beyond the thread cap go to recognition; the engine always has >= its thread cap.
-    // the vision process is pinned to physical cores outside the engine's thread cap; 12 engine threads take 12 logical cores,
-    // a natural 1:1 mapping, and is actually fastest.
-    char on[4] = {0};
+                    char on[4] = {0};
     bool want = true;
     if (GetEnvironmentVariableA("GB_CPU_SPLIT", on, sizeof(on)) > 0 && on[0] == '0') want = false;
     if (!want) {
@@ -2892,12 +2766,7 @@ static const CpuSplitInfo& CpuSplit() {
       return inf;
     }
     
-    // Collect each physical core together with its EfficiencyClass.
-    // Intel 12th gen+ hybrids (P-core + E-core) are distinguished by this field:
-    // a smaller EfficiencyClass means more performance-oriented. AMD is all 0, equivalent to 'all P cores'.
-    // Sort so P cores get threads first - otherwise Windows spreads engine threads onto E cores,
-    // where integer throughput is lower at the same thread count (no SMT, weaker frequency and cache).
-    struct CoreGrp { DWORD_PTR mask; int eff; };
+                        struct CoreGrp { DWORD_PTR mask; int eff; };
     std::vector<CoreGrp> groups;
     DWORD len = 0;
     if (!GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len) &&
@@ -2933,35 +2802,24 @@ static const CpuSplitInfo& CpuSplit() {
     if (n < 3) { inf.why = "物理核不足 3 个"; return inf; }
     std::stable_sort(groups.begin(), groups.end(),
                      [](const CoreGrp& a, const CoreGrp& b) { return a.eff < b.eff; });
-    // Second fix (user: 'user picked 8 threads but there are a dozen more in the system; give some spare ones to vision without
-    // 2) add SMT siblings if not enough
-    // two fewer than all cores - nps measurably dropped.
-    // Correct convention: engine first takes 'the first logical CPU (primary) of each physical core'; N search threads each occupy
-    // => host message becomes cpu=4 / threadsMax=3 / memMB=4096 (fallback)
-    // Determined by the outer layer from the current user thread count
-    int need = needWanted;                    // Consistent with the 2026-10-17 conclusion: the engine is fastest when freely scheduled on all logical cores;
-    if (need < 1) need = 1;
-    if (need > (int)CpuCount() - 1) {         // Reserve at least 1 logical core for recognition
-      inf.why = "逻辑核不足（引擎上限 " + std::to_string(need) + " / 共 " +
+                            int need = needWanted;                        if (need < 1) need = 1;
+    if (need > (int)CpuCount() - 1) {               inf.why = "逻辑核不足（引擎上限 " + std::to_string(need) + " / 共 " +
                 std::to_string(CpuCount()) + "）";
       return inf;
     }
     DWORD_PTR all = 0, em = 0;
     for (int i = 0; i < n; ++i) all |= groups[i].mask;
-    for (int i = 0; i < n; ++i) {              // 1) one primary per physical core (already sorted by eff => P cores first)
-      DWORD_PTR g = groups[i].mask;
+    for (int i = 0; i < n; ++i) {                    DWORD_PTR g = groups[i].mask;
       if (g) em |= (g & (~g + 1));
     }
     int have = PopCountPtr(em);
-    for (int i = 0; i < n && have < need; ++i) {   // 2) add SMT siblings if not enough
-      DWORD_PTR rest = groups[i].mask & ~em;
+    for (int i = 0; i < n && have < need; ++i) {         DWORD_PTR rest = groups[i].mask & ~em;
       while (rest && have < need) {
         DWORD_PTR low = rest & (~rest + 1);
         em |= low; rest &= ~low; ++have;
       }
     }
-    DWORD_PTR vm = all & ~em;                  // 3) everything else goes to recognition
-    inf.engMask = em; inf.visMask = vm;
+    DWORD_PTR vm = all & ~em;                      inf.engMask = em; inf.visMask = vm;
     inf.engCPUs = PopCountPtr(em); inf.visCPUs = PopCountPtr(vm);
     inf.engCores = inf.engCPUs; inf.visCores = inf.visCPUs;
     inf.active = (em != 0 && vm != 0 && inf.engCPUs >= need && inf.visCPUs >= 1);
@@ -2990,7 +2848,6 @@ static void LogCpuSplitOnce() {
   LogMsg(b);
 }
 
-// When the engine is not pinned, budget by all logical cores (0 = unlimited); the thread cap is still managed by ThreadsMax().
 static int EngThreadCPUs() { return 0; }
 
 static std::string CpuSplitStatusJson() {
@@ -3004,23 +2861,10 @@ static std::string CpuSplitStatusJson() {
 
 static bool ApplyEngineAffinity(HANDLE h) {
   if (!h) return false;
-  // Final conclusion after two rounds of measurement (do not flip again; see the 23:15 on-machine record below):
-  // an offline bench (affinity set via a PowerShell child process) once showed pinning engMask 15% faster, but that was measurement noise;
-  // on-machine log: pinned engMask (14 LP) = 644K nps, all-core free scheduling = 3392K nps (5x).
-  // drift between rounds); the on-machine log is the reliable convention.
-  // the Windows scheduler spreads threads by itself; recognition stays pinned to visMask + HIGH, so neither drags the other.
-  const CpuSplitInfo& c = CpuSplit();
+            const CpuSplitInfo& c = CpuSplit();
   if (!c.active) return false;
   LogCpuSplitOnce();
-  // Final conclusion after two rounds of measurement (do not flip again; see the 23:15 on-machine record below):
-  // same position, same 2000 ms: pinned Speed 644K / Node 1272K, unpinned 3392K / Node 6690K (5x).
-  // The offline bench's 'pinning faster' was measurement noise (affinity set from a PowerShell child and affected by power-wall
-  // Conclusion (same as 2026-10-17, do not flip again): the engine is fastest freely scheduled on all logical cores.
-  // Pinning only the recognition process is enough (it is the one that needs protection).
-  // The Windows scheduler already spreads threads across physical cores; narrowing the mask manually removes SMT's throughput compensation.
-  // the Windows scheduler spreads threads by itself; recognition stays pinned to visMask + HIGH, so neither drags the other.
-  // dropping to NORMAL makes the WebView2 render process effectively unusable.
-  SYSTEM_INFO si; GetNativeSystemInfo(&si);
+                  SYSTEM_INFO si; GetNativeSystemInfo(&si);
   DWORD_PTR all = (DWORD_PTR)si.dwActiveProcessorMask;
   if (!SetProcessAffinityMask(h, all)) {
     LogMsg("[cpu] 引擎解钉失败 err=" + std::to_string(GetLastError()));
@@ -3045,12 +2889,7 @@ static bool ApplyVisionAffinity(HANDLE h) {
 
 static std::atomic<bool> g_hostPinned{ false };
 static void CpuSplitPinHost() {
-  // Reserve at least 1 logical core for recognition
-  // Once pinned, GetNativeSystemInfo()/GetLogicalProcessorInformationEx() report only the 4 logical cores in the affinity mask
-  // location + stone reading' entirely to the vision service process (same path as the link window's auto board find); the host no longer
-  // 3) everything else goes to recognition
-  // The correct way to yield to the search thread is to raise the engine (ABOVE_NORMAL_PRIORITY_CLASS after spawn),
-  const CpuSplitInfo& c = CpuSplit();
+            const CpuSplitInfo& c = CpuSplit();
   if (!c.active) return;
   LogCpuSplitOnce();
   LogMsg("[cpu] 宿主不钉核（保持系统探测准确），识别独占 " + std::to_string(c.visCPUs) + " 逻辑核");
@@ -3081,14 +2920,6 @@ static LONG RegDword(HKEY root, const wchar_t* sub, const wchar_t* val, DWORD& o
   return r;
 }
 
-// Performance: the render process **stays HIGH_PRIORITY_CLASS**.
-// Lesson learned (do not change): lowering it to NORMAL made the page **completely silent** - the host could serve calc.html /
-// calc.css / calc.js but the render process made no further requests and never received {type:'ready'}
-// (log only 'main page still silent ... re-navigating'). The UI itself was fine (the same calc.js, decrypted, reached readySent=true
-// with zero exceptions in headless Edge). The priority here is more than a 'preference':
-// The correct way to yield to the search thread is to **raise the engine** (ABOVE_NORMAL_PRIORITY_CLASS after spawn),
-// not to lower the render process.
-// the 'Engine variant avx512vnni (native engine)' row refreshes in real time, no restart needed.
 static void BoostWebViewPriority() {
   HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snap == INVALID_HANDLE_VALUE) return;
@@ -3112,12 +2943,6 @@ static void BoostWebViewPriority() {
 
 static std::string g_inboxSeen;
 
-// Bookmarklet and browser drop-straight-into-history endpoint (kept: POST /history -> historyInbox).
-// 2026-12-05 (vulnerability scan hardening):
-// - only POST /history is accepted, every other path or method is 404;
-// - Content-Length and the running body size are capped at 2 MB (there used to be no cap and any page could POST an enormous body to exhaust memory);
-// - the client socket gets a 5 s receive timeout (so half-open connections cannot pin the receiving thread);
-// - the review program does not start this endpoint (history import belongs to the trainer only).
 static void HttpHistoryServer() {
   WSADATA wsd;
   if (WSAStartup(MAKEWORD(2, 2), &wsd) != 0) { LogMsg("[inbox] WSAStartup failed"); return; }
@@ -3225,9 +3050,6 @@ static void InboxFileWatcher() {
   }
 }
 
-// ---- Job object (KILL_ON_JOB_CLOSE) ----
-// Engine child processes are assigned to this Job via AssignProcessToJobObject: when the host exits (even if hard-killed) the kernel
-// reclaims them, leaving no orphan RapfiEngine processes.
 static void EnsureJob() {
   if (g_job) return;
   g_job = CreateJobObjectW(nullptr, nullptr);
@@ -3307,9 +3129,6 @@ static std::wstring AiMimeFor(const std::wstring& p) {
   return L"application/octet-stream";
 }
 
-// UI package (calc/ui.pak) quarantined by antivirus (user: 'some PCs get a 360 false positive and the app will not open'):
-// the host used to just 404 -> the user stared at a blank screen with no idea what happened.
-// A minimal built-in diagnostic page now writes 'file missing / quarantined / what to do' directly into the window.
 static const char* kUiMissingHtml =
   "<!doctype html><meta charset=\"utf-8\"><title>\xE7\x95\x8C\xE9\x9D\xA2\xE7\xBC\xBA\xE5\xA4\xB1</title>"
   "<style>html,body{height:100%;margin:0;background:#1b1f24;color:#e6edf3;"
@@ -3392,9 +3211,7 @@ class ResHandler : public Cb<ICoreWebView2WebResourceRequestedEventHandler> {
     std::vector<uint8_t> content;
     bool ok = false;
     const char* how = "none";
-    // Prefer the single ui.pak (binary container, see the ui_crypto.h header); still fall back to .enc,
-    // then to plain text (used when editing ui/ sources directly during development).
-    std::wstring enc = Join(UiDir(), path + L".enc");
+            std::wstring enc = Join(UiDir(), path + L".enc");
     if (gbCalcReadUiPak(Join(UiDir(), L"ui.pak"), WideToUtf8(path), content)) { ok = true; how = "pak"; }
     else if (FileExists(enc) && gbCalcReadEncFile(enc, content)) { ok = true; how = "enc"; }
     else if (FileExists(enc)) { how = "enc-decrypt-FAILED"; }
@@ -3407,8 +3224,7 @@ class ResHandler : public Cb<ICoreWebView2WebResourceRequestedEventHandler> {
     }
     if (!ok || content.empty()) {
       
-      // If calc.html cannot be served, show the built-in diagnostic page (a blank screen is the hardest to diagnose and looks like 'the app will not open').
-      if (path == L"calc.html") {
+            if (path == L"calc.html") {
         std::string page(kUiMissingHtml);
         LogMsg("[res] calc.html MISSING -> built-in notice page (ui.pak 被隔离/删除？)");
         RespondMem(args, 200, L"OK", L"text/html; charset=utf-8", L"Cache-Control", L"no-store",
@@ -3437,10 +3253,6 @@ static void LayoutWebView() {
   g_controller->put_Bounds(r);
 }
 
-// Forensics probe for a 'silent' main page: silence = the host served calc.html/css/js,
-// then the page sent no messages and never received ready. Two very different causes must be distinguished:
-// - replies exist => render process alive and JS running => stuck in boot() / chrome.webview missing;
-// - no replies => render process never came up (browser / GPU process problem).
 static const char* kSilentProbeJs =
     "(function(){try{return JSON.stringify({rs:document.readyState,"
     "cv:(window.chrome&&window.chrome.webview)?1:0,title:document.title,"
@@ -3467,13 +3279,6 @@ class EvalHandler : public Cb<ICoreWebView2ExecuteScriptCompletedHandler> {
   }
 };
 
-// The update link here is **no longer** tied to GB_SUITE_ENGINE.
-// This fork (desktop-connect) is the standalone trainer / link build; its build script defines /DGB_SUITE_ENGINE to get
-// the engine watchdog in host.cpp, so the old code also switched the update link to the three-piece bundle's
-// b016l4d3id / 55555; clicking Check Update then navigated to the **wrong installer**.
-// The link follows this fork's own identity only: link build = standalone trainer = b016l49aqj / 15
-// (matching UPDATE_URL / UPDATE_PWD in desktop-connect/ui/calc.js
-// and TRAINER_URL in tools/build-installer.js).
 static const char* kUpdateShareUrl = "https://wwbbj.lanzout.com/b016l49aqj";
 static const char* kUpdateSharePwd = "15";
 
@@ -4046,10 +3851,7 @@ static void OpenUpdateWindow(bool asSearch) {
   SetForegroundWindow(g_updHwnd);
 }
 
-// ================================================================ Engine-layer host callbacks
-// The **only** reverse dependency between engine_host.cpp and the host (small surface, easy to audit).
-static std::string SysInfoJson();   // Forward declaration: OnVariantChanged uses it before its definition (defined near line 4200).
-namespace eng {
+static std::string SysInfoJson();   namespace eng {
 namespace host {
 
 HANDLE Job() { return g_job; }
@@ -4061,9 +3863,6 @@ void ChildTracked(HANDLE h) { ChildTrack(h); }
 bool ApplyAffinity(HANDLE h) { return ApplyEngineAffinity(h); }
 void PinHostAway() { CpuSplitPinHost(); }
 void UnpinHost() { CpuSplitUnpinHost(); }
-// User preferences enter the host engine layer (THREAD_NUM / HASH_SIZE and clamping are there).
-// 'Engine variant avx512vnni (native engine)' row refreshes in real time, no restart needed.
-// The overlay (top-level popup) sits above the WebView and cannot simply be removed - wait 300 ms for the page to finish
 void OnVariantChanged() { PostToPage(SysInfoJson()); }
 
 int PhysCores() { return PhysCoreCount(); }
@@ -4074,12 +3873,6 @@ long long TotalPhysKB() { return (long long)MemTotalMB() * 1024; }
 }  // namespace host
 }  // namespace eng
 
-// Remember micro-operations too (user request): closing the app after placing only a few stones, or a hard kill, must restore state.
-// localStorage flush timing is up to Chromium (a killed process may not flush) and cannot be atomic.
-// The host provides stateSave/stateLoad: temp file + FlushFileBuffers +
-// MoveFileExW(REPLACE_EXISTING|WRITE_THROUGH), so any interruption leaves only a 'complete old file' or
-// a 'complete new file', never half a JSON; a bad file is validated and safely discarded by the page.
-// Extract the **raw object substring** of "data":{...} from the whole message (with brace matching and string escapes handled),
 static std::wstring StateDir() {
   std::wstring d;
   wchar_t b[MAX_PATH] = {0};
@@ -4092,8 +3885,6 @@ static std::wstring StateDir() {
 }
 static std::wstring StateFile() { return Join(StateDir(), L"state.json"); }
 
-// without deserialize+reserialize, so no field can be lost.
-// Micro-state persistence / read-back at startup (user: 'remember micro-operations too').
 static std::string JsonObjAfter(const std::string& s, const char* key) {
   size_t p = s.find(key);
   if (p == std::string::npos) return "";
@@ -4161,9 +3952,7 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     if (FAILED(e->get_WebMessageAsJson(&raw)) || !raw) return S_OK;
      std::string s = WideToUtf8(raw);
      CoTaskMemFree(raw);
-     // 2026-12-05 (vulnerability scan): accept messages only from the built-in UI origin. The message bridge can trigger
-     // file writes, program launches and other host capabilities, so it must never be reachable from a remote page that was navigated to by accident.
-     LPWSTR src = nullptr;
+               LPWSTR src = nullptr;
      if (SUCCEEDED(e->get_Source(&src)) && src) {
        std::wstring su(src);
        CoTaskMemFree(src);
@@ -4174,10 +3963,7 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
      }
      LogMsg("[msg] " + s.substr(0, 200));
 
-    // The page sends the whole data object; the host writes it as-is (atomic replace) and returns it as-is on read;
-    // version and validity are checked by the page, and a bad file is safely discarded with an empty board fallback.
-    // Engine call-layer rebuild: the page sends one op (ask/stop/caps/config);
-    if (s.find("\"stateSave\"") != std::string::npos) {
+                if (s.find("\"stateSave\"") != std::string::npos) {
       std::string obj = JsonObjAfter(s, "\"data\":");
       bool ok = WriteStateAtomic(obj);
       if (!ok) LogMsg("[state] 写入失败（保留上一份完整文件）");
@@ -4190,15 +3976,11 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
 
-    // all protocol orchestration and parsing lives in the host (engine_host.cpp), the only parser.
-    // After config (including an engine variant switch), immediately re-push sysInfo so the ISA card's variant row refreshes live.
-    if (s.find("\"engine\"") != std::string::npos && s.find("\"op\":") != std::string::npos) {
+            if (s.find("\"engine\"") != std::string::npos && s.find("\"op\":") != std::string::npos) {
       std::string op = JsonStrAfter(s, "\"op\":");
       int id = JsonIntAfter(s, "\"id\":");
       eng::HandleOp(op, id, s, false);
-      // User preferences enter the host engine layer (THREAD_NUM / HASH_SIZE and clamping are there).
-      // Signal from the page that 'the first frame has rendered' (user: no blank fill on startup).
-      if (op == "config") PostToPage(SysInfoJson());
+                  if (op == "config") PostToPage(SysInfoJson());
       return S_OK;
     }
     if (s.find("\"engineConfig\"") != std::string::npos) {
@@ -4207,8 +3989,7 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       bool cfgChanged = (t != g_threads || h != g_hashMB);
       g_threads = t; g_hashMB = h;
       LogMsg("[ai] engineConfig threads=" + std::to_string(t) + " hashMB=" + std::to_string(h) + " (in-page)");
-      // The overlay (top-level popup) sits above the WebView and cannot simply be removed - wait 300 ms for the page to finish
-      eng::SetUserPrefs(t, h);
+            eng::SetUserPrefs(t, h);
       if (cfgChanged || g_linkCfgSeen == 0) {
         g_linkCfgSeen = 1;
         PostToLinkPageSoon(std::string("{\"type\":\"engineCfg\",\"threads\":") +
@@ -4217,13 +3998,9 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
 
-    // the last bits of boot work (drawer / fonts / dashboard first frame), then remove it to reveal the complete UI.
-    // Keep the overlay in place; the page sends painted when the first frame is drawn, then remove it (600 ms fallback for a lost message).
-    // Keep the overlay in place; the page sends painted when the first frame is drawn, then remove it (600 ms fallback for a lost message).
-    if (s.find("\"painted\"") != std::string::npos) {
+                if (s.find("\"painted\"") != std::string::npos) {
       if (!g_mainPageShown) {
-        // Settings / review windows are not prewarmed here: that happens after the main UI is visible, and the review window is queued
-        if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerRevealFallback, 1200, nullptr);
+                if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerRevealFallback, 1200, nullptr);
         LogBoot("UI FIRST FRAME");
         if (g_hwnd && IsWindow(g_hwnd))
           SetTimer(g_hwnd, kMainTimerRevealSettle, kMainRevealSettleMs, nullptr);
@@ -4245,13 +4022,10 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       KillTimer(g_hwnd, kMainTimerReload);
       LogBoot("PAGE READY");
       LogMsg("[ui] main page ready - splash stays until the first UI frame is painted");
-      // [{"name":"...","recog":{"interval":..,...},"ts":1690000000000}, ...].
-      SetTimer(g_hwnd, kMainTimerRevealFallback, 600, nullptr);
+            SetTimer(g_hwnd, kMainTimerRevealFallback, 600, nullptr);
       
       SetTimer(g_hwnd, kMainTimerHook, 50, nullptr);
-      // Rule changes did not switch rules and evaluate correctly (user report):
-      // the main window sends {type:'linkCfgSync', rule:N} on a rule change (see sel_rule.onchange /
-      return S_OK;
+                  return S_OK;
     }
     
     if (s.find("uiTheme") != std::string::npos) {
@@ -4360,12 +4134,7 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
     
-    // setLinkMode), but MsgHandler had **no such branch** - the message was silently swallowed, the link window
-    // never learned the rule change and kept computing balance/eval under the old rule. Forward it here:
-    // the link page's calc.js receives it and runs lkBridgeRule() -> highlight + BS.rule sync -> bridge.js clears the TT and recomputes.
-    // Chart window title follows the UI language (English UI shows an English title)
-    // Review main window -> detached chart window: forward the whole snapshot verbatim (the chart window only draws and sends control commands back)
-    if (s.find("\"linkCfgSync\"") != std::string::npos) {
+                        if (s.find("\"linkCfgSync\"") != std::string::npos) {
       std::string payload = s;
       size_t p = payload.find('{');
       if (p != std::string::npos) payload = payload.substr(p);
@@ -4424,14 +4193,12 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
 
-    // ---- Batch analysis section: tsv / folder / Analyze history ----
-    if (s.find("\"chartTitle\"") != std::string::npos) {
+        if (s.find("\"chartTitle\"") != std::string::npos) {
       if (g_rvcHwnd && IsWindow(g_rvcHwnd))
         SetWindowTextW(g_rvcHwnd, kRvcTitle);
       return S_OK;
     }
-    // Batch analysis: the code input reads the system clipboard (navigator.clipboard is refused when the WebView loses focus)
-    if (s.find("\"chartSync\"") != std::string::npos) {
+        if (s.find("\"chartSync\"") != std::string::npos) {
       g_chartSnap = s;
       if (g_rvcHwnd && g_rvcPageReady) PostToChartPage(s);
       return S_OK;
@@ -4463,7 +4230,10 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
 
-    // Use the latest and most scientific rendering for the WebView render process (user request):
+        if (s.find("\"saveJson\"") != std::string::npos) {
+      SaveJsonFromPage(s, g_hwnd);
+      return S_OK;
+    }
     if (s.find("\"saveTsv\"") != std::string::npos) {
       TsvSaveResult r = SaveTsvFromPage(s, g_hwnd);
       PostToPage(std::string("{\"type\":\"tsvSaved\",\"ok\":") + (r.ok ? "true" : "false") +
@@ -4489,8 +4259,7 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       BatchHistorySave(s);
       return S_OK;
     }
-    // the old code unconditionally deleted Cache / Code Cache / GPUCache / ShaderCache on **every launch**.
-    if (s.find("\"batchClipWatchOn\"") != std::string::npos) {
+        if (s.find("\"batchClipWatchOn\"") != std::string::npos) {
       StartClipWatch();
       return S_OK;
     }
@@ -4562,12 +4331,6 @@ static long long DirSizeRecursive(const std::wstring& dir) {
   return sum;
 }
 
-// Use the latest and most scientific rendering for the WebView render process (user request):
-// the old code unconditionally deleted Cache / Code Cache / GPUCache / ShaderCache on **every launch**.
-// That was a textbook anti-pattern: without Code Cache the whole calc.js (320 KB) is re-parsed/recompiled;
-// without GPUCache + ShaderCache the GPU process rebuilds its shader cache every time;
-// at best the first screen is slow, at worst the GPU process fails and falls back to software rendering. Clean **by size threshold**:
-// only clear once the cache exceeds 96 MB (so long-term use cannot grow without bound); normal launches keep the hot cache.
 static const long long kCachePurgeMinBytes = 96LL * 1024 * 1024;
 static void ClearWebViewCache(const std::wstring& udf, const char* when) {
   if (udf.empty()) return;
@@ -4575,9 +4338,7 @@ static void ClearWebViewCache(const std::wstring& udf, const char* when) {
     L"Cache", L"Code Cache", L"GPUCache", L"ShaderCache", L"VideoDecodeStats",
     L"blob_storage", L"Service Worker\\CacheStorage", L"Service Worker\\ScriptCache",
   };
-  // 2026-12-05: the real layout is <udf>\EBWebView\Default\<cache> (some cache folders sit under
-  // <udf>\EBWebView\<cache>). Only <udf>\Cache used to be checked, so 0 MB matched and nothing was ever cleaned.
-  const std::wstring roots[] = {
+      const std::wstring roots[] = {
     Join(Join(udf, L"EBWebView"), L"Default"),
     Join(udf, L"EBWebView"),
   };
@@ -4685,8 +4446,7 @@ static std::string SysInfoJson() {
   }
 
   o += ",\"variant\":" + JsonQuote(ec.variant);
-  // Fastest variant measured on this machine (auto-bench cache, empty = not measured) - the ISA card labels it 'measured fastest'
-  o += ",\"variantBench\":" + JsonQuote(ec.benchVariant);
+    o += ",\"variantBench\":" + JsonQuote(ec.benchVariant);
   o += ",\"native\":" + std::string(ec.available ? "true" : "false");
 
   o += "}";
@@ -4710,8 +4470,7 @@ static std::string SysMemJson() {
 // host handshake: CPU/engine capability snapshot shared by the main page and the settings page
 static std::string HostHandshakeJson() {
   eng::Caps ec = eng::GetCaps();
-  // Switched to string concatenation (the old fixed 640-byte snprintf would truncate into invalid JSON when fields were added).
-  int phys = PhysCoreCount();
+    int phys = PhysCoreCount();
   int logi = CpuCount();
 
   std::string o = "{\"type\":\"host\"";
@@ -4722,15 +4481,11 @@ static std::string HostHandshakeJson() {
   o += ",\"memMB\":" + std::to_string(MemTotalMB());
   o += ",\"memAvailMB\":" + std::to_string(MemAvailMB());
   o += std::string(",\"native\":") + (ec.available ? "true" : "false");
-  // User thread / hash preferences are sent with the handshake; the page treats the host as the only source of truth (0 = unset)
-  o += ",\"userThreads\":" + std::to_string(ec.userThreads);
+    o += ",\"userThreads\":" + std::to_string(ec.userThreads);
   o += ",\"userHashMB\":" + std::to_string(ec.userHashMB);
   o += ",\"variant\":" + JsonQuote(ec.variant);
   o += ",\"cpuName\":" + JsonQuote(CpuName());
-  // CPU ISA capabilities are sent with the host handshake (user: 'cannot switch engine variant manually'):
-  // previously the page could only use `engine caps` (which requires waiting for engine probe/smoke, 3-8 s) and often got nothing =>
-  // the variant drop-down only ever showed 'Auto'. The host message is sent right after page ready, so it arrives synchronously.
-  o += std::string(",\"sse\":") + (ec.hasSSE ? "true" : "false");
+        o += std::string(",\"sse\":") + (ec.hasSSE ? "true" : "false");
   o += std::string(",\"avx2\":") + (ec.hasAVX2 ? "true" : "false");
   o += std::string(",\"avx512\":") + (ec.hasAVX512 ? "true" : "false");
   o += std::string(",\"avx512vnni\":") + (ec.hasAVX512VNNI ? "true" : "false");
@@ -4756,10 +4511,7 @@ class DomHandler : public Cb<ICoreWebView2DOMContentLoadedEventHandler> {
     PostToPage(SysInfoJson());   
     
     if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerSysMem, kSysMemIntervalMs, nullptr);
-    // Preload settings-window resources along with the main UI at startup (user request):
-    // move prewarming to after the main UI is visible (StartBootPrewarm / kMainTimerPrewarmAll): creating it at DOM-ready
-    // kept the host UI thread busy ~0.9 s, delaying the splash fade timer and visibly slowing startup.
-    LogBoot("dom content loaded");
+                LogBoot("dom content loaded");
     FireTestHooks();
     return S_OK;
   }
@@ -4818,10 +4570,7 @@ static void FireTestHooks() {
     LogMsg("[ai] test hook: asked the page to run the AI-vs-AI self-play walkthrough");
   }
 
-  // Link-chain E2E test hook, no real game window needed:
-  // GB_TEST_OPEN_LINK=1: open the link window after a delay, and once the page is ready inject 'I am Black + a synthetic 4B4W scan frame',
-  // exercising the full chain analyze -> engine ack -> engineOut push -> recommended move.
-  memset(tv, 0, sizeof(tv));
+        memset(tv, 0, sizeof(tv));
   if (GetEnvironmentVariableA("GB_TEST_OPEN_LINK", tv, sizeof(tv)) && tv[0] == '1') {
     UINT delayMs = 2500;
     char dv[16] = {0};
@@ -4833,9 +4582,7 @@ static void FireTestHooks() {
     }
   }
 
-  // Persistence regression hook: inject JS into the main page (for scenarios only verifiable on a real machine, e.g. 'change a
-  // drop-down -> restart -> value persists'). Only active when GB_TEST_EVAL is set, zero cost in normal startup.
-  {
+      {
     char ev[2048] = {0};
     if (GetEnvironmentVariableA("GB_TEST_EVAL", ev, sizeof(ev)) && ev[0] && g_webview) {
       g_webview->ExecuteScript(Utf8ToWide(ev).c_str(), nullptr);
@@ -4884,8 +4631,7 @@ class NavHandler : public Cb<ICoreWebView2NavigationCompletedEventHandler> {
   }
 };
 
-static void RecoverMainWebView();   // Declared after EnvHandler
-
+static void RecoverMainWebView();   
 class ProcFailHandler : public Cb<ICoreWebView2ProcessFailedEventHandler> {
  public:
   explicit ProcFailHandler(std::wstring url) : url_(std::move(url)) {}
@@ -4893,10 +4639,7 @@ class ProcFailHandler : public Cb<ICoreWebView2ProcessFailedEventHandler> {
     COREWEBVIEW2_PROCESS_FAILED_KIND k = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
     if (e) e->get_ProcessFailedKind(&k);
     if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
-      // Measured cause: the review program killed the shared msedgewebview2.exe on exit, so the trainer's window stayed but its page went white.
-      // Once the browser process is gone the old WebView cannot be re-navigated: the main-window timer takes over
-      // and rebuilds the environment plus controller (RecoverMainWebView).
-      LogMsg("[wv2] browser process exited - scheduling full controller rebuild");
+                        LogMsg("[wv2] browser process exited - scheduling full controller rebuild");
       g_wvFailKind.store((int)k);
       if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerRecoverWv, 300, nullptr);
       return S_OK;
@@ -4941,7 +4684,6 @@ static void SetupUiServing(ICoreWebView2* wv, const char* tag) {
   wv->add_ProcessFailed(new ProcFailHandler(base), &ptok);
 }
 
-// (Forward declaration: defined before EnvHandler but used inside CtlHandler)
 static void HardenWebviewSettings(ICoreWebView2* wv, const char* tag);
 
 class CtlHandler : public Cb<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler> {
@@ -4949,9 +4691,7 @@ class CtlHandler : public Cb<ICoreWebView2CreateCoreWebView2ControllerCompletedH
   HRESULT STDMETHODCALLTYPE Invoke(HRESULT hr, ICoreWebView2Controller* ctl) override {
     if (FAILED(hr) || !ctl) {
       LogMsg("[wv2] controller creation failed");
-      // On some machines the browser process has not fully exited / the user-data dir is briefly locked, and controller creation fails.
-      // The old code simply gave up = permanent splash, looking like 'the app will not open'. Now retry automatically three times.
-      static int s_retry = 0;
+                  static int s_retry = 0;
       if (s_retry < 3 && g_hwnd && IsWindow(g_hwnd)) {
         s_retry++;
         LogMsg("[wv2] retry controller creation #" + std::to_string(s_retry) + "/3 in 1.2s");
@@ -4988,7 +4728,7 @@ class CtlHandler : public Cb<ICoreWebView2CreateCoreWebView2ControllerCompletedH
 #endif
       LogBoot("controller ready");
 #ifdef GB_REVIEW_APP
-      /* Review and analyze: the main window goes straight to the review-analysis page (no history / recite-review chooser) */
+      
       g_webview->Navigate(MainNavUrl(UiBaseUrl("rva").c_str()).c_str());
       LogMsg("[wv2] navigated to " + WideToUtf8(MainNavUrl(UiBaseUrl("rva").c_str())));
 #else
@@ -4998,37 +4738,20 @@ class CtlHandler : public Cb<ICoreWebView2CreateCoreWebView2ControllerCompletedH
     }
     
     SetWebviewBg(ctl, g_uiBg);
-    // Do not flash multiple logos / black or white screens / blank fill on startup (user request):
-    // no longer hide the WebView waiting for the first frame: it is visible immediately and composites in the background,
-    // with a native splash overlay on top. When the page is ready the overlay is removed and the final UI is already underneath
-    // => no 'theme-color blank window' in between (hide->show would wait 70-230 ms for the compositor's first frame).
-    if (GbPageSplashMode()) {
-      // Experiment: transparent WebView + in-page #boot splash, no popup overlay (compositor never occluded, cheapest frame chase).
-      SetWebviewBgTransparent(ctl);
+                    if (GbPageSplashMode()) {
+            SetWebviewBgTransparent(ctl);
       LayoutWebView();
       ctl->put_IsVisible(TRUE);
       LogMsg("[ui] page-splash mode (transparent webview, no popup cover)");
       return S_OK;
     }
-    ctl->put_IsVisible(FALSE);      // Do not reveal the base color at creation (the overlay covers it immediately)
-    LayoutWebView();
+    ctl->put_IsVisible(FALSE);          LayoutWebView();
     ShowSplashLayer();
     ctl->put_IsVisible(TRUE);
     return S_OK;
   }
 };
 
-// Use the latest and most scientific rendering for the WebView render process (user request):
-// three WebView2 switches for 'scientific rendering / no throttling'. Passing nullptr as the third argument to
-// CreateCoreWebView2EnvironmentWithOptions used to mean pure Chromium defaults - the worst possible set for desktop apps:
-// (1) occluded/minimized windows are treated as occluded/backgrounded, the render process is deprioritized and timers
-// are throttled to 1 Hz or frozen. The main window is often covered by the link-select / recognition / review windows;
-// once bridge.js's 60 ms polling or waitForMove's 5 ms polling is throttled, the engine may be computing but
-// the page cannot read its output = the user's 'engine will not connect / no evaluation' report.
-// (2) canvas curves / board use software raster, so the UI visibly drops frames when the engine saturates the CPU.
-// Explicitly disable throttling, enable GPU raster + zero-copy, and disable Windows native occlusion computation (it pauses
-// frame submission for covered windows, a pure negative for a layout with overlay windows over the main window).
-// The GB_WV2_ARGS environment variable can override the whole set (diagnostics), or GB_WV2_ARGS_EXTRA to append.
 static std::wstring GbWv2BrowserArgs() {
   auto getenvW = [](const char* n) -> std::wstring {
     char b[2048] = {0};
@@ -5036,19 +4759,10 @@ static std::wstring GbWv2BrowserArgs() {
     return (n2 > 0 && n2 < sizeof(b)) ? Utf8ToWide(std::string(b, n2)) : std::wstring();
   };
   std::wstring over = getenvW("GB_WV2_ARGS");
-  // GB_WV2_ARGS=none => explicitly 'no extra arguments' (diagnostics; an empty value would be treated as unset on Windows)
-  if (_wcsicmp(over.c_str(), L"none") == 0) return L"";
+    if (_wcsicmp(over.c_str(), L"none") == 0) return L"";
   if (!over.empty()) return over;
-  // Note: Chromium honors only the **last** --enable-features / --disable-features, so each kind appears once
-  // (combine multiple features with commas).
-  std::wstring a =
-      L"--disable-background-timer-throttling"          // setInterval/setTimeout not throttled
-      L" --disable-backgrounding-occluded-windows"      // keep normal priority even when occluded
-      L" --disable-renderer-backgrounding"              // no render-priority drop in background/occluded state
-      L" --disable-features=CalculateNativeWinOcclusion"; // do not pause frame submission when occluded
-  // Low-end machines (<8 GB RAM or <4 physical/logical cores) do not force GPU raster / zero-copy / OOP canvas:
-  // on old integrated GPUs and drivers these experimental paths can slow or even hang the first UI; Chromium defaults are safer.
-  {
+      std::wstring a =
+      L"--disable-background-timer-throttling"                L" --disable-backgrounding-occluded-windows"            L" --disable-renderer-backgrounding"                    L" --disable-features=CalculateNativeWinOcclusion";       {
     MEMORYSTATUSEX ms = {}; ms.dwLength = sizeof(ms);
     SYSTEM_INFO si = {};
     GetSystemInfo(&si);
@@ -5056,14 +4770,9 @@ static std::wstring GbWv2BrowserArgs() {
     if (GlobalMemoryStatusEx(&ms))
       lowRes = (ms.ullTotalPhys < (8ull << 30)) || (si.dwNumberOfProcessors < 4);
     if (!lowRes)
-      a += L" --enable-gpu-rasterization"               // GPU raster (smoother board / curves)
-           L" --enable-zero-copy"                       // zero-copy composition
-           L" --enable-features=CanvasOopRasterization"; // canvas uses out-of-process raster
-  }
+      a += L" --enable-gpu-rasterization"                          L" --enable-zero-copy"                                  L" --enable-features=CanvasOopRasterization";   }
   a +=
-      // Startup slimming: disable the first-run wizard, background component updates/sync/crash reporting and other cold-start work
-      // unrelated to the UI. On low-end machines / mechanical disks these background tasks visibly slow the first screen.
-      L" --no-first-run --no-default-browser-check"
+                  L" --no-first-run --no-default-browser-check"
       L" --disable-background-networking --disable-component-update --disable-sync"
       L" --disable-default-apps --disable-breakpad --disable-crash-reporter"
       L" --metrics-recording-only --disable-domain-reliability"
@@ -5073,9 +4782,6 @@ static std::wstring GbWv2BrowserArgs() {
   return a;
 }
 
-// Minimal ICoreWebView2EnvironmentOptions implementation (only used to inject AdditionalBrowserArguments).
-// TargetCompatibleBrowserVersion must be **lower** than the installed runtime: too high makes environment creation fail
-// outright (no UI at all); too low merely means 'do not exclude any installed runtime'.
 class EnvOptions : public ICoreWebView2EnvironmentOptions {
  public:
   explicit EnvOptions(std::wstring args) : m_args(std::move(args)) {}
@@ -5128,10 +4834,6 @@ class EnvOptions : public ICoreWebView2EnvironmentOptions {
   std::wstring m_args;
 };
 
-// ---- WebView2 safety and stability rails ---------------------------------------------------------
-// 2026-12-05 (vulnerability scan): the app window may only load the built-in UI (https://gbcalc.test/).
-// Otherwise any accidental navigation (an external link, an injection) would hand chrome.webview's message bridge
-// to a remote page, which could then call the host's file write and program launch interfaces. This is rejected in NavigationStarting.
 class NavGuardHandler : public Cb<ICoreWebView2NavigationStartingEventHandler> {
  public:
   HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
@@ -5153,8 +4855,6 @@ class NavGuardHandler : public Cb<ICoreWebView2NavigationStartingEventHandler> {
   }
 };
 
-// window.open and target=_blank: WebView2 would open a window without UI (carrying the same message bridge).
-// Mark them all as handled; external links go to the system browser and built-in pages (never reached in HOST mode) are ignored.
 class NewWinGuardHandler : public Cb<ICoreWebView2NewWindowRequestedEventHandler> {
  public:
   HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,
@@ -5176,19 +4876,13 @@ class NewWinGuardHandler : public Cb<ICoreWebView2NewWindowRequestedEventHandler
   }
 };
 
-// Apply to every WebView2: unify 'disable unneeded built-in UI/interactions + keep an engineering scale convention'.
-// Only add items that **do not change existing interactions**: status bar, context menu, zoom, pinch, swipe navigation, autofill,
-// file drag-and-drop, built-in error page. Deliberately **leave** AreBrowserAcceleratorKeysEnabled alone (disabling it would also kill
-// Ctrl+C, removing the keyboard path for the Copy Code button).
 static void HardenWebviewSettings(ICoreWebView2* wv, const char* tag) {
   if (!wv) return;
   ICoreWebView2Settings* st = nullptr;
   if (FAILED(wv->get_Settings(&st)) || !st) return;
   st->put_IsStatusBarEnabled(FALSE);
   st->put_AreDefaultContextMenusEnabled(FALSE);
-  // Built-in developer tools are disabled, so F12 and Ctrl+Shift+I cannot be used to edit the page and then call the host's file write API.
-  // Editing shortcuts such as Ctrl+C and Ctrl+V are unaffected (AreBrowserAcceleratorKeysEnabled stays at its default).
-  st->put_AreDevToolsEnabled(FALSE);
+      st->put_AreDevToolsEnabled(FALSE);
   ICoreWebView2Settings3* st3 = nullptr;
   if (SUCCEEDED(st->QueryInterface(__uuidof(ICoreWebView2Settings3), (void**)&st3)) && st3) {
     st3->put_IsZoomControlEnabled(FALSE);
@@ -5225,9 +4919,7 @@ class EnvHandler : public Cb<ICoreWebView2CreateCoreWebView2EnvironmentCompleted
     if (FAILED(hr) || !env) {
       char hrbuf[24] = {0};
       sprintf_s(hrbuf, "0x%08X", (unsigned)hr);
-      // Safety fallback: on some old-driver / enterprise-policy machines custom browser args make environment creation fail asynchronously.
-      // Retry once with Chromium defaults first, to avoid 'runtime installed but app will not open'.
-      if (m_allowFallback) {
+                  if (m_allowFallback) {
         LogMsg(std::string("[wv2] env create with args failed hr=") + hrbuf +
                " -> retry with defaults");
         HRESULT hr2 = CreateCoreWebView2EnvironmentWithOptions(
@@ -5236,12 +4928,7 @@ class EnvHandler : public Cb<ICoreWebView2CreateCoreWebView2EnvironmentCompleted
         sprintf_s(hrbuf, "0x%08X", (unsigned)hr2);
       }
       LogMsg(std::string("[wv2] environment creation failed - is WebView2 Runtime installed? hr=") + hrbuf);
-      // Ensure it runs properly on other machines too (Windows 10 or later, user request):
-      // the old code wrote one log line and returned - on a machine without the WebView2 runtime
-      // (stripped Win10 / LTSC / Edge never installed), the user saw a blank dead window with no idea what
-      // happened or how to fix it; clicking No in the installer to skip the runtime check also lands here. Show an explicit
-      // bilingual hint plus a one-click link to the official download page (same link as the MeterGomokuLink.iss installer).
-      static const wchar_t* kUrl = L"https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+                                    static const wchar_t* kUrl = L"https://go.microsoft.com/fwlink/p/?LinkId=2124703";
       std::wstring msg =
           L"本软件需要「Microsoft Edge WebView2 运行时」。\n"
           L"Windows 11 及绝大多数 Windows 10 已随 Edge 预装，本机未检测到。\n\n"
@@ -5260,9 +4947,7 @@ class EnvHandler : public Cb<ICoreWebView2CreateCoreWebView2EnvironmentCompleted
     g_env = env;
     env->AddRef();
     LogBoot("wv2 env ready");
-    // Record the WebView2 runtime version actually in use in the log ('latest and most scientific rendering'
-    // must be verifiable: the log shows the render engine version directly instead of guessing).
-    {
+            {
       LPWSTR bv = nullptr;
       if (SUCCEEDED(env->get_BrowserVersionString(&bv)) && bv) {
         LogMsg("[wv2] runtime " + WideToUtf8(bv));
@@ -5277,10 +4962,6 @@ class EnvHandler : public Cb<ICoreWebView2CreateCoreWebView2EnvironmentCompleted
   bool m_allowFallback;
 };
 
-// 2026-12-05 (stability fix): self-healing after the WebView2 process fails as a whole.
-// Measured cause: the review program's exit killed the msedgewebview2.exe shared by both, leaving the trainer window
-// with a permanently white page and no recovery path. User data folders are now isolated and WebView2 processes are no longer killed;
-// this is the last line: a renderer or GPU exit triggers Reload, a browser-process exit rebuilds the environment and controller.
 static void RecoverMainWebView() {
   if (!g_hwnd || !IsWindow(g_hwnd)) return;
   int kind = g_wvFailKind.exchange(-1);
@@ -5366,7 +5047,6 @@ static void SaveUiPrefs(const std::string& s) {
 // which Chromium commits lazily (~5s) while the app terminates the WebView2 child on exit,
 // so the write was lost (observed: set 5 -> restart read back 3). engineConfig reaches the
 // host synchronously, so writing here bypasses that async commit entirely.
-// Persist point for the link Recognition Params overlay (single source of truth). Same rationale as
 // EnginePrefFile: the host gets the message synchronously, so writing here beats the page's
 // lazily-committed localStorage. Format: `interval|gray|blackOff|whiteOff|blackPct|whitePct`.
 static std::wstring LinkRecogPrefFile() {
@@ -5378,8 +5058,7 @@ static std::wstring LinkRecogPrefFile() {
 static void ClampLinkRecog(int& interval, int& gray, int& blackOff, int& whiteOff,
                            int& blackPct, int& whitePct) {
   auto clamp = [](int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); };
-  interval = clamp(interval, 40, 2000);   // Sync interval (ms): lower bound 40 to avoid busy looping
-  gray     = clamp(gray, 0, 255);
+  interval = clamp(interval, 40, 2000);     gray     = clamp(gray, 0, 255);
   blackOff = clamp(blackOff, 0, 255);
   whiteOff = clamp(whiteOff, 0, 255);
   blackPct = clamp(blackPct, 0, 100);
@@ -5428,15 +5107,6 @@ static void SaveLinkRecogPrefs() {
   fclose(f);
 }
 
-// Save-list for link Recognition Params (user: up to 50 entries), of the form
-// [{"name":"...","recog":{"interval":..,...},"ts":1690000000000}, ...].
-// Windows' window-opening animation scales the main window from 0.85x to 100% (~250 ms). The splash overlay
-// the EnginePrefFile comment), so the host is again the **single authority** on disk:
-// - the page sends the whole JSON package only on Save / Delete / Undo (linkRecogSlots); the host writes it verbatim;
-// - when the link window is ready the host fills the package back into the page.
-// The host **does not parse** the package: the page builds it with JSON.stringify and reads it with JSON.parse; C++ only checks
-// 'is an array, reasonable size', avoiding a JSON parser (quotes/backslashes in names round-trip via JSON escaping).
-// Corrupt or hand-edited into something else
 static std::wstring LinkRecogSlotsFile() {
   wchar_t tmp[MAX_PATH] = {0};
   GetTempPathW(MAX_PATH, tmp);
@@ -5452,8 +5122,7 @@ static std::string ReadLinkRecogSlots() {
   while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
   fclose(f);
   size_t p = out.find_first_not_of(" \r\n\t");
-  if (p == std::string::npos || out[p] != '[') return std::string("[]");   // Startup splash / multiple logos (user request):
-  return out;
+  if (p == std::string::npos || out[p] != '[') return std::string("[]");     return out;
 }
 
 static void WriteLinkRecogSlots(const std::string& blob) {
@@ -5472,20 +5141,12 @@ static void ApplyDarkTitleBar(HWND h, bool dark) {
   }
 }
 
-// Windows' window-opening animation scales the main window from 0.85x to 100% (~250 ms). The splash overlay
-// Windows' window-opening animation scales the main window from 0.85x to 100% (about 250 ms). The splash overlay
-// with no popup layer needed over the WebView (and no 200-400 ms frame chase after occlusion).
-// "Meter Gomoku" stacked on itself (what the user called "several logos loading"), with a frame of plain background in between.
-// Disable the DWM transition at open time (avoid the '0.85x main window + half splash' double logo / white flash);
 static void DisableDwmTransitions(HWND h) {
   if (!h || !IsWindow(h)) return;
   BOOL on = TRUE;
   DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &on, sizeof(on));
 }
 
-// but maximize/minimize also need system animation, so re-enable the transition once the window is really visible.
-// Restore with a one-shot thread timer to avoid each window hanging its own WM_TIMER branch.
-// Fully transparent default background (alpha=0): before WebView draws anything, the host's GDI-painted branded splash
 static void EnableDwmTransitions(HWND h) {
   if (!h || !IsWindow(h)) return;
   BOOL off = FALSE;
@@ -5513,9 +5174,6 @@ static void SetWebviewBg(ICoreWebView2Controller* ctl, COLORREF c) {
   c2->Release();
 }
 
-// shows straight through - so 'host splash -> page #boot splash' is a pixel-perfect handoff,
-// with no popup layer needed over the WebView (and no 200-400 ms frame chase after occlusion).
-// another 300 ms and remove the popup => the screen goes directly 'splash -> complete UI' with no blank transition.
 static void SetWebviewBgTransparent(ICoreWebView2Controller* ctl) {
   if (!ctl) return;
   ICoreWebView2Controller2* c2 = nullptr;
@@ -5525,7 +5183,6 @@ static void SetWebviewBgTransparent(ICoreWebView2Controller* ctl) {
   c2->Release();
 }
 
-// Remove the top-level popup overlay: the WebView underneath has stayed visible (occlusion disabled) and the first frame is drawn,
 static bool GbPageSplashMode() {
   char b[8] = {0};
   return GetEnvironmentVariableA("GB_SPLASH_PAGE", b, sizeof(b)) && b[0] == '1';
@@ -5538,14 +5195,10 @@ static void RevealMainPage() {
     KillTimer(g_hwnd, kMainTimerRevealSettle);
     KillTimer(g_hwnd, kMainTimerRevealFallback);
   }
-  // so this is a direct 'splash -> complete UI' switch with no blank screen in between.
-  // With an overlay, prewarming is scheduled by FinishSplashLayer after the fade (moving it to the fade start would compete with DWM
-  HideSplashLayer();
+      HideSplashLayer();
   if (g_controller) g_controller->put_IsVisible(TRUE);
   if (g_hwnd && IsWindow(g_hwnd)) InvalidateRect(g_hwnd, nullptr, TRUE);
-  // and slow the settings page). Only when there is no overlay (creation failed / diagnostics) schedule it directly here.
-  // No multiple logos / black or white screens / blank fill on startup (user request):
-  if (!g_splashLayer && g_hwnd && IsWindow(g_hwnd))
+      if (!g_splashLayer && g_hwnd && IsWindow(g_hwnd))
     SetTimer(g_hwnd, kMainTimerPrewarmAll, kMainPrewarmDelayMs, nullptr);
 }
 
@@ -5630,26 +5283,15 @@ static void PaintSplash(HWND h, bool pageShown, const wchar_t* brand) {
   EndPaint(h, &ps);
 }
 
-// right after WebView2 creation the window has only DefaultBackgroundColor (the theme color); it needs the render process's
-// first frame to have content - that gap is the user's 'blank fill'.
-// Use a **top-level popup** (owner = main window) painting the branded splash above the WebView:
-// the WebView is visible from creation and composites normally (native occlusion disabled via
-// --disable-features=CalculateNativeWinOcclusion); after the page's first frame (painted), wait
-// another 300 ms and remove the popup => the screen goes directly 'splash -> complete UI' with no blank transition.
-// alpha down to 0 (~230 ms) and only then destroy the window.
 static LRESULT CALLBACK SplashLayerProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   switch (m) {
     case WM_CREATE:
-      DisableDwmTransitions(h);                   // Fill the theme color ourselves to avoid a flash of the system brush
-      return 0;
+      DisableDwmTransitions(h);                         return 0;
     case WM_ERASEBKGND:
-      return 1;                                  // Paints the same splash as the host window
-    case WM_PAINT:
-      PaintSplash(h, false, kBrandName);          // Mouse hits pass through to the main window (the overlay only paints)
-      return 0;
+      return 1;                                      case WM_PAINT:
+      PaintSplash(h, false, kBrandName);                return 0;
     case WM_NCHITTEST:
-      return HTTRANSPARENT;                       // The overlay is a **top-level popup (owner = main window)**, not a child window - measured: WebView2 content is drawn
-    case WM_MOUSEACTIVATE:
+      return HTTRANSPARENT;                           case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
     case WM_GETDLGCODE:
       return DLGC_STATIC;
@@ -5659,8 +5301,6 @@ static LRESULT CALLBACK SplashLayerProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   return DefWindowProcW(h, m, w, l);
 }
 
-// by the DWM compositor directly into the main window's client area and covers any GDI child window; only a top-level window sits above it.
-// Inserted after the main window = directly above it (an owner popup does not jump in front of other apps).
 static void SplashLayerPlace() {
   if (!g_splashLayer || !IsWindow(g_splashLayer) || !g_hwnd || !IsWindow(g_hwnd)) return;
   RECT cr;
@@ -5668,8 +5308,7 @@ static void SplashLayerPlace() {
   if (cr.right <= 0 || cr.bottom <= 0) return;
   POINT pt = { cr.left, cr.top };
   ClientToScreen(g_hwnd, &pt);
-  // WS_EX_NOACTIVATE: no focus steal; WS_EX_TOOLWINDOW: absent from taskbar/Alt+Tab;
-  SetWindowPos(g_splashLayer, g_hwnd, pt.x, pt.y, cr.right - cr.left, cr.bottom - cr.top,
+    SetWindowPos(g_splashLayer, g_hwnd, pt.x, pt.y, cr.right - cr.left, cr.bottom - cr.top,
                SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
@@ -5696,10 +5335,7 @@ static void ShowSplashLayer() {
   }
   POINT pt = { 0, 0 };
   ClientToScreen(g_hwnd, &pt);
-  // WS_EX_LAYERED: allows alpha fade on removal (smooth splash-to-first-frame handoff, no blank screen).
-  // Mouse passes through via WM_NCHITTEST -> HTTRANSPARENT to the main window (the overlay only paints).
-  // Paint immediately, not on the next WM_PAINT
-  g_splashLayer = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
+        g_splashLayer = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
                                   L"GbSplashLayer", L"",
                                   WS_POPUP | WS_VISIBLE,
                                   pt.x, pt.y, rc.right, rc.bottom,
@@ -5708,18 +5344,11 @@ static void ShowSplashLayer() {
   g_splashAlpha = 255;
   SetLayeredWindowAttributes(g_splashLayer, 0, (BYTE)g_splashAlpha, LWA_ALPHA);
   SplashLayerPlace();
-  UpdateWindow(g_splashLayer);                     // Periodically confirm during startup that it still sits just above the main window's client area (handles moves/resizes/z-order changes)
-  // No blank fill on startup (user request):
-  if (g_hwnd && IsWindow(g_hwnd))
+  UpdateWindow(g_splashLayer);                         if (g_hwnd && IsWindow(g_hwnd))
     SetTimer(g_hwnd, kMainTimerSplashTop, kMainSplashTopIntervalMs, nullptr);
   LogMsg("[ui] splash layer on (top-level popup above the webview)");
 }
 
-// overlay removal is not an immediate DestroyWindow: first stop the 'stick to main window' timer, then let WM_TIMER step
-// alpha down to 0 (~230 ms) and only then destroy the window.
-// Fade end = main UI fully exposed. Give the compositor another 120 ms, then start settings-window prewarming
-// late; removing instantly would show a brief theme-color blank after the branded splash disappears.
-// Destroy the overlay only when the fade has finished (alpha=0).
 static void HideSplashLayer() {
   if (g_hwnd && IsWindow(g_hwnd)) KillTimer(g_hwnd, kMainTimerSplashTop);
   if (!g_splashLayer || !IsWindow(g_splashLayer)) { g_splashLayer = nullptr; return; }
@@ -5729,17 +5358,13 @@ static void HideSplashLayer() {
   LogMsg("[ui] splash layer fading out");
 }
 
-// After the splash is removed, re-enable DWM transitions -> maximize/minimize have system animation
 static void FinishSplashLayer() {
   if (g_hwnd && IsWindow(g_hwnd)) KillTimer(g_hwnd, kMainTimerSplashFade);
   if (g_splashLayer && IsWindow(g_splashLayer)) DestroyWindow(g_splashLayer);
   g_splashLayer = nullptr;
   g_splashAlpha = 255;
   LogMsg("[ui] splash layer off");
-  EnableTransitionsSoon(g_hwnd);   // Fade end = main UI fully exposed. Give the compositor another 120 ms, then start settings-window prewarming
-  // back to the original 304x712 before the height increase. Entering Recognition Params leaves only 'params + mini board' (button row / stat bar /
-  // Like the settings window: a prewarmed window shown with ShowWindow must not replay DWM's 'grow + semi-transparent' opening animation
-  if (g_hwnd && IsWindow(g_hwnd))
+  EnableTransitionsSoon(g_hwnd);         if (g_hwnd && IsWindow(g_hwnd))
     SetTimer(g_hwnd, kMainTimerPrewarmAll, kMainPrewarmDelayMs, nullptr);
 }
 
@@ -6010,8 +5635,7 @@ static void CreateReviewWindow() {
   g_rvCreating = true;
   g_rvShown = false;
   g_rvPageReady = false;
-  // The user closes the detached window -> the main window restores chart/log; on full review exit no message is sent
-  DisableDwmTransitions(g_rvHwnd);
+    DisableDwmTransitions(g_rvHwnd);
   LogMsg("[rv] review window created (independent top-level window)");
   LogMsg("[rv] window kept hidden until the page reports ready (no black flash)");
   g_env->CreateCoreWebView2Controller(g_rvHwnd, new RvCtlHandler());
@@ -6126,8 +5750,7 @@ static LRESULT CALLBACK RvcWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       g_rvcShown = false;
       g_rvcPending.clear();
       LogMsg("[rvc] chart window destroyed");
-      // Only show the window after the page is ready, and tell the main window to collapse the chart / log areas
-      if (!g_rvcClosingAll && g_hwnd && IsWindow(g_hwnd))
+            if (!g_rvcClosingAll && g_hwnd && IsWindow(g_hwnd))
         PostToPage("{\"type\":\"chartClosed\"}");
       g_rvcClosingAll = false;
       return 0;
@@ -6156,8 +5779,7 @@ class RvcMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
         PostToChartPage(p);
       }
       if (!g_chartSnap.empty()) PostToChartPage(g_chartSnap);
-      // Control segment / slider change -> the main review page applies it and sends back a fresh snapshot
-      ShowChartWindow();
+            ShowChartWindow();
       if (g_hwnd && IsWindow(g_hwnd)) PostToPage("{\"type\":\"chartReady\"}");
       return S_OK;
     }
@@ -6169,8 +5791,7 @@ class RvcMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
     if (s.find("\"chartCmd\"") != std::string::npos) {
-      // Show the splash first so a click gets immediate feedback
-      if (g_hwnd && IsWindow(g_hwnd)) PostToPage(s);
+            if (g_hwnd && IsWindow(g_hwnd)) PostToPage(s);
       return S_OK;
     }
     if (s.find("\"closeChart\"") != std::string::npos) {
@@ -6257,8 +5878,7 @@ static void CreateChartWindow() {
   g_rvcShown = false;
   g_rvcPageReady = false;
   DisableDwmTransitions(g_rvcHwnd);
-  ShowChartWindow();  // On the same thread: destroy directly so it disappears together with the main window on exit
-  LogMsg("[rvc] chart window created");
+  ShowChartWindow();    LogMsg("[rvc] chart window created");
   g_env->CreateCoreWebView2Controller(g_rvcHwnd, new RvcCtlHandler());
 }
 static void OpenChartWindow() {
@@ -6274,8 +5894,7 @@ static void OpenChartWindow() {
 static void CloseChartWindow() {
   if (!g_rvcHwnd) return;
   g_rvcClosingAll = true;
-  DestroyWindow(g_rvcHwnd);  // Fill the host-persisted Recognition Params back into the recognition page (the page's own localStorage is unreliable;
-}
+  DestroyWindow(g_rvcHwnd);  }
 
 static const wchar_t* kVisCls = L"GbCalcVis";
 static const wchar_t* kVisTitle = L"识图 · Gomoku Vision";
@@ -6410,9 +6029,7 @@ class VisMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
         PostToVisPage(p);
       }
       ShowVisWindow();
-      // the host is the single authority - same convention as linkRecog).
-      // Recognition window 'Recognition Params' sends a message whenever a value changes -
-      PostToVisPage("{\"type\":\"visRecog\",\"recog\":" + VisRecogJson() + "}");
+                  PostToVisPage("{\"type\":\"visRecog\",\"recog\":" + VisRecogJson() + "}");
       return S_OK;
     }
     
@@ -6421,11 +6038,7 @@ class VisMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
     
-    // the host writes the value into the 'effective params' **and persists it** (single authority: closing and reopening does not
-    // revert to defaults, same as linkRecogPreview). The next 'auto-snap board' uses the new thresholds for the vision service.
-    // Note this must be checked before "visRecognize": the two message strings cannot contain each other, order is just insurance.
-    // Direct settings-page post (called only on the UI thread: in the outbox timer)
-    if (s.find("\"visRecogPreview\"") != std::string::npos) {
+                    if (s.find("\"visRecogPreview\"") != std::string::npos) {
       int gr = JsonIntAfter(s, "\"gray_offset\":");    if (gr < 0) gr = g_visRcGray.load();
       int bo = JsonIntAfter(s, "\"black_offset\":");   if (bo < 0) bo = g_visRcBlackOff.load();
       int wo = JsonIntAfter(s, "\"white_offset\":");   if (wo < 0) wo = g_visRcWhiteOff.load();
@@ -6611,7 +6224,6 @@ static void PostToLinkPageSoon(const std::string& json) {
   OutboxPush(g_outboxLink, json);     
   if (g_hwnd && IsWindow(g_hwnd)) PostMessageW(g_hwnd, kMsgFlushOutbox, 0, 0);
 }
-// Opening the link window no longer changes the main window (user request):
 static void PostToSetPage(const std::string& json) {
   if (!g_setWebview) return;
   std::wstring w = Utf8ToWide(json);
@@ -6658,9 +6270,6 @@ static void SetLinkBackground(const std::string& hex) {
   c2->Release();
 }
 
-// Opening the link window no longer changes the main window (user request):
-// the link window opens at its own position/size only.
-// Rollback (user: 'board-finding algorithm should follow the version from around 23:00 yesterday'):
 
 static HWND g_fsWnd = nullptr;                 
 static RECT g_fsRect = {0, 0, 0, 0};           
@@ -7368,11 +6977,7 @@ static void LselApplyRegion(HWND h) {
   GetWindowRect(h, &wr);
   int top = wr.top + LSEL_TITLE_H;
   if (wr.right - wr.left < 120 || wr.bottom - top < 120) return;
-  // a small frame (< 1/3 screen) almost certainly does not cover the whole board - switch to 'auto find board' so the scan area expands
-  // to the full screen and then tightens to +/-0.6 grid (auto stays on; later manual frames use the same path). This was added at 10-12
-  // 22:09, part of the 23:00 behavior; this round's change removed it - a regression - now restored as-is.
-  // Rollback: when re-framing with 'auto' on, first run a full-screen board find so the frame tightens onto the board,
-  {
+          {
     int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
     if ((wr.right - wr.left) < sw / 3 || (wr.bottom - top) < sh / 3) {
       g_lselAuto = true;
@@ -7639,9 +7244,7 @@ static void StartLinkFrame() {
     y = wa.top + (wa.bottom - wa.top - h) / 2;
   }
   LselOpenAt(x, y, w, h);
-  // instead of scanning the previous stale region. Also part of the 23:00 behavior (added 10-12 22:09).
-  // Final convention (user: 'use yesterday's board-finding logic, today's stone-reading logic,
-  if (g_lselAuto) {
+      if (g_lselAuto) {
     LselSetAutoScanRegion();
     StartLinkScanLoop();
     LogMsg("[link] frame reopened with auto on -> fullscreen board-search");
@@ -7767,13 +7370,7 @@ static void LinkScanTick() {
     }
   }
   if (!excl.empty()) body += ",\"exclude\":[" + excl + "]";
-  // restore the six recognition parameters'):
-  // **location = custom** (findBoardRects + refineGrid; vision sync does not take over Hough board finding, see gbscreen.cpp
-  // comment 'location only via custom'); **stone reading = sync algorithm** (readStonesSync / syncCellInfo, from an expert).
-  // So here we must send algo=sync + six parameters (the five thresholds plus interval),
-  // and vision's ScanDirect() sees useSync != nullptr => uses only sync's black/white stone decision.
-  // `reader=` tells us which stone-reading algorithm is actually running -
-  {
+              {
     char sb[256];
     snprintf(sb, sizeof(sb),
              ",\"algo\":\"sync\",\"recog\":{\"gray_offset\":%d,\"black_offset\":%d,"
@@ -7812,11 +7409,7 @@ static void LinkScanTick() {
     if (pB != std::string::npos) blkS = resp.substr(pB, 80);
     size_t pW = resp.find("\"white\"");
     if (pW != std::string::npos) whtS = resp.substr(pW, 80);
-    // the vision sync branch writes diag.sync=true (gbsync.cpp); custom stone reading does not write this key.
-    // `read/cells/hit` are measured metrics of change detection (frame fingerprint + per-cell signature cache):
-    // hit=1 -> whole frame unchanged, no cell recomputed; cells=cells read/reused; read=stone-reading time in ms.
-    // Non-locked scan period is driven by the Recognition Params' Sync Interval (locked branch stays 50 ms)
-    const char* reader = (resp.find("\"sync\": true") != std::string::npos ||
+                    const char* reader = (resp.find("\"sync\": true") != std::string::npos ||
                           resp.find("\"sync\":true") != std::string::npos) ? "sync" : "adaptive";
     int rMs = JsonIntAfter(resp, "sync_read_ms");
     int cRead = JsonIntAfter(resp, "sync_cells_read");
@@ -8131,8 +7724,7 @@ static void StartLinkScanLoop() {
         else if (!g_lselAuto &&
                  (g_scanRegion.right > g_scanRegion.left &&
                   g_scanRegion.bottom > g_scanRegion.top))
-          period = g_syncInterval.load();   // WebView2's TryGetWebMessageAsString only succeeds for messages sent as **strings** (the page must postMessage(JSON.stringify(o))).
-        
+          period = g_syncInterval.load();           
         else if (g_linkMissStreak.load() >= 3) period = 1000;
         
         else if (g_lselAuto) period = 150;
@@ -8456,14 +8048,8 @@ class LinkMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       if (SUCCEEDED(e->TryGetWebMessageAsString(&raw2)) && raw2) {
         std::string t = WideToUtf8(raw2);
         CoTaskMemFree(raw2);
-        // If the page posts an object (postMessage({...})), this gets an empty string => the whole { } branch below is skipped
-        // => the message is **silently dropped**. Measured incident: bridge.js's bridgeDiag was dropped this way,
-        // so none of the 15 diagnostic points such as LINK_EVAL_FAIL reached the log.
-        // Fallback: when t is empty use the AsJson form (s) - in that case it is exactly clean JSON object text.
-        //   LINK_ACK_TIMEOUT / LINK_ENG_STATUS / LINK_BOOT_GUARD / LINK_TT_RESET /
-        // Engine channel: ask/stop/caps/config are forwarded verbatim to the host engine layer (acks/ticks are pushed back to the link page)
-        // Fill the host-persisted Recognition Params back into the link page overlay (page localStorage unreliable)
-        if (t.empty() && !s.empty() && s[0] == '{') t = s;
+                                        //   LINK_ACK_TIMEOUT / LINK_ENG_STATUS / LINK_BOOT_GUARD / LINK_TT_RESET /
+                        if (t.empty() && !s.empty() && s[0] == '{') t = s;
         if (!t.empty() && t[0] == '{') {
           
           if (t.find("\"type\":\"autodrop\"") != std::string::npos) {
@@ -8482,8 +8068,7 @@ class LinkMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
             return S_OK;
           }
           
-          // The 'Load' drawer the user asked for: fill the whole host-persisted save-list package back.
-          if (t.find("\"engine\"") != std::string::npos && t.find("\"op\":") != std::string::npos) {
+                    if (t.find("\"engine\"") != std::string::npos && t.find("\"op\":") != std::string::npos) {
             std::string op = JsonStrAfter(t, "\"op\":");
             int id = JsonIntAfter(t, "\"id\":");
             eng::HandleOp(op, id, t, true);
@@ -8594,11 +8179,8 @@ class LinkMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
         g_linkPending.clear();
         PostToLinkPage(p);
       }
-      // Window title bar etc. come from the host; here we only move JSON, the page parses it with JSON.parse.
-      PostToLinkPage("{\"type\":\"linkRecog\",\"recog\":" + LinkRecogJson() + "}");
-      // Revision (user: 'clicking Recognition Params swaps the buttons above the board for the parameters' and
-      // 'adjustments must update recognition in real time'): Recognition Params changed from a small floating window to
-      PostToLinkPage("{\"type\":\"linkRecogSlots\",\"json\":" + JsonQuote(ReadLinkRecogSlots()) + "}");
+            PostToLinkPage("{\"type\":\"linkRecog\",\"recog\":" + LinkRecogJson() + "}");
+                  PostToLinkPage("{\"type\":\"linkRecogSlots\",\"json\":" + JsonQuote(ReadLinkRecogSlots()) + "}");
       LogMsg("[link] recog slots backfilled: " + std::to_string(ReadLinkRecogSlots().size()) + " bytes");
       ShowLinkWindow();
       return S_OK;
@@ -8609,18 +8191,7 @@ class LinkMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
     
-    // **in-place editing + live linkage**.
-    // linkRecogPreview: any slider/number-box change sends one message - the host writes the value into effective params
-    // **and persists it**, then wakes the scan loop. The next scan reads stones with the new thresholds -> the mini board under the link
-    // window reflects the live recognition effect.
-    // Fix (user: 'parameter persistence in link mode was broken; after closing and reopening the app the params reverted
-    // to defaults'): previews used **not** to persist, so dragging a slider and closing the app meant the next launch read the last
-    // 'applied' set (or factory defaults) - it looked like 'the adjustment was wasted'. Now previews persist too: the copy on disk is always
-    // the one in effect on screen, so exit/power loss cannot revert. (File is ~17 bytes; the page also debounces 120 ms.)
-    // linkRecogCancel: the page sends 'the values as they were when opened' again - the host writes them back to effective params and
-    // persists them too (cancel = return to the last applied set, which should already be the copy on disk).
-    // linkRecogCfg (Apply): write to disk (single authority) + fill back into the page (old logic).
-    auto lkApplyRecog = [](const std::string& js, bool persist) {
+                                                auto lkApplyRecog = [](const std::string& js, bool persist) {
       int iv = JsonIntAfter(js, "\"interval\":");        if (iv < 0) iv = g_syncInterval.load();
       int gr = JsonIntAfter(js, "\"gray_offset\":");     if (gr < 0) gr = g_syncGray.load();
       int bo = JsonIntAfter(js, "\"black_offset\":");    if (bo < 0) bo = g_syncBlackOff.load();
@@ -8635,18 +8206,9 @@ class LinkMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       g_syncBlackPct.store(bp);
       g_syncWhitePct.store(wp);
       if (persist) SaveLinkRecogPrefs();
-      g_linkRescanSoon.store(true);      // Immediately rescan once with the new thresholds (locked-state 50 ms cadence)
-      g_linkFastLeft.store(3);           // The next few beats also use the fast cadence so the real-time effect is observable
-    };
+      g_linkRescanSoon.store(true);            g_linkFastLeft.store(3);               };
 
-    // The 'Save / Load' the user asked for: the page sends the whole save-list JSON package -> written to disk verbatim.
-    // Payload has the form {"type":"linkRecogSlots","json":"[{\"name\":...},...]"}; JsonStrAfter's
-    // unescaping rules are the inverse of JSON.stringify's escaping, so the package round-trips verbatim
-    // (including quotes/backslashes in names). The host does not parse the content, only checks 'is an array + reasonable size'.
-    // This branch must come before the linkRecog* branches below: if a save happens to be named 'linkRecogCfg',
-    // that substring appears in the JSON package and a later branch would treat the save-list as an Apply-Params message.
-    // Conversely, the other three message kinds here (Preview / Cancel / Cfg) never contain "linkRecogSlots", so no side effects.
-    if (s.find("\"linkRecogSlots\"") != std::string::npos) {
+                                if (s.find("\"linkRecogSlots\"") != std::string::npos) {
       std::string blob = JsonStrAfter(s, "\"json\":");
       size_t bp = blob.find_first_not_of(" \r\n\t");
       if (bp != std::string::npos && blob[bp] == '[' && blob.size() <= 64 * 1024) {
@@ -8659,19 +8221,16 @@ class LinkMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     }
 
     if (s.find("\"linkRecogPreview\"") != std::string::npos) {
-      lkApplyRecog(s, true);            // Persist previews too (see comment above)
-      LogMsg("[link] recog live: " + LinkRecogJson());
+      lkApplyRecog(s, true);                  LogMsg("[link] recog live: " + LinkRecogJson());
       return S_OK;
     }
 
     if (s.find("\"linkRecogCancel\"") != std::string::npos) {
-      lkApplyRecog(s, true);            // Persist the restored copy too
-      LogMsg("[link] recog reverted to: " + LinkRecogJson());
+      lkApplyRecog(s, true);                  LogMsg("[link] recog reverted to: " + LinkRecogJson());
       return S_OK;
     }
 
-    // Link Recognition Params 'Apply' -> host writes to disk (single authority) + fills back into the page
-    if (s.find("\"linkRecogCfg\"") != std::string::npos) {
+        if (s.find("\"linkRecogCfg\"") != std::string::npos) {
       lkApplyRecog(s, true);
       PostToLinkPage("{\"type\":\"linkRecog\",\"recog\":" + LinkRecogJson() + "}");
       LogMsg("[link] recog cfg applied: " + LinkRecogJson());
@@ -8805,10 +8364,7 @@ static void CreateLinkWindow() {
   RECT work = { 0, 0, 0, 0 };
   SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
   
-  // Second revision (user: 'restore the link window to its previous size'): back to the original 304x712 before the height increase.
-  // Review UI copy (zh / en). All static labels + dynamic hints go through here; the zh / EN key in Settings or the dock switches at any time.
-  // status line collapsed), so the original height is enough.
-  const int kLinkCssW = 304, kLinkCssH = 712;
+        const int kLinkCssW = 304, kLinkCssH = 712;
   if (g_hwnd) {
     
     cw = GbPx(g_hwnd, kLinkCssW); ch = GbPx(g_hwnd, kLinkCssH);   
@@ -8968,8 +8524,7 @@ static void SetWinDesiredRect(RECT* out) {
   RECT mr = { 0, 0, 0, 0 };
   if (g_hwnd) GetWindowRect(g_hwnd, &mr);
 
-  // Wide rectangle (like Windows Settings): width = original 410 x 1.3, height = original 663 x 0.6
-  int cw = GbPx(g_hwnd, 533), ch = GbPx(g_hwnd, 398);   // per-monitor DPI of the main window
+    int cw = GbPx(g_hwnd, 533), ch = GbPx(g_hwnd, 398);   // per-monitor DPI of the main window
   GbClampToWorkArea(g_hwnd, cw, ch);
 
   RECT work = { 0, 0, 0, 0 };
@@ -9015,10 +8570,7 @@ static LRESULT CALLBACK SetWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       }
       break;                     // DefWindowProc performs the actual minimize
     case WM_CLOSE:
-      // Settings window must reopen instantly (user request):
-      // Close = hide, not destroy: the prewarmed WebView / page state stays, so clicking Settings again
-      // with ShowWindow appears immediately; real destruction happens only at process exit.
-      ShowWindow(h, SW_HIDE);
+                        ShowWindow(h, SW_HIDE);
       LogMsg("[set] hidden (prewarmed resources kept for instant reopen)");
       return 0;
     case WM_DESTROY:
@@ -9046,9 +8598,7 @@ class SetMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     if (s.find("\"ready\"") != std::string::npos) {
       g_setPageReady = true;
       RevealSetPage();
-      // Settings page is ready - only now is the review window prewarmed (serially, do not let two hidden WebViews
-      // compete for render-process startup). Leave another 400 ms for the settings page to composite its first frame.
-      ScheduleRvPrewarm(kBootRvPrewarmDelayMs);
+                  ScheduleRvPrewarm(kBootRvPrewarmDelayMs);
       LogMsg("[set] page ready - review prewarm queued");
       // engine handshake for the settings page too: the threads/hash selects need the
       // real option lists (threadsMax / RAM-aware hash cap)
@@ -9109,7 +8659,7 @@ class SetCtlHandler : public Cb<ICoreWebView2CreateCoreWebView2ControllerComplet
     if (!g_setWebview) return S_OK;
     g_setWebview->AddRef();
 #ifdef GB_REVIEW_APP
-    /* 'Other Settings' of Review and analyze: the same Settings window, but the page knows to collapse the Game / Card-Display sections */
+    
     HardenWebviewSettings(g_setWebview, "setrva");
     SetupUiServing(g_setWebview, "setrva");
 #else
@@ -9124,9 +8674,7 @@ class SetCtlHandler : public Cb<ICoreWebView2CreateCoreWebView2ControllerComplet
     g_setWebview->Navigate(UiBaseUrl("set").c_str());
 #endif
     SetWebviewBg(ctl, g_uiBg);
-    // Same as the main window: the Settings page is prewarmed in a hidden window and the WebView is not shown until the page is ready,
-    // so even if the user opens Settings very early they see only the host's branded splash.
-    ctl->put_IsVisible(FALSE);
+            ctl->put_IsVisible(FALSE);
     LayoutSetWebView();
     // the client rect can still be empty this early: force one deferred layout pass
     PostMessageW(g_setHwnd, WM_SIZE, 0, 0);
@@ -9164,11 +8712,7 @@ static void CreateSetWindow() {
   g_setCreating = true;
   g_setPageReady = false;
   ApplyDarkTitleBar(g_setHwnd, g_uiDark);
-  // Settings window also flashes (user request):
-  // Windows' window-opening animation scales the Settings window from ~0.85x to 100%, and during the animation the window is **semi-transparent**
-  // - the first-frame screenshot showed the desktop / main window through it, looking like a badly drawn flash (then it becomes
-  // the complete Settings page). Like the main window / splash overlay, disable the DWM transition: the first ShowWindow frame is the final UI.
-  DisableDwmTransitions(g_setHwnd);
+          DisableDwmTransitions(g_setHwnd);
   LogMsg("[set] window created " + std::to_string(d.right - d.left) + "x" +
          std::to_string(d.bottom - d.top));
   g_env->CreateCoreWebView2Controller(g_setHwnd, new SetCtlHandler());
@@ -9180,8 +8724,7 @@ static void OpenSetWindow() {
   }
   if (g_setHwnd) {
     if (IsIconic(g_setHwnd)) ShowWindow(g_setHwnd, SW_RESTORE);
-    // A prewarmed page shown directly with ShowWindow is the final UI (close only hides; the WebView is never destroyed)
-    if (g_setPageReady) RevealSetPage();
+        if (g_setPageReady) RevealSetPage();
     ShowWindow(g_setHwnd, SW_SHOWNORMAL);
     SetForegroundWindow(g_setHwnd);
     EnableTransitionsSoon(g_setHwnd);
@@ -9201,21 +8744,14 @@ static void OpenSetWindow() {
   }
 }
 
-// Preload Settings resources at startup without slowing the splash handoff (user request):
-// prewarming begins only after the main UI's first frame is visible (fade end + 120 ms): the Settings window first navigates in a hidden window.
-// The review window is **queued** after the Settings window (created at settings-ready + 400 ms): building two hidden WebViews at once
-// makes two render processes compete for startup, and the Settings page takes 2.5 s to be ready - clicking Settings then shows
-// the Settings window's own splash. Queueing lets Settings take resources first, so clicking Settings is still just a ShowWindow.
 static void StartBootPrewarm() {
   if (g_bootPrewarmStarted) return;
   g_bootPrewarmStarted = true;
 #ifdef GB_REVIEW_APP
-  /* The standalone Review Analysis edition has no Settings / review / recognition windows - no hidden WebView prewarming at all */
+  
   return;
 #endif
-  // Low-end machines no longer silently create two hidden WebViews (each with a render process): that made the first few seconds after
-  // the first screen CPU/memory heavy and clicking the board felt laggy. Settings / review windows are created on demand instead.
-  {
+      {
     MEMORYSTATUSEX ms = {}; ms.dwLength = sizeof(ms);
     SYSTEM_INFO si = {};
     GetSystemInfo(&si);
@@ -9227,10 +8763,7 @@ static void StartBootPrewarm() {
   }
   CreateSetWindow();
   if (!g_setHwnd && g_hwnd && IsWindow(g_hwnd))
-    SetTimer(g_hwnd, kMainTimerPrewarmSet, 1500, nullptr);    // Retry on fallback when the environment is not ready
-  // If the Settings page never becomes ready (page error), do not hold the review window forever; 6 s is enough for Settings to settle,
-  // unlike 2.6 s which could steal the render process half a second before Settings was ready.
-  ScheduleRvPrewarm(6000);
+    SetTimer(g_hwnd, kMainTimerPrewarmSet, 1500, nullptr);          ScheduleRvPrewarm(6000);
   LogMsg("[ui] boot prewarm started (settings page first, review after it)");
 }
 
@@ -9258,16 +8791,13 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_SIZE:
       LayoutWebView();
-      // The overlay (top-level popup) follows the client area and stays just above the main window
-      SplashLayerPlace();
+            SplashLayerPlace();
       return 0;
     case WM_ACTIVATE:
-      // Re-stick on activate/restore (a top-level owner popup cannot be covered by WebView2's child windows)
-      if (LOWORD(w) != WA_INACTIVE) SplashLayerPlace();
+            if (LOWORD(w) != WA_INACTIVE) SplashLayerPlace();
       break;
     case WM_MOVE:
-      // When the main window moves, the splash overlay moves with its client area
-      SplashLayerPlace();
+            SplashLayerPlace();
       return 0;
     case kMsgFlushOutbox:
       
@@ -9298,8 +8828,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
       }
       if (w == kMainTimerSplashTop) {
-        // Periodically confirm during startup that the splash overlay still sits just above the main window's client area
-        if (!g_mainPageShown && g_splashLayer && IsWindow(g_splashLayer))
+                if (!g_mainPageShown && g_splashLayer && IsWindow(g_splashLayer))
           SplashLayerPlace();
         else
           KillTimer(h, kMainTimerSplashTop);
@@ -9314,8 +8843,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
       }
       if (w == kMainTimerSplashFade) {
-        // Splash -> UI alpha fade: drop one step every 16 ms, destroy the overlay only at 0.
-        if (!g_splashLayer || !IsWindow(g_splashLayer)) {
+                if (!g_splashLayer || !IsWindow(g_splashLayer)) {
           KillTimer(h, kMainTimerSplashFade);
           g_splashLayer = nullptr;
           return 0;
@@ -9326,15 +8854,12 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
       }
       if (w == kMainTimerRevealSettle) {
-        // After painted, the page was given time to finish the heavy tail of boot: removing the overlay now reveals the complete UI directly.
-        KillTimer(h, kMainTimerRevealSettle);
+                KillTimer(h, kMainTimerRevealSettle);
         if (!g_mainPageShown) RevealMainPage();
         return 0;
       }
       if (w == kMainTimerPrewarmAll) {
-        // Splash fade has finished and the main UI is visible - only now start Settings-window prewarming (the review window is
-        // queued after the Settings page is ready, see StartBootPrewarm / kBootRvPrewarmDelayMs).
-        KillTimer(h, kMainTimerPrewarmAll);
+                        KillTimer(h, kMainTimerPrewarmAll);
         StartBootPrewarm();
         return 0;
       }
@@ -9352,9 +8877,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       if (w == kMainTimerReload) {
         KillTimer(h, kMainTimerReload);
         if (g_mainPageShown) return 0;
-        // Gather evidence before self-healing - every time we see silence, log one line about 'is the render process alive at all'.
-        // This is the key step that turned 'about half of random silences' into a locatable problem (before there was only 'still silent').
-        if (g_webview) g_webview->ExecuteScript(Utf8ToWide(kSilentProbeJs).c_str(), new MainProbeHandler());
+                        if (g_webview) g_webview->ExecuteScript(Utf8ToWide(kSilentProbeJs).c_str(), new MainProbeHandler());
         if (g_mainReloads < 2 && g_webview) {
           g_mainReloads++;
           LogMsg("[ui] main page still silent - re-navigating (self heal #" +
@@ -9367,11 +8890,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           SetTimer(h, kMainTimerReload, 8000, nullptr);
           return 0;
         }
-        // Two re-navigations with no reply => switch render processes (rebuild the WebView2 controller).
-        // Measured: when the page is silent the render process can be completely dead (probe gets no reply), so re-navigation
-        // cannot recover it; only rebuilding the controller gets a fresh render process. The old code called
-        // RevealMainPage() here => the user saw a permanent white screen (the product-level risk that went into the backlog).
-        if (g_mainCtrlRebuilds < 2 && g_env && g_hwnd) {
+                                        if (g_mainCtrlRebuilds < 2 && g_env && g_hwnd) {
           g_mainCtrlRebuilds++;
           LogMsg("[ui] 页面始终无 ready ⇒ 重建 WebView2 控制器（换渲染进程）#" +
                  std::to_string(g_mainCtrlRebuilds) + "/2");
@@ -9463,8 +8982,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
       }
 
-      // Two timers for the link-chain E2E test hook.
-      if (w == kMainTimerTestLink) {
+            if (w == kMainTimerTestLink) {
         KillTimer(h, kMainTimerTestLink);
         LogMsg("[test] GB_TEST_OPEN_LINK: opening link window");
         OpenLinkWindow();
@@ -9477,9 +8995,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           SetTimer(h, kMainTimerTestLinkScan, 2000, nullptr);
           return 0;
         }
-        // I am Black + a synthetic 4B4W scan frame (Black first, no five) -> trigger the real analyze chain.
-        // setSide is a toggle: if a previous session persisted side=0, sending once would actually cancel it - send twice to guarantee Black.
-        PostToLinkPageSoon("{\"type\":\"setSide\",\"v\":0}");
+                        PostToLinkPageSoon("{\"type\":\"setSide\",\"v\":0}");
         PostToLinkPageSoon("{\"type\":\"setSide\",\"v\":0}");
         std::string fake =
           "{\"type\":\"scan\",\"data\":{\"ok\":true,\"found\":true,\"size\":15,"
@@ -9489,27 +9005,16 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           "\"white\":[{\"x\":7,\"y\":8},{\"x\":8,\"y\":9},{\"x\":9,\"y\":7},{\"x\":10,\"y\":10}]}}";
         PostToLinkPageSoon(fake);
         LogMsg("[test] link fake scan posted (4B4W, side=black)");
-        // Link-window persistence regression hook - the link window's card pinning / layout can only be verified here.
-        {
+                {
           char lev[2048] = {0};
           if (GetEnvironmentVariableA("GB_TEST_EVAL_LINK", lev, sizeof(lev)) && lev[0] && g_linkWebview) {
             g_linkWebview->ExecuteScript(Utf8ToWide(lev).c_str(), nullptr);
             LogMsg("[test] GB_TEST_EVAL_LINK injected (" + std::to_string(strlen(lev)) + " chars)");
           }
         }
-        // Regression probe (GB_TEST_LINK_PROBE=1):
-        // (1) at 6 s inject an empty-board frame (several frames to pass STABLE_FRAMES/emptyStreak)
-        // -> expect log LINK_TT_RESET reason=empty-board
-        // (2) at 16 s inject linkCfgSync into the **main page** (simulate a rule change in the main UI)
-        // -> expect host forwarding + link page LINK_TT_RESET reason=rule-change ...
-        // These two are exactly the user reports 'empty board must clear the TT' and 'changing rules cannot switch and evaluate smoothly'.
-        char pv2[8] = {0};
+                                                        char pv2[8] = {0};
         if (GetEnvironmentVariableA("GB_TEST_LINK_PROBE", pv2, sizeof(pv2)) && pv2[0] == '1') {
-          // Order fix: **first** switch the rule while the board is still non-empty (4B4W) (-> must immediately recompute under the new rule,
-          // which is what the user meant by 'changing rules cannot switch and evaluate'), **then** inject the empty-board frame
-          // (-> clear the TT). The old order put the empty board first, so at rule-switch time the board was already empty,
-          // kickAnalyze did nothing on an empty board => it could never prove 'changing rules recomputes'.
-          SetTimer(h, kMainTimerTestLinkProbe2, 6000, nullptr);
+                                                  SetTimer(h, kMainTimerTestLinkProbe2, 6000, nullptr);
           SetTimer(h, kMainTimerTestLinkProbe, 16000, nullptr);
           LogMsg("[test] link probe armed (rule-sync @6s on non-empty board, empty-board @16s)");
         }
@@ -9517,9 +9022,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
       }
       if (w == kMainTimerTestLinkProbe) {
-        // Inject the empty-board frame five times (400 ms each): handleScan's busy guard drops frames,
-        // and emptyStreak must be >=2 before the empty-board branch is taken.
-        static int s_emptyPost = 0;
+                        static int s_emptyPost = 0;
         std::string empt =
           "{\"type\":\"scan\",\"data\":{\"ok\":true,\"found\":true,\"size\":15,"
           "\"geometry\":{\"x_lines\":[100,140,180,220,260,300,340,380,420,460,500,540,580,620,660],"
@@ -9537,17 +9040,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       }
       if (w == kMainTimerTestLinkProbe2) {
         KillTimer(h, kMainTimerTestLinkProbe2);
-        // Fix: the **real** path for a main-UI rule change is 'the page proactively sends the host'
-        // {type:'linkCfgSync',rule:N} (calc.js sel_rule.onchange -> tellHost),
-        // and the host MsgHandler forwards it to the link page. The old code used PostToPageSoon to inject the message into the
-        // **main page**, but the main page never registered onLinkHostMsg (that is in bootLink) => a no-op,
-        // the host's forwarding branch was never reached, and the regression probe was meaningless.
-        // Now inject a **script** into the main page, reproducing the page's real send action (real drop-down + direct message).
-        if (g_webview) {
-          // **Invert** the current rule before switching - the previous probe persisted the rule into the global key
-          // (gbcalc.rule.v1), so the next link-window launch already started with the new rule => hard-coding rule=1 became
-          // a no-op and the probe silently failed (caught in practice).
-          const char* inj =
+                                                        if (g_webview) {
+                                        const char* inj =
             "(function(){try{"
             "var e=document.getElementById('sel_rule');"
             "var cur=e?parseInt(e.value,10):0;if(!(cur===0||cur===1||cur===2))cur=0;"
@@ -9566,8 +9060,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
       }
       if (w == kMainTimerTestLinkCheck) {
-        // Periodic probes (4 s x6) - cover fast candidate delivery (~1-2 s) and each fallback path.
-        static int s_linkCheckCount = 0;
+                static int s_linkCheckCount = 0;
         if (g_linkWebview) {
           g_linkWebview->ExecuteScript(Utf8ToWide(
             "(function(){"
@@ -9624,8 +9117,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_DESTROY:
       SaveWinPos();
-      CloseChartWindow();  // Review app exit: the detached chart window goes away with it
-      g_running.store(false);
+      CloseChartWindow();        g_running.store(false);
       PostQuitMessage(0);
       return 0;
     default:
@@ -9639,12 +9131,7 @@ static std::wstring WebView2UserDataDir() {
   GetModuleFileNameW(nullptr, exePath, MAX_PATH);
   std::wstring oldDir = std::wstring(exePath) + L".WebView2";   
 #ifdef GB_REVIEW_APP
-  // 2026-12-05 (stability fix: the trainer went white after the review program closed):
-  // The review program must use its own WebView2 user data folder. Sharing one folder makes both processes
-  // share a single msedgewebview2.exe browser process; closing review ends that process and the trainer's
-  // WebView loses its browser process -> the window stays but the page is white for good (reproduced).
-  // The trainer's folder is deliberately not migrated, so its history and caches are left alone.
-  std::wstring nu = Join(ExeDir(), L"GomokuReview resources");
+            std::wstring nu = Join(ExeDir(), L"GomokuReview resources");
 #else
   std::wstring nu = Join(ExeDir(), L"GomokuTrainer resources");
 #endif
@@ -9668,10 +9155,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   
   LogCpuSplitOnce();
-  EnsureJob();   // Job (KILL_ON_JOB_CLOSE): the host reclaims engine children on exit
-  // eng::Init() moved after window display + the WebView2 environment request: on first install / invalid variant cache, Probe does a
-  // smoke start, and placing it before window creation made the splash appear late.
-                            
+  EnsureJob();                                   
   std::string argPayload;
   std::wstring argCodeFile;
   {
@@ -9714,10 +9198,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     return 0;
   }
 
-  // Drop the white / black background fill at startup (user request):
-  // read the UI theme background color first and use it as the window class background brush - between window creation and the
-  // first splash frame there is no flash of the system white background (COLOR_WINDOW).
-  LoadUiPrefs();
+        LoadUiPrefs();
   static HBRUSH mainBgBrush = CreateSolidBrush(g_uiBg);
   WNDCLASSEXW wc = {};
   wc.cbSize = sizeof(wc);
@@ -9755,27 +9236,21 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     if (h < mh) h = mh;
   }
   
-  // Load persisted link Recognition Params before the link page can be opened, so the overlay and the
-  // scan loop start from the user's real choice.
+    // scan loop start from the user's real choice.
   LoadLinkRecogPrefs();
-  LoadVisRecogPrefs();      // Recognition Params: host-persisted copy read back at startup (single authority)
-  g_hwnd = CreateWindowExW(0, kCls, kTitle,
+  LoadVisRecogPrefs();        g_hwnd = CreateWindowExW(0, kCls, kTitle,
                            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                            x, y, w, h, nullptr, nullptr, hInst, nullptr);
   if (!g_hwnd) { LogMsg("[boot] CreateWindowEx failed"); return 1; }
   ApplyDarkTitleBar(g_hwnd, g_uiDark);
-  // Disable the window-opening animation: otherwise the first ~250 ms is '0.85x main window + another half-drawn splash overlay',
-  // and the user sees two misaligned logos plus a blank background (captured on-machine).
-  DisableDwmTransitions(g_hwnd);
+      DisableDwmTransitions(g_hwnd);
   ShowWindow(g_hwnd, maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
   
 #ifndef GB_REVIEW_APP
   PrewarmVisionServiceAsync();
 #endif
   UpdateWindow(g_hwnd);
-  // The splash overlay is created before WebView2 - the WebView2 host child is covered as soon as it appears
-  // (no first frame of the WebView's DefaultBackgroundColor blank background).
-  if (!GbPageSplashMode()) ShowSplashLayer();
+      if (!GbPageSplashMode()) ShowSplashLayer();
 #ifndef WDA_EXCLUDEFROMCAPTURE
 #define WDA_EXCLUDEFROMCAPTURE 0x11
 #endif
@@ -9794,10 +9269,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
   std::wstring wv2udf = WebView2UserDataDir();
   
   ClearWebViewCache(wv2udf, "启动");
-  // No longer pass nullptr (= Chromium desktop defaults, the most throttled set).
-  // Pass the 'no throttling + GPU raster' browser args directly; if those args make environment creation fail
-  // (driver / enterprise policy), automatically fall back to defaults so the UI always comes up.
-  HRESULT hr = E_FAIL;
+        HRESULT hr = E_FAIL;
   {
     EnvOptions* opt = new EnvOptions(GbWv2BrowserArgs());
     LogMsg("[wv2] env create with args: " + WideToUtf8(opt->args()));
@@ -9810,9 +9282,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
   }
   LogBoot("wv2 env requested");
-  // Engine probing runs in parallel with Chromium cold start: the UI appears first and a slow probe does not block the first screen.
-  eng::Init();   // Probe the variant + read back user thread/hash preferences (no spawn; the first ask starts the engine lazily)
-
+    eng::Init();   
   std::thread([] {
     int delays[] = { 2500, 7000, 15000 };
     for (int i = 0; i < 3; i++) {
@@ -9822,8 +9292,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
   }).detach();
 #ifndef GB_REVIEW_APP
-  std::thread(HttpHistoryServer).detach();   // Dropping straight into history belongs to the trainer only
-#endif
+  std::thread(HttpHistoryServer).detach();   #endif
   std::thread(InboxFileWatcher).detach();
 #ifdef GB_SUITE_ENGINE
   
@@ -9847,10 +9316,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
   CloseJobHandle();
   
   KillOurChildProcesses("正常关闭");
-  // 2026-12-05 (stability fix): the WebView2 cache is no longer cleaned on exit. Cache cleanup runs only before
-  // this process starts, before the WebView2 environment is created (no browser process is alive then); deleting it on
-  // exit could collide with another live instance and is pointless anyway (startup cleans it by size).
-  if (mx) CloseHandle(mx);
+        if (mx) CloseHandle(mx);
   CoUninitialize();
   return 0;
 }

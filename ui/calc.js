@@ -10,7 +10,6 @@ var N = 15;
 
 var RV_MODE = /(?:^|[?&])rv=1(?:&|$)/.test(window.location.search || '');
 
-// ?rva=1 - Review and analyze (standalone review-analysis edition: no history / no recite review, per-move independent engine analysis)
 var RVA_MODE = /(?:^|[?&])rva=1(?:&|$)/.test(window.location.search || '');
 
 var VIS_MODE = /(?:^|[?&])vis=1(?:&|$)/.test(window.location.search || '');
@@ -20,7 +19,6 @@ var LINK_MODE = /(?:^|[?&])link=1(?:&|$)/.test(window.location.search || '');
 // ?set=1 - the preferences window: its own WebView, narrow fixed-ratio panel (host: OpenSetWindow).
 var SET_MODE = /(?:^|[?&])set=1(?:&|$)/.test(window.location.search || '');
 
-// ?rvc=1 - Review 'detached window': chart + analysis log + three control segments only (host: standalone Win32/WebView2 window)
 var RVC_MODE = /(?:^|[?&])rvc=1(?:&|$)/.test(window.location.search || '');
 
 var HOST = !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
@@ -89,8 +87,7 @@ var I18N = {
     showCode: '局面代码', showCodeHint: '显示局面代码输入框',
     showCoord: '棋盘坐标', showCoordHint: '棋盘四周的字母 / 数字坐标',
     undoMark: '撤销步标记', undoMarkHint: '撤销 / 前进后，用细圆环标出刚消失 / 恢复的那一手位置',
-    stoneSound: '棋子音效', stoneSoundHint: '落子一声清脆；撤回是棋子放回棋碗的那种混响',
-    stoneSoundOff: '关闭', stoneSoundPlace: '落子', stoneSoundBoth: '落子 + 撤回',
+    stoneSound: '棋子音效', stoneSoundHint: '落子清脆敲击声，撤回摩擦声；不选则静音',
     anaDataOn: '已显示分析数据',
     anaDataOff: '已隐藏分析数据',
     spCards: '窗口功能卡片展示', spHist: '历史与批量',
@@ -698,8 +695,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     showCode: 'Position code', showCodeHint: 'Show the position code box',
     showCoord: 'Coordinates', showCoordHint: 'Column letters / row numbers around the board',
     undoMark: 'Undo marker', undoMarkHint: 'After undo / redo, ring the position that just disappeared / was restored',
-    stoneSound: 'Stone sound', stoneSoundHint: 'A crisp tap when a stone lands; undo sounds like dropping it back into the bowl',
-    stoneSoundOff: 'Off', stoneSoundPlace: 'Placement', stoneSoundBoth: 'Placement + undo',
+    stoneSound: 'Stone sound', stoneSoundHint: 'Sharp wood tap on place, soft friction on undo; off = silent',
     anaDataOn: 'Analysis data shown',
     anaDataOff: 'Analysis data hidden',
     spCards: 'Window cards', spHist: 'History and batch',
@@ -1273,9 +1269,8 @@ var S = {
 
   coach: false,
 
-  // ★ 2026-12-06: on by default -- see the pre-search of the opponent's reply in bgThinkStart(); measured, this is free depth
-  bgThink: true,
-  stoneSound: 'both',
+    bgThink: true,
+  stoneSound: 'place',
   dynTime: true,
 
   showNum: true,
@@ -1302,8 +1297,7 @@ var S = {
 
   cards: null,
 
-  // Font preferences (2026-10-30): { size:'small'|'normal'|'large', ui, log, num, numSize }
-  uiFont: null,
+    uiFont: null,
 };
 
 var G = {
@@ -1375,14 +1369,12 @@ function setMissBox() {
 }
 function resetGame(keepLoaded) {
   engMsgClear();
-  // A new game / empty board must have a clean TT - hot entries from evaluation / analysis / the previous game bias the first move.
-  try { LocalAI.markDirty(); } catch (eRG0) {}
+    try { LocalAI.markDirty(); } catch (eRG0) {}
   G.moves = []; G.board = newBoard(); G.curve = [];
   clearHeat();
   clearCoach();
   anaReset();
-  // Restarting a game must also switch Live Analysis to the new board; the old code let the previous game's live job keep running.
-  liveAnaBoardChanged();
+    liveAnaBoardChanged();
   G.ana.autoDefend = false;
   if (els.swapPop) els.swapPop.hidden = true;
   G.missRings = []; G.redo = []; G.review = null; G.lastStat = null;
@@ -1403,7 +1395,6 @@ function myColor() { return (!!S.aiB === !!S.aiW) ? 0 : (S.aiB ? 2 : 1); }
 
 function isAiColor(c) { return (c === 1) ? !!S.aiB : !!S.aiW; }
 
-function isUserColor(c) { return !isAiColor(c); }
 
 function aiVsAi() { return !!S.aiB && !!S.aiW; }
 
@@ -1470,7 +1461,7 @@ function grab() {
    't_dynTime','btn_dynTime','t_dynTimeHint',
    'btn_rv_num',
    't_preview','chk_preview','t_previewHint',
-   't_undoMark','chk_undoMark','t_undoMarkHint','t_stoneSound','sel_stoneSound','t_stoneSoundHint',
+   't_undoMark','chk_undoMark','t_undoMarkHint','t_stoneSound','chk_stoneSound','t_stoneSoundHint',
    'fwdBox','btn_fwd','btn_fwd_vcf','btn_fwd_vct','btn_fwd_ok','btn_fwd_prev','btn_fwd_next','fwdBody','fwdMsg','fwdSeq','fwdLg','fwdLgB','fwdLgW','btn_fwd_clear',
    'vcxPop','vcxPopBody','vcxPop_close','t_vcxPop',
    't_engine','t_depth','t_speed','t_nodes','t_time','t_eval','t_best',
@@ -1497,17 +1488,11 @@ function grab() {
   });
 }
 
-// Stones look slightly blurry (user report): the main board is a canvas drawn at resolution = dpr only:
-// on 100% / 125% scaled screens dpr is just 1 / 1.25, so a 25px-radius stone has only 25-31 physical pixels;
-// anti-aliasing, move numbers and grid lines all look soft. Raise the backing store to at least 2x (supersampling),
-// CSS size unchanged - stones, shadows, textures and digits become sharp in one go. Cost is 3x more pixels per redraw,
-// but board redraw is only a few dozen arcs + one blit, measured imperceptible.
 var BOARD_MIN_DPR = 2;
 function boardDpr() { return Math.max(BOARD_MIN_DPR, window.devicePixelRatio || 1); }
 
 function layoutBoard() {
-  // Shape the bottom key row first (single line / balanced two lines), then measure the board - otherwise it would measure once against the old height.
-  try { layoutFootRows(); } catch (eFL) {}
+    try { layoutFootRows(); } catch (eFL) {}
   var box = els.boardWrap.getBoundingClientRect();
 
   var pad = 4;
@@ -1521,13 +1506,6 @@ function layoutBoard() {
   drawCurve();
 }
 
-// ---- Bottom key row ------------------------------------------------------------
-// (1) when the window narrows the keys under the board fold evenly into two rows; (2) opening AI side / board shift
-// hides the other in-row keys temporarily and expands the pop-up in place without changing the board size:
-// - the two rows are not natural flex-wrap (that fills the first line then drops everything else to the second, ugly),
-// but force a break at the **most balanced position** with .bf-brk (flex-basis:100%) after measuring width.
-// - when breaking, the three outer wrappers are flattened with display:contents so buttons become same-level flex items;
-// groups (.bgroup) are not split.
 var _footSig = '';
 function footIsHidden(el) {
   if (!el) return true;
@@ -1535,7 +1513,6 @@ function footIsHidden(el) {
   var cs = getComputedStyle(el);
   return cs.display === 'none' || cs.visibility === 'hidden';
 }
-// Natural width needed for one line: wrapper boxes use 'sum of child widths + gaps', others use their own width
 function footNeedWidth(foot) {
   var cs = getComputedStyle(foot);
   var gap = parseFloat(cs.columnGap) || 0;
@@ -1570,8 +1547,6 @@ function footLeaves(foot) {  var out = [];
   });
   return out;
 }
-// Opening a pop-up hides other in-row keys, the row gets shorter (29.8 -> 24px) and the board grows 6px, causing flicker.
-// Remember the 'natural row height with no pop-up' and lock the row height while a pop-up is open.
 var _footBaseH = 0;
 
 function layoutFootRows(force) {
@@ -1579,8 +1554,7 @@ function layoutFootRows(force) {
   if (!foot) return;
   if (!foot.classList.contains('pop-ai') && !foot.classList.contains('pop-shift') &&
       !foot.classList.contains('pop-mirror')) {
-    // idle: clear the lock before measuring so a previous lock is not mistaken for the natural height
-    foot.style.minHeight = '';
+        foot.style.minHeight = '';
     var h0 = foot.offsetHeight;
     if (h0 > 0) _footBaseH = h0;
   }
@@ -1596,11 +1570,7 @@ function layoutFootRows(force) {
   if (brk && brk.parentNode) brk.parentNode.removeChild(brk);
   foot.classList.remove('bf-two');
 
-  // If one line fits, stop here (do not change the original look).
-  // Cannot measure scrollWidth: with flex-wrap on, content always 'fits' (it wraps itself); with wrap off,
-  // items flex-shrink back into the container - neither measures 'really does not fit'.
-  // Instead sum 'each wrapper's natural width (children + gaps)' and compare.
-  var need = footNeedWidth(foot);
+          var need = footNeedWidth(foot);
   if (need <= foot.clientWidth + 2) return;
 
   var items = footLeaves(foot);
@@ -1620,7 +1590,6 @@ function layoutFootRows(force) {
   var anchor = items[best];
   anchor.parentNode.insertBefore(b, anchor);
 }
-// All three pop-ups share one observer: every open/close path goes here (including outside-click close)
 var _footObs = null;
 function syncFootPops() {
   var foot = document.getElementById('boardFoot');
@@ -1633,11 +1602,8 @@ function syncFootPops() {
   });
   foot.classList.remove('pop-ai', 'pop-shift', 'pop-mirror');
   if (cls) foot.classList.add(cls);
-  // Lock the row height while a pop-up is open: hiding other keys makes the row collapse and the board suddenly grow (flicker)
-  foot.style.minHeight = (cls && _footBaseH > 0) ? _footBaseH + 'px' : '';
-  // Pop-up height = height of the in-row 'three transform modes' dashed box (.bgroup) = the whole row's natural height;
-  // use the exact same pixel value to truly match heights (the rem fallback differs by 0.4px and does not adapt to font size).
-  ['aiSidePop', 'shiftPop', 'mirrorPop'].forEach(function (id) {
+    foot.style.minHeight = (cls && _footBaseH > 0) ? _footBaseH + 'px' : '';
+      ['aiSidePop', 'shiftPop', 'mirrorPop'].forEach(function (id) {
     var el = document.getElementById(id);
     if (el) el.style.minHeight = (cls && _footBaseH > 0) ? _footBaseH + 'px' : '';
   });
@@ -1667,20 +1633,16 @@ function geom() {
 
 function numShown() { return (RV_MODE || RVA_MODE) ? !!S.rvNum : !!S.showNum; }
 
-// Display options: move numbers / coordinates / preview box (shared by trainer and review; log and position code always shown)
 function applyShowOptions() {
   try { paint(); } catch (eP) {}
 }
 
 // Move numbers: serif face (Source Han Serif / Noto Serif SC), centred by glyph box instead of
 // the em box - with a serif face the em middle sits visibly high inside the stone.
-// 2026-10-30: the face and the three size levels are user settings (Settings -> Font).
 var NUM_FONT = '"Source Han Serif SC","Noto Serif SC","Noto Serif CJK SC","思源宋体","SimSun",serif';
 var NUM_SCALE = 0.5;              // small .44 / normal .50 / large .58
-var NUM_WEIGHT = 700;             // User adjustable: 300 / 400 / 500 / 700 / 900 (5-tier slider on the Settings page)
-var NUM_ITALIC = false;
-var STONE_STYLE = 'flat';         // flat = flat solid colour; real = realistic (gradient + highlight); jade = jade stone (veins + translucency)
-function numFontStr(px, weight) {
+var NUM_WEIGHT = 700;             var NUM_ITALIC = false;
+var STONE_STYLE = 'flat';         function numFontStr(px, weight) {
   var w = (weight === undefined || weight === null) ? NUM_WEIGHT : weight;
   return (NUM_ITALIC ? 'italic ' : '') + w + ' ' + px + 'px ' + NUM_FONT;
 }
@@ -1713,8 +1675,7 @@ function layoutAlive() {
 function layoutApply(map) {
   if (!layoutAlive()) return false;
   var lists = [G.moves], r, i, p, q;
-  // G.redo stores 'an array of one / two moves'; legacy history also allows the {moves:[...]} shape
-  if (G.redo) for (r = 0; r < G.redo.length; r++) lists.push(G.redo[r].moves || G.redo[r]);
+    if (G.redo) for (r = 0; r < G.redo.length; r++) lists.push(G.redo[r].moves || G.redo[r]);
   if (S.egBase) lists.push(S.egBase);
   if (G.loaded && G.loaded.moves) lists.push(G.loaded.moves);
   for (r = 0; r < lists.length; r++)
@@ -1758,13 +1719,6 @@ function cellAt(px, py) {
 }
 
 // ---- board rendering: grid, stones, marks, guidance ----
-// Stone style: flat = the system's original solid-colour stones; real = realistic (radial gradient + upper-left highlight + thin rim).
-// Both the main board and the link board go through here; switching Real / Flat in Settings changes both.
-// ---- Jade stone material ---------------------------------------------------------------
-// The user wanted 'realistic jade texture with faint veins', so this is not a single gradient but a **baked bitmap**:
-// jade body (radial gradient + edge translucency) + 3-5 low-contrast mineral veins (Bezier, one brighter crystal edge) + fine grain +
-// a touch of specular highlight. Bake only 6 per game (6 per colour); placing a stone is just drawImage, so paint cost barely changes.
-// Six textures cycle by modulo grid index: a given move's texture stays fixed (no flicker) and the board does not show repetition.
 var JADE_TEX = { r: -1, dpr: -1, blk: [], wht: [] };
 var JADE_SLOTS = 6;
 function jadeRand(seed) {
@@ -1786,16 +1740,13 @@ function jadeTexBuild(r, dpr, c, seed) {
   var cx = side / 2, cy = side / 2;
   z.save();
   z.beginPath(); z.arc(cx, cy, rr, 0, Math.PI * 2); z.clip();
-  // Jade body: slightly brighter centre (translucency), darker rim but a thin highlight ring left - the 'oily' look comes from that ring
-  var g = z.createRadialGradient(cx - rr * 0.32, cy - rr * 0.38, rr * 0.04, cx, cy, rr * 1.04);
-  if (c === 1) {            // Dark jade
-    g.addColorStop(0.00, '#3d4643');
+    var g = z.createRadialGradient(cx - rr * 0.32, cy - rr * 0.38, rr * 0.04, cx, cy, rr * 1.04);
+  if (c === 1) {                g.addColorStop(0.00, '#3d4643');
     g.addColorStop(0.14, '#2a312e');
     g.addColorStop(0.48, '#171c1a');
     g.addColorStop(0.84, '#0c100f');
     g.addColorStop(1.00, '#050706');
-  } else {                  // White jade (mutton-fat)
-    g.addColorStop(0.00, '#fefcf6');
+  } else {                      g.addColorStop(0.00, '#fefcf6');
     g.addColorStop(0.26, '#f8f4e7');
     g.addColorStop(0.58, '#ece5d3');
     g.addColorStop(0.84, '#d8d0b8');
@@ -1804,8 +1755,7 @@ function jadeTexBuild(r, dpr, c, seed) {
   z.fillStyle = g; z.fillRect(0, 0, side, side);
 
   var rnd = jadeRand(seed);
-  // Cottony structure: first lay a few very faint cloudy wisps (jade's 'cotton'), more natural than lines
-  var clouds = 2 + Math.floor(rnd() * 3);
+    var clouds = 2 + Math.floor(rnd() * 3);
   for (var w = 0; w < clouds; w++) {
     var wx = cx + (rnd() - 0.5) * rr * 1.3, wy = cy + (rnd() - 0.5) * rr * 1.3;
     var wr = rr * (0.22 + rnd() * 0.45);
@@ -1815,18 +1765,14 @@ function jadeTexBuild(r, dpr, c, seed) {
     cg.addColorStop(1, 'rgba(255,255,255,0)');
     z.fillStyle = cg; z.fillRect(0, 0, side, side);
   }
-  // Layered pale variegation (from the user's stone reference image): jade's internal layering is 'thick, soft-edged pale bands',
-  // not white lines drawn on a sphere. Method: several near-parallel, gently undulating bands, half bright / half dark, blurred by ~1px,
-  // reading as layers inside the stone rather than lines on its surface. Layers stay inside the sphere (already clipped), never spill past the rim.
-  var layers = 4 + Math.floor(rnd() * 3);
+        var layers = 4 + Math.floor(rnd() * 3);
   for (var li = 0; li < layers; li++) {
     var ly = cy + (rnd() - 0.5) * rr * 1.15;
     var amp = rr * (0.02 + rnd() * 0.07) * (rnd() < 0.5 ? 1 : -1);
     var thick = rr * (0.09 + rnd() * 0.15);
     var tilt = (rnd() - 0.5) * 0.5;
     var light = rnd() < 0.55;
-    // White jade must 'show layers', dark jade stays cleanly near-black (stones in the reference are almost pure black)
-    var la = (c === 1)
+        var la = (c === 1)
       ? (light ? (0.020 + rnd() * 0.020) : (0.028 + rnd() * 0.024))
       : (light ? (0.070 + rnd() * 0.055) : (0.300 + rnd() * 0.100));
     z.save();
@@ -1852,11 +1798,7 @@ function jadeTexBuild(r, dpr, c, seed) {
       : 'rgba(0,0,0,' + (0.008 + rnd() * 0.020).toFixed(3) + ')';
     z.fillRect(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, 1, 1);
   }
-  // Jade should have a glassy sheen like water glass (user request): the optical signature of a glass bead is four stacked layers,
-  // (1) a soft large elliptical highlight (2) a sharp small specular (3) a Fresnel bright rim (brighter toward the edge)
-  // (4) a touch of light bounced up from the board at the bottom. Only all four give 'water content'; a gradient alone looks plastic.
-  // (1) Large highlight (ellipse, upper-left)
-  z.save();
+          z.save();
   z.translate(cx - rr * 0.26, cy - rr * 0.40);
   z.scale(1, 0.82);
   var bigHl = z.createRadialGradient(0, 0, 0, 0, 0, rr * 0.74);
@@ -1867,31 +1809,27 @@ function jadeTexBuild(r, dpr, c, seed) {
   z.fillStyle = bigHl;
   z.beginPath(); z.arc(0, 0, rr * 0.74, 0, Math.PI * 2); z.fill();
   z.restore();
-  // (2) Small specular (sharp, the bead's 'eye')
-  var spx = cx - rr * 0.33, spy = cy - rr * 0.39;
+    var spx = cx - rr * 0.33, spy = cy - rr * 0.39;
   var sp = z.createRadialGradient(spx, spy, 0, spx, spy, rr * 0.145);
   sp.addColorStop(0.00, (c === 1) ? 'rgba(255,255,255,.26)' : 'rgba(255,255,255,.95)');
   sp.addColorStop(0.55, (c === 1) ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.22)');
   sp.addColorStop(1.00, 'rgba(255,255,255,0)');
   z.fillStyle = sp;
   z.beginPath(); z.arc(spx, spy, rr * 0.145, 0, Math.PI * 2); z.fill();
-  // (3) Fresnel rim: transparent inner -> bright at the edge (a glass edge refracts brightest)
-  var fr = z.createRadialGradient(cx, cy, rr * 0.80, cx, cy, rr * 1.0);
+    var fr = z.createRadialGradient(cx, cy, rr * 0.80, cx, cy, rr * 1.0);
   fr.addColorStop(0.00, 'rgba(255,255,255,0)');
   fr.addColorStop(0.55, (c === 1) ? 'rgba(190,214,206,.06)' : 'rgba(255,255,255,.22)');
   fr.addColorStop(0.92, (c === 1) ? 'rgba(206,230,222,.22)' : 'rgba(255,255,255,.60)');
   fr.addColorStop(1.00, (c === 1) ? 'rgba(206,230,222,.30)' : 'rgba(255,255,255,.72)');
   z.fillStyle = fr; z.fillRect(0, 0, side, side);
-  // (3b) Lower-right vignette: a white stone's base is bright, highlights alone cannot make a sphere - darken the lower-right slightly so light/dark separate and it reads 3D
-  if (c !== 1) {
+    if (c !== 1) {
     var dk = z.createRadialGradient(cx + rr * 0.20, cy + rr * 0.26, rr * 0.30, cx + rr * 0.20, cy + rr * 0.26, rr * 1.02);
     dk.addColorStop(0.00, 'rgba(150,140,116,0)');
     dk.addColorStop(0.72, 'rgba(150,140,116,.06)');
     dk.addColorStop(1.00, 'rgba(132,122,98,.16)');
     z.fillStyle = dk; z.fillRect(0, 0, side, side);
   }
-  // (4) Bottom bounce light (the board throws light back onto the stone's base)
-  var rl = z.createRadialGradient(cx + rr * 0.06, cy + rr * 0.60, 0, cx + rr * 0.06, cy + rr * 0.60, rr * 0.62);
+    var rl = z.createRadialGradient(cx + rr * 0.06, cy + rr * 0.60, 0, cx + rr * 0.06, cy + rr * 0.60, rr * 0.62);
   rl.addColorStop(0.00, (c === 1) ? 'rgba(120,150,140,.10)' : 'rgba(255,255,255,.34)');
   rl.addColorStop(1.00, 'rgba(255,255,255,0)');
   z.fillStyle = rl; z.fillRect(0, 0, side, side);
@@ -1908,8 +1846,6 @@ function jadeTexPair(r, dpr) {
   return JADE_TEX;
 }
 
-// Stone contact shadow: bake a radial-gradient dark spot, drawImage when placing. The old ctx.shadowBlur composited a shadow for 40 stones
-// every frame at 5.9ms/frame measured (more expensive after supersampling); with a bitmap 40 stones take under 1ms.
 var STONE_SHADOW = { r: -1, dpr: -1, cv: null };
 function stoneShadowTex(r, dpr) {
   if (STONE_SHADOW.r === r && STONE_SHADOW.dpr === dpr) return STONE_SHADOW.cv;
@@ -1946,13 +1882,10 @@ function stoneDraw(ctx, px, py, r, c, lw, blkFill, blkEdge, whtFill, whtEdge) {
     var pair = jadeTexPair(r, dpr);
     var tex = (c === 1 ? pair.blk : pair.wht)[(((px | 0) * 7 + (py | 0) * 13) % JADE_SLOTS + JADE_SLOTS) % JADE_SLOTS];
     var rr = Math.max(4, r * dpr);
-    var sSide = (Math.ceil(rr * 2) + 2) / dpr;   // Blit the bitmap 1:1 at device pixels, no smoothing
-    ctx.save();
-    ctx.globalAlpha = 0.95;                      // Semi-transparent: the board colour shows through slightly, so it looks like jade
-    ctx.drawImage(tex, px - sSide / 2, py - sSide / 2, sSide, sSide);
+    var sSide = (Math.ceil(rr * 2) + 2) / dpr;       ctx.save();
+    ctx.globalAlpha = 0.95;                          ctx.drawImage(tex, px - sSide / 2, py - sSide / 2, sSide, sSide);
     ctx.restore();
-    // Stone rim: an extremely thin dark edge 'cuts' the stone from the background (jade has no hard highlight rim)
-    ctx.beginPath();
+        ctx.beginPath();
     ctx.arc(px, py, r - lw * 0.5, 0, Math.PI * 2);
     ctx.strokeStyle = (c === 1) ? 'rgba(210,226,214,.10)' : 'rgba(96,88,68,.34)';
     ctx.lineWidth = lw;
@@ -1960,11 +1893,7 @@ function stoneDraw(ctx, px, py, r, c, lw, blkFill, blkEdge, whtFill, whtEdge) {
     return;
   }
   if (STONE_STYLE === 'real') {
-    // Realistic stones should use the sheen from the Font page preview (user request):
-    // the preview is CSS `radial-gradient(circle at 32% 28%, ...)`: centre = (-0.36r, -0.44r),
-    // default farthest-corner radius = 1.9807r. Use the same colour stops on the board plus a soft white inner top highlight,
-    // no longer drawing the old abrupt little white dot.
-    var gx = px - r * 0.36, gy = py - r * 0.44;
+                    var gx = px - r * 0.36, gy = py - r * 0.44;
     var g = ctx.createRadialGradient(gx, gy, 0, gx, gy, r * 1.9807);
     if (c === 1) {
       g.addColorStop(0, '#726d67');
@@ -1979,8 +1908,7 @@ function stoneDraw(ctx, px, py, r, c, lw, blkFill, blkEdge, whtFill, whtEdge) {
     }
     ctx.fillStyle = g;
     ctx.fill();
-    // Matches CSS `inset 0 .08rem .18rem rgba(255,255,255,...)`: a fading white glow around the top rim
-    ctx.save();
+        ctx.save();
     ctx.beginPath();
     ctx.arc(px, py, Math.max(1, r - lw * 0.5), Math.PI, Math.PI * 2);
     ctx.closePath();
@@ -2004,8 +1932,6 @@ function stoneDraw(ctx, px, py, r, c, lw, blkFill, blkEdge, whtFill, whtEdge) {
   ctx.lineWidth = lw;
   ctx.stroke();
 }
-// Move numbers on stones: first draw at the font size, measure actual text width; scale down proportionally if it exceeds the stone's inner width.
-// Three-digit move numbers (101, 102...) used to punch through the stone edge; now they shrink to fit.
 function fitStoneNum(ctx, txt, px, r, weight) {
   var fpx = Math.max(1, +px || 1);
   ctx.font = numFontStr(fpx, weight);
@@ -2054,8 +1980,7 @@ function paint() {
   ctx.font = '400 ' + (coordPx / dpr) + 'px "Segoe UI",system-ui,-apple-system,sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   var aMid = g.axis * 0.5, aBase = even(size - aMid);
-  // Display option: board coordinates on/off (default on)
-  var coordsOn = (typeof S !== 'undefined') ? (S.coordOn !== false) : true;
+    var coordsOn = (typeof S !== 'undefined') ? (S.coordOn !== false) : true;
   if (RVA_MODE && typeof RVA !== 'undefined' && RVA.coordOn === false) coordsOn = false;
   for (i = 0; coordsOn && i < N; i++) {
     var cx = even(pad + i * gap);
@@ -2226,10 +2151,7 @@ function paint() {
   if (openActive() && aiDecorOn()) drawOpenGuide(ctx, g, r);
 
   var balHide = false;
-  /* 'bal' marks are filtered one by one below: a wrong-colour stone keeps its mark (the stone
-     covers it), and the layer closes once the stones played since the picks were made reach the
-     number of balance points. Both rules are derived from the move list, so undo brings marks back
-     (undoing past the position where the picks were generated clears them for good). */
+  
   if (G.ana.kind === 'bal' && G.ana.marks.length) {
     var balBase = (G.ana.balBase != null) ? G.ana.balBase : 0;
     var balNew = G.moves.length - balBase;
@@ -2238,10 +2160,10 @@ function paint() {
     var isStage2 = G.ana.marks.some(function (mk) { return String(mk.badge) === '4'; });
     if (G.moves.length >= (isStage2 ? 5 : 3)) balHide = true;
   }
-  /* Layer 1 (lowest): scan squares - all later analysis marks, route preview stones and real stones must cover this */
+  
   if (aiDecorOn() && G.ana.defCells && G.ana.defCells.length)
     drawDefendMarks(ctx, G.ana.defCells, pad, gap);
-  /* Layer 2: ordinary analysis circles / balance points / live candidate list */
+  
   if (aiDecorOn()) {
     var lm = G.ana.marks.filter(function (m) { return m && m.live; });
     if (lm.length) drawLiveMarks(ctx, lm, pad, gap);
@@ -2261,10 +2183,10 @@ function paint() {
     }
     balDraw.forEach(function (mk) {
       if (mk.plain) return;
-      /* Guard: marks without a tier are treated as tier 0, so ANA_PAL[NaN] cannot break the whole draw */
+      
       if (typeof mk.tier !== 'number') mk.tier = 0;
       /* balance picks get a slightly larger ring so three lines fit inside */
-      /* Balance ring = the stone's outer diameter (stone r = gap*0.47), looking like 'a stone with numbers' */
+      
       var mr = (mk.tier < 0) ? gap * 0.47 : mrBase;
       var px = pad + mk.x * gap, py = pad + mk.y * gap;
 
@@ -2288,7 +2210,7 @@ function paint() {
         ctx.arc(px, py, mr, 0, Math.PI * 2);
       }
       if (mk.tier < 0 && mk.inline) {
-        /* Balance: translucent fill + thin solid ring. Violet for Black, sky blue for White; ring holds win rate / score / rank. No more dashed lines (dashes are busy and hard to read on a wooden board), and no opaque white fill covering the stone. */
+        
         var isW = !!mk.col;
         ctx.fillStyle = isW ? 'rgba(86,182,240,.28)' : 'rgba(148,118,246,.28)';
         ctx.fill();
@@ -2322,7 +2244,7 @@ function paint() {
       if (mk.inline) {
         var mt = anaInlineMetrics(ctx, mk, mr);
         if (mk.label || mk.sub) {
-          /* Balance (same layout as our web calculator): ring's upper half = win rate, lower half = score, rank becomes a small badge at upper-left instead of competing with the two numbers for the centre. 2026-11-05 (user): old version shared a small mr*0.44 font for both lines, leaving only a tiny '50%' in the ring; now win rate is enlarged independently (fills the upper semicircle first), score second, both auto-shrink by the chord width at their height so any window size / 4-digit score stays inside the ring. */
+          
           var palT = { badge: mk.col || ANA_BAL.badge };
           var FS_FAM = '"Segoe UI",system-ui,sans-serif';
           var wOf = function (fs, txt) {
@@ -2330,9 +2252,7 @@ function paint() {
             ctx.font = '700 ' + fs + 'px ' + FS_FAM;
             return ctx.measureText(String(txt)).width;
           };
-          // A circle's usable chord at y=+/-0.28r / +/-0.37r is about 1.92r / 1.86r; use 1.50r as outer safety line,
-          // then add the chord shrink from glyph height, so even the longest combination stays inside the ring.
-          var capW = mr * 1.50;
+                              var capW = mr * 1.50;
           var gapV = mr * 0.10;
           var fsTop = Math.max(9, mr * 0.82);
           var fsBot = Math.max(8, mr * 0.62);
@@ -2342,10 +2262,10 @@ function paint() {
             fsBot = Math.max(8, fsTop * 0.72);
           }
           while (fsBot > 6 && wOf(fsBot, mk.sub) > capW) fsBot -= 0.3;
-          /* Dark text + white stroke: readable on translucent violet / blue fills and on a dark board (same technique as the scan rings) */
+          
           ctx.strokeStyle = 'rgba(255,255,255,.82)';
           ctx.fillStyle = '#1d2430';
-          /* canvas textBaseline is already 'middle' (set at this function's entry), so use centre offsets directly for upper / lower half - do not stack an ascent compensation. */
+          
           if (mk.label) {
             ctx.font = '700 ' + fsTop + 'px ' + FS_FAM;
             ctx.lineWidth = Math.max(1.4, fsTop * 0.20);
@@ -2359,7 +2279,7 @@ function paint() {
             ctx.strokeText(mk.sub, px, yBot); ctx.fillText(mk.sub, px, yBot);
           }
           if (mk.badge != null && mk.badge !== '') {
-            /* Rank badge: placed outside the ring at upper-left. Radius slightly reduced and pushed out, intersecting the ring by only about 1/4, so it does not cover the leftmost digit of the upper-half win rate. */
+            
             var br = Math.max(8, mr * 0.36);
             var bd = (mr + br * 0.75) * 0.7071;
             var bx = px - bd, by = py - bd;
@@ -2418,7 +2338,7 @@ function paint() {
     });
   }
 
-  /* Layer 3: translucent route preview stones (Routes PV preview / Lookahead path) - must be above scan squares and ordinary analysis marks, but still below real stones. */
+  
   var gpv = null, psd = curColor();
   if (PV_HOVER && PV_RENDER.length) {
     var ghi = PV_HOVER.i | 0;
@@ -2559,7 +2479,7 @@ function paint() {
     }
   }
 
-  /* Layer order (user request): draw all analysis marks (scan squares / analysis circles / balance / lookahead) first, stones last - stones and the last-move mark always sit above the marks, never covered by a square or ring. */
+  
   for (var sy = 0; sy < N; sy++) for (var sx = 0; sx < N; sx++) {
     var sc = G.board[sy][sx];
     if (!sc) continue;
@@ -2600,7 +2520,7 @@ function paint() {
     }
   }
 
-  /* Thin ring for the 'previous move' in undo / redo: drawn after stones so on redo it lands on the restored stone and stays visible (Lizzie idea: the ring follows the currently displayed newest stone; line width half the original). */
+  
   if (G.navMark && S.undoMark !== false) {
     var nm = G.navMark;
     ctx.strokeStyle = (nm.c === 1) ? 'rgba(160,105,255,.95)' : 'rgba(70,195,255,.95)';
@@ -2612,8 +2532,7 @@ function paint() {
 
   if (RVA_MODE) {
     try { drawRvaStoneLabels(ctx, pad, gap, r); } catch (eRvaLab) {}
-    // When hovering the chart, the corresponding stone on the board is boxed with a thin dashed frame (about one grid wide)
-    var hm = (RVA.hover && G.moves[RVA.hover - 1]) ? G.moves[RVA.hover - 1] : null;
+        var hm = (RVA.hover && G.moves[RVA.hover - 1]) ? G.moves[RVA.hover - 1] : null;
     if (hm) {
       var hx = pad + hm.x * gap, hy = pad + hm.y * gap, hr = gap * 0.52;
       var hcol = (hm.c === 1) ? '#8f7bff' : '#8fdcff';
@@ -2621,15 +2540,13 @@ function paint() {
       ctx.lineCap = 'round';
       ctx.setLineDash([Math.max(3, gap * 0.11), Math.max(2.5, gap * 0.075)]);
       ctx.strokeStyle = hcol;
-      // First pass: dashed frame with a glow (a subtle hint)
-      ctx.lineWidth = Math.max(1.6, gap * 0.024);
+            ctx.lineWidth = Math.max(1.6, gap * 0.024);
       ctx.shadowColor = hcol;
       ctx.shadowBlur = Math.max(5, gap * 0.26);
       ctx.beginPath();
       ctx.arc(hx, hy, hr, 0, Math.PI * 2);
       ctx.stroke();
-      // Second pass: stroke again without the shadow so the dashes themselves are solid and clearer
-      ctx.shadowBlur = 0;
+            ctx.shadowBlur = 0;
       ctx.lineWidth = Math.max(1.3, gap * 0.018);
       ctx.stroke();
       ctx.restore();
@@ -2638,9 +2555,7 @@ function paint() {
 
 }
 
-// The review edition draws no AI decoration by default; when Evaluate is expanded it may draw its own routes / marks
 function aiDecorOn() { return !RV_MODE && !G.review && (!RVA_MODE || !!RVA.anaOpen) && S.anaData !== false; }
-// Route preview overlay: the review board is in place mode, but with Evaluate open it must still preview translucent stones.
 function pvOverlayOn() { return aiDecorOn() && (RVA_MODE || (S.mode !== 'place' && S.mode !== 'endgame')); }
 
 // ---- analysis marks: thin ring + translucent fill, rank colour, win rate / score ----
@@ -2837,25 +2752,16 @@ function findWinLine(b, rule) {
 var FB_MARKS = null, FB_KEY = '';
 
 function renjuRule() { var r = ruleForRender(); return r === 2 || r === 6 || r === 7 || r === 8; }
-// Whether the current settings use Renju (forbidden moves for Black); independent of RV_MODE, used for loss detection and review.
 function renjuRulesOn() { var r = +S.rule; return r === 2 || r === 6 || r === 7 || r === 8; }
 
-// Whether Black has already been caught dead: it is Black's turn, White has a five point next move, and Black has no legal defence.
-// Returns null or { kind: '33'|'44'|'overline'|'multi', x, y } (x,y is White's five point):
-// - 33/44/overline: the only defence is itself forbidden, so Black blocks and loses, or does not block and White makes five;
-// - multi: White has two or more five points, one Black move cannot cover them all, so White makes five next move.
-// When Black has a five point of its own (an exact five) that counts as a Black win first, not as being caught dead.
-// Per RIF Renju rule 9.2: a forbidden move loses for Black; White has no restriction, so an overline also wins.
 function renjuForcedLoss(b, side) {
   if (side !== 1 || RV_MODE || !renjuRulesOn()) return null;
   var x, y, fives = [];
   for (y = 0; y < N; y++) for (x = 0; x < N; x++) {
     if (b[y][x]) continue;
     b[y][x] = 1;
-    var bWin = winAt(b, x, y, 1, true);        // winAt expects the stone of that colour to be already placed at (x,y)
-    b[y][x] = 0;
-    if (bWin) return null;                     // Black makes five first -> Black wins
-    b[y][x] = 2;
+    var bWin = winAt(b, x, y, 1, true);            b[y][x] = 0;
+    if (bWin) return null;                         b[y][x] = 2;
     var wWin = winAt(b, x, y, 2, false);
     b[y][x] = 0;
     if (wWin) fives.push([x, y]);
@@ -2990,16 +2896,8 @@ var LocalAI = (function () {
   var seq = 0, liveSeq = 0;
   var pend = {};
   var capWait = {};
-  // Analyze and Evaluate need two independent non-interfering paths (user request):
-  // the host opened a **separate engine process** for evaluation (lane:"eval"). The page needs a separate in-flight slot too -
-  // the old code had only the cur slot, so an evaluation live hitting an analysis live was judged busy and dropped,
-  // and conversely analysis could be interrupted by evaluation's stop / TT clear. curEv holds only lane:"eval" tasks.
-  var cur = null, curEv = null, wait = null;
-  // Evaluate messed up the TT / did not clear it in time (user report):
-  // after a persistent evaluation / analysis (op=live) finishes, the engine's internal board and TT stay on the evaluated position;
-  // the next game ask must replay the full board and first send YXHASHCLEAR, otherwise evaluation's deep-search entries will
-  // bias root convergence. ttDirty = the next game ask needs one clean-up.
-  var ttDirty = false;
+          var cur = null, curEv = null, wait = null;
+          var ttDirty = false;
   var cfgT = 0, cfgKB = 0;
   var capsCache = null;
   function markTtDirty() { ttDirty = true; }
@@ -3024,8 +2922,7 @@ var LocalAI = (function () {
     var best = (r.bestX >= 0 && r.bestY >= 0) ? [r.bestX, r.bestY]
                                               : (cands.length ? [cands[0].x, cands[0].y] : null);
     return { candidates: cands, best: best, timeout: !r.finished && !r.bestEval,
-             // The host's authoritative side to move derived from board parity (takes precedence when it disagrees with the request's side)
-             side: (r.side === 1 || r.side === 2) ? r.side : 0,
+                          side: (r.side === 1 || r.side === 2) ? r.side : 0,
              elapsed: r.timeMs || 0, nodeCount: r.nodes || 0, nodes: r.nodes || 0,
              depth: r.depth || 0, superseded: !!r.superseded, error: r.err || '' };
   }
@@ -3037,12 +2934,8 @@ var LocalAI = (function () {
                line: (c.pv || []).map(function (p) { return [p[0], p[1]]; }) };
     });
     return { searching: true, t0: job.t0, cid: job.cid,
-             // Only two display lanes: Evaluate (separate process) and the main lane (Analyze / play / balance).
-             // sub / fwd etc. still belong to the main process and are grouped under 'main' (old behaviour, avoids orphan lanes in the dashboard).
-             lane: (job.lane === 'eval') ? 'eval' : 'main', tag: job.tag,
-             // Side to move: the dashboard must know who is moving to convert the eval score into 'AI viewpoint'.
-             // The side in the host ack is authoritative, derived from board parity (the page's side may be corrected).
-             side: (r.side === 1 || r.side === 2) ? r.side :
+                                       lane: (job.lane === 'eval') ? 'eval' : 'main', tag: job.tag,
+                                       side: (r.side === 1 || r.side === 2) ? r.side :
                    ((job.q && (job.q.side === 1 || job.q.side === 2)) ? job.q.side : 0),
              speed: r.speed || 0, nodes: r.nodes || 0, depth: r.depth || 0,
              eval: (pvs[0] && pvs[0].eval) || '', best: (pvs[0] ? [pvs[0].x, pvs[0].y] : null),
@@ -3050,10 +2943,7 @@ var LocalAI = (function () {
   }
   function emitLive(job, r) {
     if (job.liveId == null) return;
-    // Evaluate lane ticks do not enter LIVE_LANES / the main dashboard - they have their own write path
-    // (written in the frame callback after the dashboard is drawn). Otherwise this frame's depth / nodes / eval would overwrite
-    // the Analyze dashboard (the old code hard-coded lane 'main', one source of the interference).
-    if (job.lane === 'eval') return;
+                if (job.lane === 'eval') return;
     try { onEngineLive(liveOf(job, r)); } catch (e) {}
   }
   function slotSet(job) {
@@ -3066,10 +2956,7 @@ var LocalAI = (function () {
   function startJob(job) {
     slotSet(job);
     job.t0 = Date.now();
-    job.started = true;   // Actually sent to the host = the engine state may already have been changed by this round's search
-    // If a game ask follows an evaluation / analysis that left a hot TT, have the host clear the TT before sending the board.
-    // live / balance do not clear it themselves (keeping the TT is a benefit when analysis continues on the same position); clearHash is only explicitly set on a rule change / new game.
-    if (job.op === 'ask' && ttDirty) { job.q.clearHash = true; ttDirty = false; }
+    job.started = true;               if (job.op === 'ask' && ttDirty) { job.q.clearHash = true; ttDirty = false; }
     pend[job.id] = job;
     if (job.op !== 'live') {
       job.timer = setTimeout(function () {
@@ -3090,10 +2977,7 @@ var LocalAI = (function () {
   }
   function endJob(job, res) {
     if (!job) return;
-    // A non-game search (evaluation / analysis / balance) ending = the engine's internal board can no longer be trusted => clear the TT before the next game ask.
-    // Only a task actually sent to the host could have touched the engine board / TT; locally pre-empted queued tasks do not set the dirty flag,
-    // otherwise every game start would needlessly clear a 1.5 GB TT and lose all hot entries.
-    if (job.started && job.op === 'balance') markTtDirty();
+                if (job.started && job.op === 'balance') markTtDirty();
     if (job.onEnd) { try { job.onEnd(res || {}); } catch (e) {} return; }
     try { job.res(res); } catch (e) {}
   }
@@ -3104,11 +2988,7 @@ var LocalAI = (function () {
     var running = isEv ? (curEv === job) : (cur === job);
     if (job.id != null && pend[job.id]) { delete pend[job.id]; clearTimeout(job.timer); running = true; }
     slotClear(job);
-    // Stop must name the lane - an evaluation stop hits only the separate process,
-    // whereas the old implementation's q:{} also STOPped the main lane's in-flight analysis search.
-    // 'Queued exclusive' (2026-11-01): live=1 tells the host this is a low-priority analysis / eval stop request,
-    // so the host will not interrupt a running move search because of it (otherwise a half-computed move is chopped up = less and less accurate).
-    if (running) { try { post({ engine: 1, op: 'stop', id: ++seq, q: { lane: isEv ? 'eval' : 'main', live: 1 } }); } catch (e) {} }
+                    if (running) { try { post({ engine: 1, op: 'stop', id: ++seq, q: { lane: isEv ? 'eval' : 'main', live: 1 } }); } catch (e) {} }
     endJob(job, { stopped: true });
     pump();
   }
@@ -3120,17 +3000,12 @@ var LocalAI = (function () {
   }
   function makeJob(body, timeoutMs, res, rej, op) {
     var b = body || {};
-    // lane only accepts 'eval' (separate engine process); everything else belongs to the main lane.
-    var lane = (b.lane === 'eval') ? 'eval' : 'main';
+        var lane = (b.lane === 'eval') ? 'eval' : 'main';
     var q = { board: b.board,
               side: (b.side === 1 || b.side === 2) ? b.side : 0,
               rule: b.rule | 0,
               budgetMs: Math.max(200, b.turnMs | 0),
-              // Time semantics use only the two official protocol limits (host does no conversion):
-              // budgetMs -> INFO TIMEOUT_TURN (per-move time), matchMs -> INFO TIMEOUT_MATCH (whole-game limit).
-              // The total limit is sent only when dyn=1 (plenty of match time => engine's ample branch uses the full per-move time;
-              // tight => official non-ample split adapts and wraps up); dyn=0 => TIMEOUT_MATCH 0 (turn-only).
-              dyn: (b.dyn === 0) ? 0 : 1,
+                                                                      dyn: (b.dyn === 0) ? 0 : 1,
               matchMs: (b.matchMs > 0) ? (b.matchMs | 0) : 600000,
               key: b.key || 0,
               lane: lane };
@@ -3139,27 +3014,20 @@ var LocalAI = (function () {
       q.mode = (b.mode === 'two') ? 'two' : 'one';
       q.bias = b.bias | 0;
     } else {
-      // ★ 2026-12-06: topN used to be clamped to 8 here (and to 8 again in the host), so a review request of 12 was truncated twice,
-      // and the root candidate list came back incomplete: the played move often fell outside it and the loss had to be derived across two different searches. Both bounds are now 24.
-      q.topN = Math.max(1, Math.min(24, b.topN | 0));
+                  q.topN = Math.max(1, Math.min(24, b.topN | 0));
       q.pondering = !b.noPonder;
       if (b.scan) q.mode = 3;
     }
     if (op === 'live' || b.live) { q.live = true; q.pondering = false; }
-    // Evaluation / play boundary: the host first STOP -> YXHASHCLEAR -> then sends the board.
-    if (b.clearHash) q.clearHash = true;
-    // Review batch: the search itself needs no 333 ms tick (the page only consumes the final reply), so one cross-WebView serialisation round-trip per move is dropped.
-    if (b.noTick) q.noTick = true;
-    // Review batch: offline analysis, so the match-level MAX_DEPTH / MAX_NODE safety caps must not cut the search short.
-    if (b.deep) q.deep = true;
+        if (b.clearHash) q.clearHash = true;
+        if (b.noTick) q.noTick = true;
+        if (b.deep) q.deep = true;
     return { id: ++seq, timer: null, res: res, rej: rej, op: op || 'ask', lane: lane,
              liveId: (b.liveId == null ? null : b.liveId), tag: b.tag || '', cid: b.cid || '',
              exclusive: !!b.exclusive, timeoutMs: timeoutMs || 20000, t0: Date.now(), q: q };
   }
   function submit(job) {
-    // The Evaluate lane is independent of the main lane - not affected by the main lane's G.busy / cur / wait.
-    // Within one lane the newest position still wins: an old evaluation is invalidated on the spot (the host also STOPs its own process).
-    if (job.lane === 'eval') {
+            if (job.lane === 'eval') {
       if (curEv) {
         var oldEv = curEv; curEv = null;
         delete pend[oldEv.id]; clearTimeout(oldEv.timer);
@@ -3169,14 +3037,8 @@ var LocalAI = (function () {
       return;
     }
     if (job.op === 'live') {
-      // While the AI is thinking (G.busy), the engine is exclusively owned by that ask - persistent analysis only queues,
-      // it must never pre-empt. The old behaviour pushed that ask into [superseded]/empty result, the page judged 'engine not ready',
-      // and the AI then did tens of seconds of retry backoff - seen as 'suddenly slow and dumb'.
-      if (G.busy) {
-        // One root cause of 'clicked but no analysis': this branch originally handled only wait being live;
-        // if wait was a normal ask (no onEnd) it was **silently overwritten** and its promise never settled;
-        // more commonly a queued live task was left unpumped after G.busy cleared and never started.
-        if (wait) endJob(wait, wait.op === 'live' ? { busy: true, stopped: true } : emptyRes(true));
+                        if (G.busy) {
+                                if (wait) endJob(wait, wait.op === 'live' ? { busy: true, stopped: true } : emptyRes(true));
         wait = job; return;
       }
       if (cur) { endJob(job, { busy: true, stopped: true }); return; }
@@ -3243,18 +3105,13 @@ var LocalAI = (function () {
     if (job.op === 'balance') {
       var br = balanceResOf(m.res);
       if (m.ok === false && m.err) br.error = String(m.err);
-      // A balance search also changes the engine's internal board (YXBALANCETWO paired search),
-      // and its TT is full of 'balance position' entries - a normal ack path bypasses endJob,
-      // so mark it dirty here explicitly to guarantee the next game ask first sends YXHASHCLEAR.
-      markTtDirty();
+                        markTtDirty();
       job.res(br);
       pump();
       return;
     }
     if (job.liveId != null && job.lane !== 'eval') {
-      // Evaluate lane data never goes through LIVE_LANES / the main dashboard (its teardown is handled by
-      // each task's own onEnd), otherwise stopping it would clear the Analyze dashboard.
-      try { onEngineLive({ lane: 'main', tag: job.tag, searching: false }); } catch (e) {}
+                  try { onEngineLive({ lane: 'main', tag: job.tag, searching: false }); } catch (e) {}
     }
     if (m.ok === false) {
       var er = String(m.err || 'engine error');
@@ -3353,16 +3210,13 @@ var LocalAI = (function () {
     },
     restart: function () {
       post({ engine: 1, op: 'stop', id: ++seq, q: { lane: 'main' } });
-      // Evaluation runs on its own process; reconnecting the main engine should not interrupt it; only its own stop stops it.
-      markTtDirty();
+            markTtDirty();
       failAll(new Error('engine reconnecting'));
     },
-    // Boundaries that 'start a completely new game' (new game / empty board / leaving place mode) force the next ask to clear the TT.
-    markDirty: function () { markTtDirty(); },
+        markDirty: function () { markTtDirty(); },
     kick: function () { try { pump(); } catch (e) {} },
     stopLane: function (lane) {
-      // Only Evaluate has its own process; sub / fwd / main all use the main engine.
-      post({ engine: 1, op: 'stop', id: ++seq, q: { lane: (lane === 'eval') ? 'eval' : 'main' } });
+            post({ engine: 1, op: 'stop', id: ++seq, q: { lane: (lane === 'eval') ? 'eval' : 'main' } });
     },
     relay: function (m) {
       if (!m) return;
@@ -3372,10 +3226,6 @@ var LocalAI = (function () {
   };
 })();
 
-// 'Clicked but no analysis' page-side fix: queued live tasks were only pumped when the 'current job ended';
-// G.busy is cleared across many early-exit branches (move / undo / no candidates / no AI side...),
-// missing any one meant the queued task never started (button lit but nothing happened). A low-frequency watchdog covers all:
-// pump() itself is idempotent (returns if cur exists), so a 600 ms tick is negligible.
 try { setInterval(function () { LocalAI.kick(); }, 600); } catch (e) {}
 
 function apiBalance(body, ms) {
@@ -3385,10 +3235,6 @@ function apiBalance(body, ms) {
 var RAPFI_MATE = 30000;
 var RAPFI_MATE_MAX_PLY = 500;
 var RAPFI_EVAL_MAX = 6000;
-// Absurd mate distances like M2234 appearing in analysis (user report):
-// a 15x15 board has at most 225 moves, so a mate distance cannot exceed that. The engine occasionally pulls dirty scores
-// like M2234 from the TT / opening book; meaningless to users: when the distance is too long show only 'Win / Loss',
-// no longer print the inflated move count in the UI.
 var RAPFI_MATE_FMT_MAX = 225;
 function fmtMatePly(sign, ply) {
   var p = Math.round(+ply);
@@ -3446,7 +3292,7 @@ function fmtEval(ev) {
   else if (n < -RAPFI_EVAL_MAX) n = -RAPFI_EVAL_MAX;
   return (n > 0 ? '+' : '') + Math.round(n);
 }
-/* Convert an engine score string to the opponent's viewpoint (for the second balance ring): flip sign, keep the M mate format. E.g. '+18' -> '-18'; '-M3' -> '+M3'; 'M5' -> '-M5'. */
+
 function flipEvalText(ev) {
   var s = String(ev == null ? '' : ev).trim();
   if (!s) return '';
@@ -3478,17 +3324,13 @@ function engineRule() {
 async function analyze(turnMs, topN, lane, side, tag, opt) {
 
   if (linkSessionOn()) return Promise.reject(new Error('link session: main analyze paused'));
-  // Black has been caught dead: the position has no legal defence and Rapfi crashes or plays nonsense here, so never hand it to the engine.
-  var guardBoard = (opt && opt.board) || G.board;
+    var guardBoard = (opt && opt.board) || G.board;
   var guardSide = (side === 1 || side === 2) ? side : curColor();
   if (guardSide === 1 && renjuForcedLoss(guardBoard, 1)) {
     return { candidates: [], best: null, forbidLoss: true, side: 1 };
   }
   try { bgThinkStop(); } catch (eBG) {}
-  // A one-shot ask must own the engine. Persistent analysis (live) is a 1-hour task; if it does not yield,
-  // its re-send every ~350 ms keeps pre-empting that ask (measured acks all [superseded], depth 16-19 while a hot TT reaches 24-26)
-  // => the AI plays badly. Stop analysis, ask, then resume automatically.
-  var liveWasOn = !!(typeof LIVE_AN !== 'undefined' && LIVE_AN && LIVE_AN.on);
+        var liveWasOn = !!(typeof LIVE_AN !== 'undefined' && LIVE_AN && LIVE_AN.on);
   if (liveWasOn && !(opt && opt.keepLive)) { try { liveAnaStopJob(); } catch (eLS) {} }
   var ply = G.moves.length;
   var effSide = (side === 1 || side === 2) ? side : curColor();
@@ -3520,11 +3362,6 @@ async function analyze(turnMs, topN, lane, side, tag, opt) {
   }
 }
 
-// ★ 2026-12-06 (measured with tools/turn-util.js): Rapfi's time control stops when it predicts that the next iteration will not fit,
-// so it often hands in early -- given 2000 ms it actually used 1577 ms (79%), given 1000 ms it used
-// 894 ms (89%), and given 500 ms it even overshot to 584 ms (117%). A game has no clock, so those 20% are thrown-away compute,
-// worth roughly 0.3-0.5 plies. TIMEOUT_TURN is therefore pre-scaled so that the time actually used matches the seconds the user asked for.
-// Short budgets are left alone (they already overshoot); the scale is capped at 1.26x (worst case a 26% longer wait, in exchange for a deeper search).
 var ENGINE_TURN_GAIN = 1.26;
 function engineTurnMs(targetMs) {
   var t = Math.max(200, Math.round(targetMs));
@@ -3635,8 +3472,7 @@ async function refreshCoach() {
 var gAiGen = 0;
 async function aiMove() {
   if (G.busy) return;
-  // Black has been caught dead: do not call Rapfi (it crashes on this position), declare Black the loser
-  var fkAI = renjuForcedLoss(G.board, curColor());
+    var fkAI = renjuForcedLoss(G.board, curColor());
   if (fkAI) { endForcedLoss(fkAI); return; }
   if (G.moves.length === 0 && curColor() === 1) {
     // (4.47 fix) the tengen open: G.size never existed, so an empty-board AI-black used to
@@ -3657,9 +3493,7 @@ async function aiMove() {
     var budget = aiTurnBudget();
     var wasRecon = !!G.reconBoost;
     if (wasRecon) { G.reconBoost = false; }
-    // Re-ask immediately when pre-empted (superseded) - the old implementation treated such an empty result as
-    // 'engine not ready' and jumped into tens of seconds of backoff; in a game that looked like the AI freezing or playing randomly.
-    var r = null, cs = [];
+            var r = null, cs = [];
     for (var att = 0; att < 3; att++) {
       r = await analyze(budget, 1, null, curColor(), T('tagAiMove'),
                         { exclusive: true, urgent: true, noPonder: !S.bgThink || aiVsAi() });
@@ -3721,8 +3555,7 @@ async function aiAssistOnce() {
 
   if (G.busy || G.review || G.over || openActive() ||
       S.mode === 'place' || S.mode === 'endgame') return;
-  // Black has been caught dead: no engine call, declare Black the loser
-  var fkA = renjuForcedLoss(G.board, curColor());
+    var fkA = renjuForcedLoss(G.board, curColor());
   if (fkA) { endForcedLoss(fkA); return; }
 
   if (S.mode === 'pve' && isAiColor(curColor())) { aiMove(); return; }
@@ -3761,12 +3594,6 @@ async function aiAssistOnce() {
   if (S.coach && !G.over) refreshCoach().then(paint);
 }
 
-// ==================== Stone sounds (2026-12-07) ====================
-// No audio file is loaded: ui.pak only holds js/css/html, and adding a wav would touch both the packer and the host.
-// The two sounds are synthesised with WebAudio instead:
-// - placement = a short burst of high-frequency noise (the tap of stone on wood) plus two fast falling sines, gone in 30-45 ms -- crisp;
-// - undo = three short taps at slightly different pitches plus one low thud, like a stone picked up and dropped back into the bowl.
-// The AudioContext is created lazily (on the first stone), and the muted setting never touches the audio device at all.
 var SFX = { ctx: null, noise: null };
 function sfxContext() {
   if (SFX.ctx) return SFX.ctx;
@@ -3786,6 +3613,20 @@ function sfxNoiseBuf(ac) {
   SFX.noise = buf;
   return buf;
 }
+function sfxWarm() {
+  if ((S.stoneSound || 'place') === 'off') return;
+  var ac = sfxContext();
+  if (!ac) return;
+  sfxNoiseBuf(ac);
+  try {
+    if (ac.state === 'suspended') {
+      var p = ac.resume();
+      if (p && p.catch) p.catch(function () {});       }
+  } catch (e) {}
+}
+function sfxWarmSoon() {
+      setTimeout(function () { try { sfxWarm(); } catch (e) {} }, 80);
+}
 function sfxClick(ac, at, freq, gain, dur) {
   var o = ac.createOscillator(), g = ac.createGain();
   o.type = 'sine';
@@ -3798,45 +3639,43 @@ function sfxClick(ac, at, freq, gain, dur) {
   o.start(at); o.stop(at + dur + 0.01);
 }
 function sfxStone(kind) {
-  var mode = S.stoneSound || 'both';
+  var k = kind || 'place';
+  if (k !== 'place' && k !== 'undo') return;
+  var mode = S.stoneSound || 'place';
   if (mode === 'off') return;
-  if (kind === 'undo' && mode !== 'both') return;
   var ac = sfxContext();
   if (!ac) return;
   try { if (ac.state === 'suspended') ac.resume(); } catch (e0) {}
   var t = ac.currentTime + 0.002;
-  if (kind === 'undo') {
-    // Stone back into the bowl: three uneven taps plus one low thud
-    for (var i = 0; i < 3; i++) {
-      sfxClick(ac, t + i * (0.035 + Math.random() * 0.02), 1150 + Math.random() * 500, 0.16, 0.045);
-    }
-    sfxClick(ac, t + 0.09, 240, 0.10, 0.10);
-    return;
-  }
-  // Placement: a noise tap plus two falling sines (wood and stone together)
   var src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
   src.buffer = sfxNoiseBuf(ac);
-  bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 1.1;
-  g.gain.setValueAtTime(0.34, t);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+  if (k === 'undo') {
+        bp.type = 'bandpass'; bp.frequency.setValueAtTime(3200, t);
+    bp.frequency.exponentialRampToValueAtTime(5600, t + 0.055); bp.Q.value = 2.4;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.20, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+  } else {
+        bp.type = 'bandpass'; bp.frequency.value = 4200; bp.Q.value = 1.7;
+    g.gain.setValueAtTime(0.42, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+  }
   src.connect(bp); bp.connect(g); g.connect(ac.destination);
-  src.start(t); src.stop(t + 0.05);
-  sfxClick(ac, t, 1900, 0.20, 0.042);
-  sfxClick(ac, t + 0.004, 980, 0.12, 0.030);
+  src.start(t); src.stop(t + (k === 'undo' ? 0.09 : 0.035));
+  if (k === 'place') {
+    sfxClick(ac, t, 3200, 0.26, 0.026);           sfxClick(ac, t + 0.002, 2300, 0.16, 0.020);
+    sfxClick(ac, t + 0.004, 1300, 0.09, 0.016);   }
 }
 function sfxApplySelect() {
-  var sel = document.getElementById('sel_stoneSound');
-  if (!sel) return;
-  var v = (S.stoneSound === 'off' || S.stoneSound === 'place') ? S.stoneSound : 'both';
-  sel.value = v;
-  var d = I18N[S.lang] || I18N.zh;
-  var map = { off: d.stoneSoundOff, place: d.stoneSoundPlace, both: d.stoneSoundBoth };
-  [].forEach.call(sel.options, function (o) { if (map[o.value]) o.textContent = map[o.value]; });
-}
+  var cb = document.getElementById('chk_stoneSound');
+  var wasOn = cb ? !!cb.checked : false;
+    if (S.stoneSound !== 'off') S.stoneSound = 'place';
+  if (cb) cb.checked = S.stoneSound !== 'off';
+  if (cb && cb.checked && !wasOn) sfxWarmSoon();   }
 function place(x, y, fromRedo, byAI) {
   if (x < 0 || y < 0 || x >= N || y >= N) return false;
   if (G.board[y][x]) return false;
-  /* Placing a stone while a scan is running: invalidate old squares / routes immediately, then restart a scan on the new position. */
+  
   var wasScan = !byAI && !fromRedo && G.ana.busy && G.ana.kind === 'defend';
 
   if (!fromRedo) G.redo = [];
@@ -3854,8 +3693,7 @@ function place(x, y, fromRedo, byAI) {
   if (G.ana.defTimer) { clearTimeout(G.ana.defTimer); G.ana.defTimer = null; }
   G.ana.defWinUntil = 0; G.ana.defRefining = false;
   if (G.ana.kind === 'bal' && G.ana.marks.length) {
-    /* Static balance marks: no countdown here. paint() hides each mark as soon as a stone of
-       its own colour lands on it, so a wrong-colour move changes nothing and an undo restores it. */
+    
     var hitBal = false;
     for (var bi = 0; bi < G.ana.marks.length; bi++) {
       var bm = G.ana.marks[bi];
@@ -3871,7 +3709,7 @@ function place(x, y, fromRedo, byAI) {
   balBoardChanged();
   bgThinkKick(140);
   paint();
-  try { sfxStone('place'); } catch (eSFX) {}   // Placement sound (can be switched off in the display options)
+    try { setTimeout(function () { try { sfxStone('place'); } catch (e) {} }, 0); } catch (eSFX) {}
 
   if (G.fwd && G.fwd.on && !G.fwd.hold) fwdQueue();
   if (wasScan && !G.over) setTimeout(function () {
@@ -3928,8 +3766,7 @@ function onBoardClick(ev) {
   if (S.mode === 'pve' && curColor() === 1 && renjuRule() && forbiddenAt(x, y)) {
     setStat(null, T('fbBlocked')); paint(); return;
   }
-  // Black has been caught dead: no further moves allowed, declare Black the loser at once (keeps the AI and the engine from crashing here)
-  if (S.mode !== 'place' && S.mode !== 'endgame') {
+    if (S.mode !== 'place' && S.mode !== 'endgame') {
     var fkNow = renjuForcedLoss(G.board, curColor());
     if (fkNow) { endForcedLoss(fkNow); paint(); return; }
   }
@@ -3953,7 +3790,6 @@ function forbidLossText(fk) {
   var xy = (fk.x >= 0 && fk.y >= 0) ? coordName(fk.x, fk.y).toUpperCase() : '-';
   return T('fbCaught').replace(/\{xy\}/g, xy).replace('{k}', forbidKindName(fk.kind));
 }
-// White's forbidden-move win is confirmed: stop asking the AI about Black (Rapfi crashes or plays nonsense here) and declare Black the loser.
 function endForcedLoss(fk) {
   if (!fk) return false;
   G.over = true;
@@ -3972,8 +3808,7 @@ function settleMove() {
   var last = G.moves[G.moves.length - 1];
   var term = last ? rvaTerminalMove(G.board, last) : null;
   var editMode = (S.mode === 'place' || S.mode === 'endgame');
-  // In setup and endgame editing only a five ends the position; a forbidden placement must not abort the edit
-  if (term && (term.kind === 'five' || !editMode)) {
+    if (term && (term.kind === 'five' || !editMode)) {
     G.over = true;
     G.overWinner = term.winner;
     G.overKind = term.kind;
@@ -3986,8 +3821,7 @@ function settleMove() {
     refreshUI();
     return true;
   }
-  // White has just moved and Black is caught by the forbidden-move rule (the only defence is forbidden, or several five points cannot all be blocked) - Black loses at once
-  if (S.mode !== 'place' && S.mode !== 'endgame') {
+    if (S.mode !== 'place' && S.mode !== 'endgame') {
     var fk = renjuForcedLoss(G.board, curColor());
     if (fk) return endForcedLoss(fk);
   }
@@ -4033,10 +3867,6 @@ function afterMove() {
   if (isAiColor(curColor())) aiMove();
 }
 
-// Remember micro-operations too (user request):
-// localStorage flush timing is up to Chromium; a hard-killed process may not flush and atomicity is not guaranteed.
-// So every move also hands the whole micro-state to the host, which writes it with 'temp file + Flush + atomic replace';
-// on startup each side reads a copy, the newer ts wins, and either copy being corrupt is safely discarded.
 var GAME_TS = 0;
 var __stateTmr = null, __stateLast = 0, __statePending = null;
 
@@ -4048,7 +3878,6 @@ function gameStateObj() {
     sett: { nbest: anaIp(), turnMs: S.turnMs, matchMs: S.matchMs, dyn: !!S.dyn }
   };
 }
-// Throttle: coalesce within 150 ms (write immediately on first / sufficiently spaced calls; at most one frame lost during rapid moves)
 function stateSaveSoon(o) {
   __statePending = o;
   if (!HOST) return;
@@ -4084,8 +3913,7 @@ function applyGameState(o) {
     G.board[y][x] = c;
     G.moves.push({ x: x, y: y, c: c });
   });
-  // Restore rule / first move / AI side / place mode together (all part of 'the current game')
-  if (o.rule === 0 || o.rule === 1 || o.rule === 2 || o.rule === 5) S.rule = o.rule;
+    if (o.rule === 0 || o.rule === 1 || o.rule === 2 || o.rule === 5) S.rule = o.rule;
   if (o.side === 1 || o.side === 2) S.side = o.side;
   if (typeof o.aiB === 'boolean') S.aiB = o.aiB;
   if (typeof o.aiW === 'boolean') S.aiW = o.aiW;
@@ -4102,8 +3930,7 @@ function applyGameState(o) {
   try { if (els.num_turn) els.num_turn.value = turnSecs(); } catch (e) {}
   try { syncSideUI(); } catch (e) {}
   recomputeOver();
-  // If the loaded position already has Black caught dead, show the loss verdict straight away (no engine call)
-  if (!RVA_MODE && G.over && G.overKind === 'forbidloss') {
+    if (!RVA_MODE && G.over && G.overKind === 'forbidloss') {
     var fkLoad = renjuForcedLoss(G.board, (G.moves.length % 2 === 0) ? 1 : 2);
     if (fkLoad) setStat(null, T('over') + ' · ' + forbidLossText(fkLoad));
   }
@@ -4113,8 +3940,7 @@ function applyGameState(o) {
 }
 
 function persistGame() {
-  // The standalone Review and analyze edition does not touch the main program's game archive (otherwise it would overwrite the main / review window's resumable game)
-  if (RVA_MODE) return;
+    if (RVA_MODE) return;
   var o = gameStateObj();
   GAME_TS = o.ts;
   try { localStorage.setItem('gbcalc.game.v1', JSON.stringify(o)); } catch (e) {}
@@ -4129,10 +3955,8 @@ function restoreGame() {
 }
 window.__gbApplyState = function (o) {
   if (!stateValid(o)) return false;
-  if ((+o.ts || 0) < GAME_TS) return false;   // The page already has newer state (the user just placed a stone)
-  return applyGameState(o);
+  if ((+o.ts || 0) < GAME_TS) return false;     return applyGameState(o);
 };
-// Flush immediately on window close / minimize / backgrounding, do not leave a 150 ms tail
 try {
   window.addEventListener('pagehide', function () { if (__statePending) stateFlush(); });
   window.addEventListener('beforeunload', function () { if (__statePending) stateFlush(); });
@@ -4148,8 +3972,7 @@ function recomputeOver() {
     if (winCheck(G.board, m.x, m.y, m.c)) { over = true; winner = m.c; }
   }
   if (!over) {
-    // If the last move was a forbidden Black move (a historical position or an AI slip), Renju makes it a White win
-    var lm = G.moves[G.moves.length - 1];
+        var lm = G.moves[G.moves.length - 1];
     var tm = lm ? rvaTerminalMove(G.board, lm) : null;
     if (tm && tm.kind !== 'five') {
       over = true; winner = 2;
@@ -4537,9 +4360,7 @@ function syncSideUI() {
 var LIVE_LANES = {};
 function onEngineLive(d) {
   if (!d || !d.lane) return;
-  // The board may already have changed while the host still has a few leftover ticks from the last search -
-  // those frames belong to the old position and must never be written into the new position's lane (or the dashboard stays stuck on the old eval after a move).
-  if (d.searching !== false && d.lane === 'main' && LIVE_AN.on && LIVE_AN.cid && d.cid && d.cid !== LIVE_AN.cid)
+      if (d.searching !== false && d.lane === 'main' && LIVE_AN.on && LIVE_AN.cid && d.cid && d.cid !== LIVE_AN.cid)
     return;
   if (d.searching === false) {
 
@@ -4582,12 +4403,6 @@ function fmtSpeed(nps) {
 }
 function fmtNodes(n) { return fmtSpeed(n); }
 
-// After a move, Analyze often did not re-evaluate and the dashboard stuck on the previous move's eval / time:
-// the old dashboard refreshed only when the engine emitted a tick, and the host emitted a tick only on an INFO line -
-// a deep-search iteration could take tens of seconds with no new INFO, making the UI look completely dead; the old code also never cleared
-// the previous move's lane, so it kept showing old score / time until the new job's first tick.
-// Three fixes here: (1) clear the dashboard when the position changes; (2) the analysis session runs its own 400 ms clock (only updates elapsed time,
-// does not fake depth / nodes); (3) watchdog auto-resumes when the AI turn / engine being occupied leaves analysis silently stopped.
 var LIVE_DASH_TMR = 0;
 var LIVE_DASH_MS = 400;
 
@@ -4614,11 +4429,9 @@ function liveDashClockTick() {
   if (RV_MODE) return;
   var L = LIVE_LANES.main;
   var t0 = LIVE_AN.t0 || (L && L.t0) || 0;
-  // As long as this round's search is running, elapsed time ticks by the second - including silent depth iterations - so the user no longer feels 'stuck'.
-  if (LIVE_AN.handle && t0 && els.st_time)
+    if (LIVE_AN.handle && t0 && els.st_time)
     els.st_time.textContent = ((Date.now() - t0) / 1000).toFixed(1) + ' s';
-  // Watchdog: after the AI turn ends / the engine was occupied by another task, it used to silently stop; this resumes automatically.
-  if (!LIVE_AN.handle && !LIVE_AN.timer && !LIVE_AN.frozen && !LIVE_AN.mate &&
+    if (!LIVE_AN.handle && !LIVE_AN.timer && !LIVE_AN.frozen && !LIVE_AN.mate &&
       !G.busy && !(G.ana.busy && G.ana.kind !== 'live') && liveAnaWanted())
     liveAnaStart();
 }
@@ -4627,23 +4440,20 @@ function paintLiveDash() {
   if (RV_MODE) return;
   var a = liveAgg();
   if (!a) {
-    // The new position's first tick has not arrived: clear old numbers, never leave the previous move's eval on screen
-    if (LIVE_AN.on) liveDashReset();
+        if (LIVE_AN.on) liveDashReset();
     return;
   }
   if (a.depth) els.st_depth.textContent = String(a.depth);
   els.st_speed.textContent = fmtSpeed(a.speed);
   els.st_nodes.textContent = fmtNodes(a.nodes);
 
-  // Eval score / best point must follow the main lane (the old code never wrote these two cells, so after analysis started it stayed on the previous AI move's score)
-  var L = LIVE_LANES.main;
+    var L = LIVE_LANES.main;
   if (L) {
     if (els.st_best) els.st_best.textContent = L.best ? coordName(L.best[0], L.best[1]) : '-';
     dashEvalSet(L.eval, L.side || 0);
   }
 
-  // While analysis is on, use the session start (accumulates across engine restarts, reset on a move); otherwise use the lane's start.
-  var tShow = (LIVE_AN.on && LIVE_AN.t0) ? LIVE_AN.t0 : (a.t0 || 0);
+    var tShow = (LIVE_AN.on && LIVE_AN.t0) ? LIVE_AN.t0 : (a.t0 || 0);
   if (!tShow) tShow = Date.now();
   els.st_time.textContent = ((Date.now() - tShow) / 1000).toFixed(1) + ' s';
 
@@ -4865,8 +4675,7 @@ function refreshUI() {
 
   if (RV_MODE) { refreshRvUI(); return; }
   // keep the setup card in step with S even when the mode was changed from another window
-  // (a stale Play / Place highlight made the board look like it was in the wrong mode)
-  try { syncSetSetup(); } catch (eSU) {}
+    try { syncSetSetup(); } catch (eSU) {}
   var c = curColor();
   if (G.review) {
     setTurnPill(G.review.kind === 'recite' ? T('recite') : T('replay'));
@@ -4944,9 +4753,6 @@ function refreshUI() {
   bgThinkKick(200);
 }
 
-// Finer curve axis changes, with dynamic vertical units (user request):
-// the old version had only coarse 10/20/50/100... steps; now auto-select a 'readable' step from the peak (1/2/2.5/5/10 x 10^n),
-// aiming for 4-6 divisions with 50% shrink hysteresis so small peak jitters do not make the axis flip back and forth.
 var CURVE_RANGE_LAST = null;
 function niceCurveScale(peak) {
   if (!isFinite(peak) || peak <= 0) return { range: 10, step: 2 };
@@ -4962,10 +4768,6 @@ function niceCurveScale(peak) {
   return { range: range, step: step };
 }
 
-function cvLabel(v) {
-  var s = (Math.abs(v) >= 10000) ? (v / 1000).toFixed(0) + 'k' : String(v);
-  return (v > 0 ? '+' : '') + s;
-}
 function drawCurveNow() {
   var cv = els.curve, scroll = els.curveScroll, ax = els.curveAxis;
   if (!cv || !scroll || !ax) return;
@@ -5172,9 +4974,6 @@ function drawCurveNow() {
   drawCurveInfo();
 }
 
-// Win rate, curve and gradient should animate their updates (user request):
-// G.curve is authoritative data; CURVE_VIEW is the interpolated view currently on screen. Each update smooths from the old view to the new values,
-// new points 'grow' from the previous point's height; on window resize etc. with no value change, redraw directly without animation.
 var CURVE_VIEW = null, CURVE_AN_RAF = 0;
 function curveViewCopy(src) {
   return (src || []).filter(function (p) {
@@ -5258,13 +5057,7 @@ function curveHoverLine(p) {
   ln.style.height = CURVE_GEO.H + 'px';
   ln.style.display = 'block';
 }
-// Black/white win-rate number refresh too fast, affecting engine performance, 3x/s is enough (user request):
-// the curve animation touched the win-rate number and bar width every frame (~60fps, 340 ms per segment); during evaluation/analysis
-// combined with engine ticks that was dozens of DOM writes per second, competing with the 8-thread search for the same UI/message pump.
-// Throttle number and bar width to 3x/s; hover must respond instantly, so it uses the force path.
 var CI_NUM_MS = 333, ciNumT = 0, ciNumTimer = 0;
-// `textContent = same value` still replaces the text node and triggers a DOM change - during evaluation
-// three no-change writes per second also occupy the UI thread. Cache last frame's text / bar width and do not touch the DOM if unchanged.
 var ciLastTxt = { bs: null, bw: null, ws: null, ww: null };
 var ciLastBar = { b: null, w: null };
 function ciText(node, key, txt) {
@@ -5288,8 +5081,7 @@ function drawCurveInfo(force) {
     if (!ciNumTimer) {
       ciNumTimer = setTimeout(function () {
         ciNumTimer = 0;
-        drawCurveInfo(true);       // Chase one final frame: guarantee the final value lands on the number
-      }, Math.max(0, CI_NUM_MS - (now - ciNumT)));
+        drawCurveInfo(true);             }, Math.max(0, CI_NUM_MS - (now - ciNumT)));
     }
     return;
   }
@@ -5362,15 +5154,6 @@ function addRecord(rec) {
   list.push(rec);
   while (list.length > HIST_MAX) list.shift();
   saveHist(list);
-}
-function saveCurrent() {
-  if (!G.moves.length) return;
-  var rec = { ts: Date.now(), src: 'local', rule: S.rule, first: S.side,
-              moves: G.moves.map(function (m) { return [m.x, m.y, m.c]; }) };
-
-  if (S.egLocked && S.egBase && S.egBase.length) { rec.eg = true; rec.egLen = S.egBase.length; }
-  else if (S.mode === 'endgame') { rec.eg = true; rec.egLen = G.moves.length; }
-  addRecord(rec);
 }
 
 var DR = { tab: 'hist', sel: {}, kb: -1 };
@@ -5753,10 +5536,6 @@ function checkUpdate() {
   openUpdatePage();
 }
 
-function openBrowserShell() {
-  if (HOST) { tellHost({ type: 'openShell' }); return; }
-  window.open(UPDATE_URL, '_blank');
-}
 
 function openUpdatePage() {
   try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(UPDATE_PWD); }
@@ -5827,7 +5606,7 @@ function renderAbout() {
   });
   var keep = AB_BUILT ? els.ab_body.scrollTop : 0;
   els.ab_body.innerHTML = h;
-  /* The Home key in the title row changes text with the language; one click returns to the project home page */
+  
   if (els.ab_home) {
     els.ab_home.textContent = (S.lang === 'en' ? 'Homepage' : '主页');
     els.ab_home.onclick = openHome;
@@ -5967,12 +5746,6 @@ function openReviewWindow(rec, hist) {
   return !!w;
 }
 
-function openReviewFromBoard() {
-  openReviewWindow(G.moves.length ? {
-    ts: Date.now(), src: 'local',
-    moves: G.moves.map(function (m) { return [m.x, m.y, m.c]; }),
-  } : null, false);
-}
 
 function openRecord(h) {
   var mv = (h.moves || []).map(function (a) {
@@ -7399,11 +7172,6 @@ function bootVis() {
   bootDone();
 }
 
-function openVisWindow() {
-  if (HOST) { tellHost({ type: 'openVis' }); return true; }
-  var w = window.open('calc.html?vis=1', 'gb_vis');
-  return !!w;
-}
 
 function pageBgHex() {
   var c = getComputedStyle(document.body).backgroundColor;
@@ -7417,8 +7185,6 @@ function pageBgHex() {
 }
 
 // ---- Review and analyze (?rva=1): standalone review board + per-move engine analysis ----
-// User requirement: no history / recite-review chooser; the left side has a win-rate bar chart / curve (optional), Analyze target (Black / White / Both),
-// analysis time 1-100 s per move, which move to start from, show win rate or eval; stones carry win rate below the move number.
 var RVA_PREF_KEY = 'gbcalc.rva.prefs.v1';
 var RVA = { mode: 'both', chart: 'bar', secs: 5, from: 1, show: 'win', label: true,
             showNum: true, res: {}, pos: {}, run: false, stop: false, geo: null,
@@ -7428,7 +7194,6 @@ var RVA = { mode: 'both', chart: 'bar', secs: 5, from: 1, show: 'win', label: tr
             vA: 0, vB: 0, anaMs: 0, runStart: 0, chartWin: false, indep: false, indepAuto: false,
             logOn: true, codeOn: true, coordOn: true, hoverText: '', statusTimer: 0 };
 
-// Restart from the original 304x712 before the height increase; Recognition Params leaves only the parameter area + mini board.
 var RVA_I18N = {
   zh: {
     title: '复盘分析', count: '手数（黑 {b} 子　白 {w} 子）',
@@ -7471,14 +7236,14 @@ var RVA_I18N = {
     batchStart: '批量分析', batchPause: '暂停分析', batchResume: '继续分析',
     indep: '独立板块', indepCancel: '取消独立板块', histTitle: '历史与批量分析',
     bpImport: '导入', bpHistory: '历史', bpBack: '返回', bpFile: '文件', bpCode: '代码',
-    bpCodeClose: '关闭代码', bpPaste: '粘贴', bpLoad: '加载', bpSelAll: '全选', bpExport: '导出', bpDelete: '删除',
+    bpCodeClose: '关闭代码', bpLoad: '加载', bpSelAll: '全选', bpExport: '导出', bpDelete: '删除',
     bpExportAll: '全部导出', bpClear: '清除', bpDblRename: '双击重命名', bpMoves: '{n} 手',
     bpEmpty: '还没有局面：用「文件」导入 txt/tsv/csv/json，或点「代码」输入。',
     bpRename: '重命名', bpReport: '生成分析报告', bpCopy: '复制 (Ctrl+C)',
     bpLoadBoard: '载入棋盘', bpReportOff: '还没有分析：先分析这盘棋，才能生成分析报告',
     bpAnalyzing: '正在分析：{name}', bpPaused: '已暂停，可继续分析', bpDone: '批量分析完成',
     bpPausing: '正在暂停…', bpListEmpty: '列表为空', bpPauseSingle: '已暂停批量分析，当前局面单独分析',
-    bpImportBad: '导入失败：格式有误', bpTooManyImport: '局面代码数量过多，单次最多 500 个，不能导入',
+    bpImportBad: '导入失败：格式有误', bpTooManyImport: '局面代码数量过多，单次最多 50000 个，不能导入',
     bpImported: '已导入 {n} 个局面', bpImportedBad: '已导入 {n} 个局面；{b} 个文件格式有误',
     bpSelectExport: '请先选中要导出的条目', bpSelectDelete: '请先选中要删除的条目',
     bpDeleted: '已删除 {n} 个条目', bpCopied: '已复制 {n} 个条目', bpCleared: '已清除列表',
@@ -7491,6 +7256,15 @@ var RVA_I18N = {
     bpCodeBad: '局面代码无效', bpCodeSplit: '已按空格/换行分成 {n} 块，按「加载」加入列表',
     bpNoAnalyzed: '没有已分析的条目', bpAdded: '已加入 {n} 个局面', bpSavedPrev: '已保存上一局：{name}',
     bpAnalyzedTag: '已分析', bpPendingTag: '未分析',
+    bpSrc: '来源', bpSrcAll: '全部来源', bpSrcTrainer: '训练器', bpSrcReview: '复盘器', bpSrcCode: '导入',
+    bpJson: '导出JSON', bpJsonSel: '导出选中JSON', bpJsonGroup: '导出整组JSON', bpJsonDone: '已导出 JSON：{name}',
+    bpGrpNew: '新建组', bpGrpEdit: '修改分组', bpGrpCheck: '完成分组', bpGrpCancel: '取消',
+    bpGrpName: '分组名称', bpGrpAddRow: '添加导入栏', bpGrpImport: '导入', bpGrpSel: '选中整组',
+    bpGrpDel: '删除整组', bpGrpCsv: '导出整组CSV', bpGrpHint: '点击此框后，新建一局会保存进该分组',
+    bpPen: '编辑', bpPenOn: '编辑状态「{name}」：可双击改名、导入局面', bpPenOff: '退出编辑状态',
+    bpGrpDefault: '默认组', bpMoveGrp: '移动到组', bpGrpRenamed: '分组已改名：{name}',
+    bpDragJson: '已拖出导出 JSON：{name}', bpMovedGrp: '已移动 {n} 个局面到「{name}」',
+    bpTime: '时间', bpFileGroup: '文件',
     bpTrainerHist: '训练器历史', bpTrainerHistTtl: '只看训练器保存的棋谱（Trainer-…）',
     bpTrainerEmpty: '训练器历史为空：训练器里点「保存局面」后会映射到这里。',
     bpExportSgf: '导出为sgf', bpExportingSgf: '正在读取历史并导出 SGF…',
@@ -7530,8 +7304,7 @@ var RVA_I18N = {
     bpClearAna: '清除分析',
     bpReAna: '重新分析',
     statusProgress: '第 {i} / {n} 手 · 第 {k}/{t} 个 · 引擎分析中（{s} 秒）…',
-    // Refine the key moves: once every move has been analysed at the base budget, spend extra time only on the costliest few.
-    statusRefine: '精算第 {i} 手（加深到 {s} 秒）…',
+        statusRefine: '精算第 {i} 手（加深到 {s} 秒）…',
     logRefined: '精算完成：关键手额外用了 {n} 秒',
     logRefineFail: '精算关键手未完成（不影响已算出的结果）',
     statusMoveFail: '第 {i} 手没有拿到引擎结果，已跳过',
@@ -7611,7 +7384,7 @@ var RVA_I18N = {
     batchStart: 'Batch Analysis', batchPause: 'Pause Analysis', batchResume: 'Resume Analysis',
     indep: 'Independent', indepCancel: 'Merge panels', histTitle: 'History & Batch Analysis',
     bpImport: 'Import', bpHistory: 'History', bpBack: 'Back', bpFile: 'File', bpCode: 'Code',
-    bpCodeClose: 'Close code', bpPaste: 'Paste', bpLoad: 'Load', bpSelAll: 'Select all', bpExport: 'Export',
+    bpCodeClose: 'Close code', bpLoad: 'Load', bpSelAll: 'Select all', bpExport: 'Export',
     bpDelete: 'Delete', bpExportAll: 'Export all', bpClear: 'Clear',
     bpDblRename: 'Double-click to rename', bpMoves: '{n} moves',
     bpEmpty: 'No positions yet: import txt/tsv/csv/json with “File”, or type a code with “Code”.',
@@ -7620,7 +7393,7 @@ var RVA_I18N = {
     bpAnalyzing: 'Analyzing: {name}', bpPaused: 'Paused — you can resume', bpDone: 'Batch analysis complete',
     bpPausing: 'Pausing…', bpListEmpty: 'The list is empty',
     bpPauseSingle: 'Batch analysis paused; analyzing the current position only',
-    bpImportBad: 'Import failed: invalid format', bpTooManyImport: 'Too many positions: at most 500 per import',
+    bpImportBad: 'Import failed: invalid format', bpTooManyImport: 'Too many positions: at most 50000 per import',
     bpImported: 'Imported {n} positions', bpImportedBad: 'Imported {n} positions; {b} files were invalid',
     bpSelectExport: 'Select the items to export first', bpSelectDelete: 'Select the items to delete first',
     bpDeleted: 'Deleted {n} items', bpCopied: 'Copied {n} items', bpCleared: 'List cleared',
@@ -7633,6 +7406,15 @@ var RVA_I18N = {
     bpCodeBad: 'Invalid position code', bpCodeSplit: 'Split into {n} blocks by spaces/new lines — press “Load” to add them',
     bpNoAnalyzed: 'No analyzed items', bpAdded: 'Added {n} positions', bpSavedPrev: 'Saved the previous game: {name}',
     bpAnalyzedTag: 'Analyzed', bpPendingTag: 'Pending',
+    bpSrc: 'Source', bpSrcAll: 'All sources', bpSrcTrainer: 'Trainer', bpSrcReview: 'Review', bpSrcCode: 'Import',
+    bpJson: 'Export JSON', bpJsonSel: 'Export selected JSON', bpJsonGroup: 'Export group JSON', bpJsonDone: 'Exported JSON: {name}',
+    bpGrpNew: 'New group', bpGrpEdit: 'Edit group', bpGrpCheck: 'Finish group', bpGrpCancel: 'Cancel',
+    bpGrpName: 'Group name', bpGrpAddRow: 'Add import row', bpGrpImport: 'Import', bpGrpSel: 'Select group',
+    bpGrpDel: 'Delete group', bpGrpCsv: 'Export group CSV', bpGrpHint: 'With this box selected, New game saves into the group',
+    bpPen: 'Edit', bpPenOn: 'Editing "{name}": double-click to rename, import positions', bpPenOff: 'Exit edit mode',
+    bpGrpDefault: 'Default group', bpMoveGrp: 'Move to group', bpGrpRenamed: 'Group renamed: {name}',
+    bpDragJson: 'Drag-out JSON saved: {name}', bpMovedGrp: 'Moved {n} positions to "{name}"',
+    bpTime: 'Time', bpFileGroup: 'File',
     bpTrainerHist: 'Trainer history', bpTrainerHistTtl: 'Show only games saved from the trainer (Trainer-…)',
     bpTrainerEmpty: 'Trainer history is empty: use “Save position” in the trainer to map a game here.',
     bpExportSgf: 'Export as SGF', bpExportingSgf: 'Reading the history item and exporting SGF…',
@@ -7741,8 +7523,7 @@ function rvaApplyLang() {
   var cp = rvaEl('rvaCopy'); if (cp) cp.title = rvaT('copyTtl');
   var ps = rvaEl('rvaPaste'); if (ps) ps.title = rvaT('pasteTtl');
   var ip = rvaEl('rvaImport'); if (ip) ip.title = rvaT('importTtl');
-  // Review control bar under the board
-  var bp = rvaEl('rvaPrev'); if (bp) bp.title = rvaT('prev');
+    var bp = rvaEl('rvaPrev'); if (bp) bp.title = rvaT('prev');
   var bn = rvaEl('rvaNext'); if (bn) bn.title = rvaT('next');
   var bf = rvaEl('rvaFirst'); if (bf) bf.title = rvaT('first');
   var bl = rvaEl('rvaLast'); if (bl) bl.title = rvaT('last');
@@ -7781,8 +7562,7 @@ function rvaApplyLang() {
   try { if (typeof rtRender === 'function') rtRender(); } catch (eRT) {}
   if (RVA.chartWin && HOST) { try { tellHost({ type: 'chartTitle', lang: en ? 'en' : 'zh' }); } catch (eCT) {} }
   RVA.uiLang = S.lang;
-  // After a language switch in detached-pane mode, re-measure the side panes and the board so the right pane is not stretched and the board does not shrink
-  if (RVA.indep) {
+    if (RVA.indep) {
     try { rvaIndepSyncDocks(); } catch (eIS) {}
     try { rvaIndepAutoFit(); } catch (eIA) {}
     try { rvaIndepLayout(); } catch (eIL) {}
@@ -7843,9 +7623,7 @@ var RVA_PANE_HTML =
           '<span class="lg"><i style="background:#a4d7f5"></i><span data-rva="lgWhite">白</span></span></div>' +
         '<button type="button" id="rvaDetach" class="btn rva-more">独立窗口</button>' +
         '</div>' +
-      // 2026-12-05 (user): the batch and history buttons get a row of their own, keeping the sky-blue hairline frame:
-      // history and batch / batch analysis / detached pane; the separate window moved onto the legend row (outside the frame).
-      '<div class="rva-batchrow"><span class="rva-batchbox" id="rvaBatchBox">' +
+                  '<div class="rva-batchrow"><span class="rva-batchbox" id="rvaBatchBox">' +
         '<button type="button" id="bpIndep" class="btn rva-more rva-pin" style="display:none" title="独立板块" aria-label="独立板块" aria-pressed="false">' +
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 6 3 3v2H5v-2l3-3 1-6z"/><path d="M12 14v7"/></svg>' +
         '</button>' +
@@ -7894,7 +7672,6 @@ function rvaSavePrefs() {
   } catch (e) {}
 }
 
-// ---- Review app persistence: renju rule + board moves + analysis results (like the trainer, resume after restart) ----
 var RVA_GAME_KEY = 'gbcalc.rva.game.v1';
 var __rvaGameTimer = 0;
 function rvaSaveGameNow() {
@@ -7915,7 +7692,6 @@ function rvaSaveGameSoon() {
   if (__rvaGameTimer) clearTimeout(__rvaGameTimer);
   __rvaGameTimer = setTimeout(function () { __rvaGameTimer = 0; rvaSaveGameNow(); try { batchBoardHistory(false); } catch (eBH) {} }, 120);
 }
-// Once the user has changed the rule by hand, stop switching rules per position; single and batch analysis then keep the user's choice
 function markRuleManual() {
   S.ruleManual = true;
   try {
@@ -7980,8 +7756,7 @@ function rvaClampSecs(v) {
   v = parseFloat(v);
   if (!(v >= 0.2)) v = 0.2;
   if (v > 100) v = 100;
-  return Math.round(v * 10) / 10;   // One decimal place
-}
+  return Math.round(v * 10) / 10;   }
 function rvaClampFrom(v) {
   v = parseInt(v, 10);
   if (!(v >= 1)) v = 1;
@@ -8058,20 +7833,11 @@ function syncTgl(el, on) {
   el.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
 
-function rvaFmtDur(ms) {
-  ms = Math.max(0, Math.round(+ms || 0));
-  var s = Math.floor(ms / 1000), m = Math.floor(s / 60);
-  s %= 60;
-  if (m >= 60) return Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2) + ':' + ('0' + s).slice(-2);
-  return m + ':' + ('0' + s).slice(-2);
-}
 function rvaAnalyzedTo() {
   var n = rvaAllMoves().length, k = 0;
   for (var i = 1; i <= n; i++) if (RVA.res[i]) k = i;
   return k;
 }
-// Fixed info bar at the top of the chart: line 1 = hovered-move info (or last analyzed move when not hovering),
-// line 2 shows only 'Analysis complete / Analyzing' status; no more open-window / timer hints.
 function rvaInfoTextFor(i) {
   var d = RVA.res[i];
   var mv = rvaAllMoves()[i - 1];
@@ -8103,9 +7869,7 @@ function rvaStatusRender() {
   var done = !running && n > 0 && !!RVA.lastCompleted;
   var info = RVA.hoverText || rvaDefaultInfoText();
   var st = running ? rvaT('statusRunLine') : (done ? rvaT('statusDoneLine') : '');
-  // Hovered / last analyzed move: Black stone violet, White stone sky blue (matching the chart colours)
-  // When hovering a curve, the point belongs to one series; prefer that series' black/white colour.
-  var hi = (RVA.hover && RVA.hoverText) ? RVA.hover : rvaAnalyzedTo();
+      var hi = (RVA.hover && RVA.hoverText) ? RVA.hover : rvaAnalyzedTo();
   var hmv = hi ? rvaAllMoves()[hi - 1] : null;
   var hser = '';
   if (info) {
@@ -8123,8 +7887,7 @@ function rvaStatusRender() {
   if (l1) { l1.textContent = info; l1.style.color = info ? icol : ''; }
   var l2 = rvaEl('rvaSt2');
   if (l2) l2.textContent = st;
-  // Long info box at the top of the detached chart window (width follows text length)
-  var ib = rvaEl('rvcInfo');
+    var ib = rvaEl('rvcInfo');
   if (ib) {
     ib.textContent = info; ib.title = info;
     ib.style.color = info ? icol : '';
@@ -8144,11 +7907,8 @@ function rvaStatusTickStart() {
   }, 500);
 }
 
-// ---- Chart visible range: the slider is drawn inside the chart, showing the last 12 moves by default; detached chart up to 225 ----
 var RVA_RANGE_MAX = 225;
 var RVA_RANGE_DEF = 12;
-// Review navigation: G.moves are the 'current placed moves', G.redo holds the backed-out moves.
-// The 'whole game' in the chart / status must include redo so stepping back and forth still shows all analyzed data.
 function rvaAllMoves() {
   if (!RVA_MODE) return G.moves;
   var out = G.moves.slice();
@@ -8177,15 +7937,12 @@ function rvaRangeEnsure(force) {
   var n = rvaAllMoves().length;
   if (!n) { RVA.vA = 0; RVA.vB = 0; RVA.rangeN = 0; return; }
   if (force || !(RVA.vA >= 1 && RVA.vB >= RVA.vA && RVA.vB <= n)) {
-    // First / invalid: show the last 12 moves by default (all if fewer than 12)
-    var span0 = Math.min(n, RVA_RANGE_DEF);
+        var span0 = Math.min(n, RVA_RANGE_DEF);
     RVA.vB = n;
     RVA.vA = n - span0 + 1;
     RVA.rangeUser = false;
   } else if (RVA.rangeN && n > RVA.rangeN && RVA.vB === RVA.rangeN) {
-    // Originally pinned to the last move: keep following the tail as stones are added.
-    // If the user has not dragged the slider, always keep the default 12 moves (so a game that started with few stones does not stay at 1 move forever).
-    var keep = RVA.rangeUser ? (RVA.vB - RVA.vA + 1) : Math.min(n, RVA_RANGE_DEF);
+            var keep = RVA.rangeUser ? (RVA.vB - RVA.vA + 1) : Math.min(n, RVA_RANGE_DEF);
     RVA.vB = n;
     RVA.vA = Math.max(1, n - keep + 1);
   }
@@ -8215,7 +7972,6 @@ function rvaRangeSet(a, b, fromDrag) {
   else if (!RVC_MODE) rvaBroadcastSoon();
 }
 function rvaRangeSyncUI() {}
-// In-chart slider: two sky-blue dots; dragging either end changes the number of moves shown, dragging the middle pans.
 function rvaBindChart() {
   var cv = rvaEl('rvaChart');
   if (!cv) return;
@@ -8282,7 +8038,6 @@ function rvaBindChart() {
   cv.addEventListener('pointercancel', up);
 }
 
-// ---- Display options (move numbers / board coordinates / preview box; log and position code always shown) ----
 function rvaApplyShowOptions() {
   S.rvNum = !!RVA.showNum;
   rvaRangeEnsure();
@@ -8298,7 +8053,6 @@ function rvaPersistShow() {
   } catch (eS) {}
 }
 
-// ---- Detached chart window: the main window only broadcasts snapshots, the chart window only displays / sends control commands back ----
 var RVA_CHART_KEY = 'gbcalc.rva.chartwin';
 function rvaSnapshot() {
   var allM = rvaAllMoves();
@@ -8381,11 +8135,9 @@ function rvaChartCmdApply(cmd) {
 
 function rvaInvalidateFrom(n) {
   for (var k in RVA.res) if (+k >= n) delete RVA.res[k];
-  // The position after move n changes; move n-1's 'before the move' position is still valid
-  for (var p in RVA.pos) if (+p >= n) delete RVA.pos[p];
+    for (var p in RVA.pos) if (+p >= n) delete RVA.pos[p];
 }
 
-// ---- Engine log: problem moves (sky blue) + engine thinking ----
 function rvaLog(text, bad) {
   var box = rvaEl('rvaLog');
   if (!box) return;
@@ -8409,7 +8161,6 @@ function rvaFmtNodes(n) {
   return String(n);
 }
 
-// ---- Position code: copy / paste (Ctrl+C / Ctrl+V) ----
 function rvaCodeValue() {
   try { return movesToCode(G.moves); } catch (e) { return ''; }
 }
@@ -8481,7 +8232,6 @@ function rvaPasteCode() {
   } catch (e) { rvaStatus(rvaT('statusClipFail')); }
 }
 
-// ---- Incremental analysis: place a new stone after finishing, only compute the new stone ----
 function rvaMissingIndex() {
   var from = Math.max(1, Math.min(G.moves.length || 1, RVA.from | 0));
   for (var i = from; i <= G.moves.length; i++) {
@@ -8490,7 +8240,6 @@ function rvaMissingIndex() {
   }
   return 0;
 }
-// After placing stones only prompt, do not auto-analyze: prompt 'Continue' only if there are gaps, otherwise say already up to date.
 function rvaStatusPlaced() {
   var n = G.moves.length;
   if (RVA.lastCompleted && rvaMissingIndex()) rvaStatus(rvaT('statusPlacedResume', { n: n }));
@@ -8508,13 +8257,10 @@ function rvaWanted(m) {
 }
 
 function rvaColorFor(wr) {
-  // 50% yellow; higher is greener; lower is redder (hue 0=red 60=yellow 120=green)
-  var t = (typeof wr === 'number' && isFinite(wr)) ? Math.max(0, Math.min(1, wr)) : 0.5;
+    var t = (typeof wr === 'number' && isFinite(wr)) ? Math.max(0, Math.min(1, wr)) : 0.5;
   return 'hsl(' + (t * 120).toFixed(0) + ',92%,55%)';
 }
 
-// On stones: the win rate / eval below the move number (win rate 50% yellow, greener higher, redder lower).
-// With Move # off, do not draw the number; place the win rate / score in a solid rectangle at the stone's centre (no text stroke).
 function drawRvaStoneLabels(ctx, pad, gap, r) {
   if (!RVA.label || !G.moves.length) return;
   var center = !RVA.showNum;
@@ -8522,8 +8268,7 @@ function drawRvaStoneLabels(ctx, pad, gap, r) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  // Digits must be crisp: turn off any shadow / translucency residue, and stroke a thin dark outline around white-stone digits
-  ctx.shadowBlur = 0;
+    ctx.shadowBlur = 0;
   ctx.shadowColor = 'rgba(0,0,0,0)';
   ctx.globalAlpha = 1;
   for (var i = 1; i <= G.moves.length; i++) {
@@ -8531,8 +8276,7 @@ function drawRvaStoneLabels(ctx, pad, gap, r) {
     if (!d) continue;
     var m = G.moves[i - 1];
     if (!rvaWanted(m)) continue;
-    // The number on a stone = that mover's own win rate / score (black and white are complementary: White 35% means Black 65%)
-    var wrB = (typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
+        var wrB = (typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
     var wr = (wrB == null) ? null : (m.c === 1 ? wrB : 1 - wrB);
     var evB = (typeof d.ev === 'number' && isFinite(d.ev)) ? d.ev : NaN;
     var evM = isFinite(evB) ? (m.c === 1 ? evB : -evB) : NaN;
@@ -8545,8 +8289,7 @@ function drawRvaStoneLabels(ctx, pad, gap, r) {
     }
     var px = pad + m.x * gap;
     var cy = pad + m.y * gap;
-    // No text outline; pick the largest font size that still fits inside the stone.
-    var fs = center ? Math.max(8, r * 0.72) : Math.max(7, r * 0.55);
+        var fs = center ? Math.max(8, r * 0.72) : Math.max(7, r * 0.55);
     var maxW = r * 1.60;
     ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
     while (fs > 5.0 && ctx.measureText(txt).width > maxW) {
@@ -8565,9 +8308,6 @@ function drawRvaStoneLabels(ctx, pad, gap, r) {
   ctx.restore();
 }
 
-// ======================= Export analysis (PNG + DOCX) =======================
-// Generated entirely in the front end: 1000x1000 board render (stones / move numbers / win rate or score below the number) + WordprocessingML,
-// packaged as a stored ZIP (Word fully accepts uncompressed entries). The host only shows the save dialog and writes the file.
 function rvaRepT(zh, en) { return (typeof S !== 'undefined' && S.lang === 'en') ? en : zh; }
 function rvaRepForbid(kind) {
   if (kind === 'overline') return rvaRepT('长连禁手', 'Overline');
@@ -8644,9 +8384,7 @@ function rvaExportBoardPng() {
     ctx.stroke();
   });
 
-  var showNum = true;   // Export images always carry move numbers
-  var showVal = true;   // Export images always carry win rate / score
-  var lastIdx = G.moves.length;
+  var showNum = true;     var showVal = true;     var lastIdx = G.moves.length;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -8687,8 +8425,7 @@ function rvaExportBoardPng() {
       }
       ctx.fillStyle = (vw == null) ? '#8a8a8a' : rvaColorFor(vw);
       if (m.c === 2) {
-        // Report page one: the win rate / eval under the White stones gets a darker outline so it stays clear on light boards
-        ctx.lineJoin = 'round';
+                ctx.lineJoin = 'round';
         ctx.lineWidth = Math.max(1.4, vf * 0.22);
         ctx.strokeStyle = 'rgba(0,0,0,.82)';
         ctx.strokeText(vt, sx, showNum ? (sy + r * 0.42) : sy);
@@ -8876,13 +8613,8 @@ function rvaMoverVal(d, m) {
   return { wr: (wrB == null) ? null : (m.c === 1 ? wrB : 1 - wrB),
            ev: (evB == null) ? null : (m.c === 1 ? evB : -evB) };
 }
-function rvaPrevSameIdx(i, c) {
-  for (var j = i - 1; j >= 1; j--) if (G.moves[j - 1] && G.moves[j - 1].c === c) return j;
-  return 0;
-}
 function rvaWinTxt(wr) { return (wr == null) ? '-' : (Math.round(wr * 1000) / 10).toFixed(1) + '%'; }
 
-// ---- Official Renju 26 openings (Black 1 as origin, y positive upward; consistent with the built-in opening book Jiutian Guide v5-1.db) ----
 var RENJU_OPENINGS = [
   { id: 'D1',  zh: '寒星', en: 'Kansei',   dir: 0, v2: [0, 1], v3: [0, 2] },
   { id: 'D2',  zh: '溪月', en: 'Keigetsu', dir: 0, v2: [0, 1], v3: [1, 2] },
@@ -8911,17 +8643,14 @@ var RENJU_OPENINGS = [
   { id: 'I12', zh: '名月', en: 'Meigetsu', dir: 1, v2: [1, 1], v3: [-1, -2] },
   { id: 'I13', zh: '彗星', en: 'Suisei',   dir: 1, v2: [1, 1], v3: [-2, -2] }
 ];
-// A distinct name colour for each of the 26 openings (hue; avoid the yellowish 35-80 degrees, brightened automatically in dark themes)
 var RVA_OPEN_HUES = [0,12,24, 86,96,106,116,126,136,146,156,166,176,186,196,206,216,226,236,246,256,266,276, 290,310,330];
-// 8 rotations / mirrors (column-major 2x2): recognised in any orientation
 var RENJU_TF = [[1,0,0,1],[0,-1,1,0],[-1,0,0,-1],[0,1,-1,0],
                 [-1,0,0,1],[1,0,0,-1],[0,1,1,0],[0,-1,-1,0]];
 function rvaOpeningInfo(moves) {
   if (!moves || moves.length < 3) return null;
   var b1 = moves[0], w2 = moves[1], b3 = moves[2];
   if (!b1 || !w2 || !b3 || b1.c !== 1 || w2.c !== 2 || b3.c !== 1) return null;
-  var u2 = w2.x - b1.x, t2 = b1.y - w2.y;   // Board y grows downward -> Renju coordinate y grows upward
-  var u3 = b3.x - b1.x, t3 = b1.y - b3.y;
+  var u2 = w2.x - b1.x, t2 = b1.y - w2.y;     var u3 = b3.x - b1.x, t3 = b1.y - b3.y;
   for (var i = 0; i < RENJU_OPENINGS.length; i++) {
     var o = RENJU_OPENINGS[i];
     for (var k = 0; k < RENJU_TF.length; k++) {
@@ -8949,7 +8678,6 @@ function rvaOpeningText(en) {
       (o.dir ? 'Indirect ' : 'Direct ') + o.id + ').'
     : '开局判定：前 3 手构成官方 26 开局「' + o.zh + '」（' + (o.dir ? '斜止 ' : '直止 ') + o.id + '）。';
 }
-// Opening-detection line: only opening names like 'Hoshi' / 'Oku' use that opening's dedicated colour, other text stays default
 function rvaLogOpening(en) {
   var box = rvaEl('rvaLog');
   if (!box) return;
@@ -8970,8 +8698,7 @@ function rvaLogOpening(en) {
       close = '」';
       tail = '（' + (o.dir ? '斜止 ' : '直止 ') + o.id + '）。';
     }
-    // 'Opening detection:' as its own paragraph, so bracketed info can be aligned to the start of the text after it
-    lead = document.createElement('span');
+        lead = document.createElement('span');
     lead.className = 'rva-open-lead';
     lead.textContent = pre;
     div.appendChild(lead);
@@ -8984,8 +8711,7 @@ function rvaLogOpening(en) {
     sp.textContent = en ? o.en : o.zh;
     div.appendChild(sp);
     div.appendChild(document.createTextNode(close));
-    // Bracketed content on its own line (aligned to the start of 'pre' / 'the')
-    l2 = document.createElement('span');
+        l2 = document.createElement('span');
     l2.className = 'rva-open-l2';
     l2.textContent = tail;
     div.appendChild(l2);
@@ -8993,8 +8719,7 @@ function rvaLogOpening(en) {
     div.textContent = rvaOpeningText(en);
   }
   box.appendChild(div);
-  // Precisely align by actual glyph width (works for full-width Chinese and proportional English alike)
-  if (lead && l2) {
+    if (lead && l2) {
     try {
       var lw = lead.getBoundingClientRect().width;
       if (lw > 0) l2.style.paddingLeft = Math.round(lw) + 'px';
@@ -9003,7 +8728,6 @@ function rvaLogOpening(en) {
   while (box.children.length > 200) box.removeChild(box.firstChild);
   box.scrollTop = box.scrollHeight;
 }
-// Explain the first 3 board variations once in the engine log (do not spam repeatedly)
 function rvaOpeningLogSync() {
   var key = '';
   if (G.moves && G.moves.length >= 3) {
@@ -9015,17 +8739,20 @@ function rvaOpeningLogSync() {
   try { rvaLogOpening(S.lang === 'en'); } catch (e) {}
 }
 
-/* ==================== Batch analysis ==================== */
+
 var BATCH_KEY = 'gbcalc.rva.batch.v1';
-var BATCH = {
+var BATCH_GRP_KEY = 'gbcalc.rva.batch.groups.v1';   var BATCH_LIMIT = 50000;                          var BATCH = {
   open: false, hist: false, items: [], sel: {}, anchor: '',
   running: false, pause: false, paused: false,
   cur: null, curHist: null,
   histItems: [], histSel: {}, histExportQueue: [], histActionQueue: null, histFilter: 'all',
+  srcFilter: 'all',    edit: null,            groups: [],          penOn: false, penGrp: '', curGrp: '',     dragIds: [], dragDone: false, dragging: false, dragOut: false, dragHist: false,
+  histJsonQueue: [], histJsonAcc: [], histJsonTitle: '',
   trainerSync: false, trainerQ: [], trainerCur: null,
   exportQueue: null, _init: false, sessName: '', sessDate: '', _boardT: 0,
   codeOpen: false, lastClipText: '', lastClipAt: 0, trainerInsert: 0, userNav: false,
-  histPendingView: null
+  histPendingView: null,
+    fileOpen: {}, dateOpen: {}
 };
 
 function batchEsc(s) {
@@ -9042,7 +8769,6 @@ function batchNowName() {
   return String(d.getFullYear()) + '-' + batchPad(d.getMonth() + 1) + '-' + batchPad(d.getDate()) + '_' +
     batchPad(d.getHours()) + batchPad(d.getMinutes());
 }
-// Auto-name a new game: current date/time; append (1) / (2) ... on duplicates
 function batchAutoName() {
   var base = batchNowName(), name = base, i = 1;
   function taken(x) {
@@ -9055,8 +8781,6 @@ function batchAutoName() {
   while (taken(name)) { name = base + '(' + i + ')'; i++; }
   return name;
 }
-// A history row and the currently loaded object are different objects: it is not enough to look at it.running,
-// also check whether the same game (same record / same history file) has a live job, otherwise the history row never shows its analysing state.
 function batchItemRunning(it) {
   if (it && it.running) return true;
   try {
@@ -9064,10 +8788,8 @@ function batchItemRunning(it) {
     return !!(j && j.run && !j.stop);
   } catch (e) { return false; }
 }
-// Status badge on a history or batch entry: analysing / analysed / not analysed.
 function batchStatusChip(it) {
-  // The trainer's history and batch does not review games, so there is no pending / analysing / analysed state here
-  if (BATCH.trainerCard) return '';
+    if (BATCH.trainerCard) return '';
   var st = batchItemRunning(it) ? 'run' : ((it && it.analyzed) ? 'an' : 'un');
   var txt = st === 'run' ? (S.lang === 'en' ? 'Analyzing' : '分析中')
     : (st === 'an' ? (S.lang === 'en' ? 'Analyzed' : '已分析')
@@ -9106,7 +8828,6 @@ function batchNewBlock(txt) {
   b.textContent = txt || '';
   return b;
 }
-// The inner block itself takes focus unreliably (nested contenteditable), so focus the outer editor and put the caret at the end of the block.
 function batchFocusBlock(blk) {
   var codeIn = rvaEl('bpCodeIn');
   if (!codeIn) return;
@@ -9152,7 +8873,7 @@ function batchRuleVal(it) {
 }
 function batchRuleName(rule) {
   var r = batchRuleVal(rule);
-  var n = I18N[S.lang] || {};
+    var n = (typeof RVA_I18N !== 'undefined' && RVA_I18N[S.lang]) || I18N[S.lang] || {};
   if (r === 1) return n.ruleLong || '长连不赢';
   if (r === 2) return n.ruleRenju || '有禁手';
   return n.ruleFree || '无禁手';
@@ -9169,19 +8890,15 @@ function batchRuleClass(r) {
   r = batchRuleVal(r);
   return r === 1 ? 'long' : (r === 2 ? 'renju' : 'free');
 }
-// History saved by the trainer (file name Trainer-...); shown interleaved with ordinary entries in the default list
 function batchIsTrainerItem(it) {
   return !!(it && (it._trainerHist || /^Trainer-/i.test(String(it.name || ''))));
 }
-// When unanalysed, does the entry already carry a definite rule: only trainer history and manually created positions show a rule badge;
-// imported entries show none while unanalysed and rule-less, so the default rule cannot mislead.
 function batchRuleKnown(it) {
   return !!(it && (it.analyzed || it.ruleDefined || batchIsTrainerItem(it)));
 }
 function batchVisibleItem(it) {
   return !BATCH.trainerOnly || batchIsTrainerItem(it);
 }
-// The default list also pulls in trainer history (Trainer-*.sgf): read from disk, shown as ordinary entries that can join batch analysis.
 function batchHasTrainerHist(h) {
   if (!h) return true;
   var nm = String(h.name || '').replace(/\.(tsv|sgf)$/i, '');
@@ -9193,7 +8910,9 @@ function batchHasTrainerHist(h) {
   return false;
 }
 function batchSyncTrainerHist() {
-  if (!HOST || BATCH.hist || !BATCH.open) return;
+    var p = rvaEl('rvaBatchP');
+  var panelOn = !!(p && p.offsetParent !== null);
+  if (!HOST || BATCH.hist || (!BATCH.open && !panelOn)) return;
   BATCH.trainerSync = true; BATCH.trainerQ = []; BATCH.trainerCur = null;
   try { tellHost({ type: 'batchHistList' }); } catch (e) {}
 }
@@ -9201,7 +8920,9 @@ function batchTrainerSyncNext() {
   if (!BATCH.trainerSync) return;
   if (!BATCH.trainerQ.length) {
     BATCH.trainerSync = false; BATCH.trainerCur = null;
-    if (BATCH.open && !BATCH.hist) { batchSave(); batchRender(); batchStartBtn(); }
+    var p0 = rvaEl('rvaBatchP');
+    var panelOn0 = !!(p0 && p0.offsetParent !== null);
+    if ((BATCH.open || panelOn0) && !BATCH.hist) { batchSave(); batchRender(); batchStartBtn(); }
     return;
   }
   var h = BATCH.trainerQ.shift();
@@ -9224,21 +8945,27 @@ function batchOpeningText(it) {
 }
 function batchSave() {
   try {
-    var arr = BATCH.items.slice(0, 500).map(function (it) {
+    var arr = BATCH.items.slice(0, BATCH_LIMIT).map(function (it) {
       return { id: it.id, name: it.name, code: it.code, res: it.res || null,
                analyzed: !!it.analyzed, rule: batchRuleVal(it), ruleDefined: !!it.ruleDefined,
                _trainerHist: !!it._trainerHist, _histFile: it._histFile || '',
                _histDate: it._histDate || '',
+               _file: it._file || '', _group: !!it._group, _grp: it._grp || '',
                created: it.created || Date.now(), date: it.date || '' };
     });
     localStorage.setItem(BATCH_KEY, JSON.stringify(arr));
+        try {
+      localStorage.setItem(BATCH_GRP_KEY, JSON.stringify({
+        groups: (BATCH.groups || []).slice(0, 200), pen: BATCH.penGrp || '', penOn: !!BATCH.penOn
+      }));
+    } catch (eg) {}
   } catch (e) {}
 }
 function batchLoadPref() {
   try {
     var arr = JSON.parse(localStorage.getItem(BATCH_KEY) || '[]');
     if (!Array.isArray(arr)) return;
-    arr.slice(0, 500).forEach(function (o) {
+    arr.slice(0, BATCH_LIMIT).forEach(function (o) {
       if (!o || !o.code) return;
       var mv = [];
       try { mv = parseCode(o.code) || []; } catch (e) {}
@@ -9251,13 +8978,23 @@ function batchLoadPref() {
           : /^\d{4}-\d{2}-\d{2}_\d{4}/.test(String(o.name || '')),
         _trainerHist: !!o._trainerHist,
         _histFile: o._histFile || '', _histDate: o._histDate || '',
+        _file: o._file || '', _group: !!o._group, _grp: o._grp || o._file || '',
         created: +o.created || Date.now(), date: o.date || '' });
     });
-    // Newest first: the most recently added entry sits at the top.
-    BATCH.items.sort(function (a, b) { return (+b.created || 0) - (+a.created || 0); });
+        BATCH.items.sort(function (a, b) { return (+b.created || 0) - (+a.created || 0); });
+        try {
+      var g = JSON.parse(localStorage.getItem(BATCH_GRP_KEY) || '{}');
+      if (g && Array.isArray(g.groups)) {
+        BATCH.groups = g.groups.filter(function (x) { return typeof x === 'string' && x; }).slice(0, 200);
+      }
+      if (g && typeof g.pen === 'string') BATCH.penGrp = g.pen;
+      if (g && typeof g.penOn === 'boolean') BATCH.penOn = g.penOn && !!g.pen;
+    } catch (eg2) {}
+        BATCH.items.forEach(function (it) {
+      if (it._grp) return;         if (it._file && it._group && BATCH.groups.indexOf(it._file) < 0) BATCH.groups.push(it._file);
+    });
   } catch (e) {}
 }
-// CSV cell: quote it when it holds a comma, a quote or a newline, and double the inner quotes (RFC 4180).
 function batchCsvCell(v) {
   var s = String(v == null ? '' : v);
   if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
@@ -9271,16 +9008,14 @@ function batchTable(it) {
   var mv = batchMoves(it);
   var n = mv.length;
   var rows = [];
-  // First row: tabular position info (game name / opening / move count / rule / status)
-  rows.push([
+    rows.push([
     en ? 'Name' : '局名', String(it.name || '').replace(/[\t\r\n]+/g, ' '),
     en ? 'Opening' : '开局', batchOpeningText(it),
     en ? 'Moves' : '手数', n,
     en ? 'Rule' : '规则', batchRuleText(it),
     en ? 'Status' : '状态', it.analyzed ? (en ? 'Analyzed' : '已分析') : (en ? 'Pending' : '未分析')
   ]);
-  // Second row: per-move header, consistent with 'Analysis log.tsv'
-  rows.push(en ? ['No.', 'Side', 'Move', 'Win %', 'Eval', 'Change', 'Analysis']
+    rows.push(en ? ['No.', 'Side', 'Move', 'Win %', 'Eval', 'Change', 'Analysis']
                : ['手数', '颜色', '坐标', '胜率', '分数', '动态变化', '详细分析']);
   var prev = {};
   for (var i = 0; i < n; i++) {
@@ -9321,13 +9056,22 @@ function batchTable(it) {
   }
   return rows;
 }
+function batchSrcOf(it) {
+  if (it && (it.src === 'trainer' || it.src === 'review' || it.src === 'code')) return it.src;
+  if (it && (it._file || it._fromCode)) return 'code';
+  if (batchIsTrainerItem(it)) return 'trainer';
+  if (RVA_MODE) return 'review';
+  return 'trainer';
+}
 function batchTsv(it) {
-  return batchTable(it).map(function (r) { return batchSepLine(r, '\t'); }).join('\n') + '\n';
+  var src = batchSrcOf(it);
+  var grp = String((it && (it._file || it._srcFile || it.file)) || '').replace(/[\r\n\t]/g, ' ');
+  return batchTable(it).map(function (r) { return batchSepLine(r, '\t'); }).join('\n') +
+    '\n#METER_SRC:' + src + '\n#METER_FILE:' + grp + '\n';
 }
 function batchCsv(it) {
   return batchTable(it).map(function (r) { return batchSepLine(r, ','); }).join('\n') + '\n';
 }
-// Parse a single CSV line (quoted fields and "" escapes supported).
 function batchSplitCsvLine(line) {
   var out = [], cur = '', q = false;
   for (var i = 0; i < line.length; i++) {
@@ -9346,20 +9090,21 @@ function batchSplitCsvLine(line) {
 }
 function batchParseTsv(text, fallbackName) {
   var raw = String(text || '').replace(/^\uFEFF/, '');
-  // Delimiter: a tab means TSV, otherwise a comma means CSV (covers the newly exported .csv files).
-  var sep = raw.indexOf('\t') >= 0 ? '\t' : (raw.indexOf(',') >= 0 ? ',' : '\t');
+    var sep = raw.indexOf('\t') >= 0 ? '\t' : (raw.indexOf(',') >= 0 ? ',' : '\t');
   var lines = raw.split(/\r?\n/);
   var rows = lines.map(function (l) {
     return sep === ',' ? batchSplitCsvLine(l) : l.split('\t');
   });
   var meta = { name: '', status: '', code: '', res: null, rule: null };
+  var sm = /#METER_SRC:([a-z]+)/i.exec(raw), fm = /#METER_FILE:([^\r\n]*)/.exec(raw);
+  meta.src = sm ? sm[1].toLowerCase() : '';
+  meta.file = fm ? fm[1].trim() : '';
   var headerAt = -1, cols = {};
   function tKey(x) { return String(x || '').trim().toLowerCase(); }
   for (var i = 0; i < rows.length; i++) {
     if (!rows[i].join('').trim()) continue;
     var p = rows[i];
-    // Metadata rows (key/value pairs, compatible with legacy Name/Code/Result behaviour)
-    for (var k = 0; k + 1 < p.length; k += 2) {
+        for (var k = 0; k + 1 < p.length; k += 2) {
       var key = (p[k] || '').trim(), val = (p[k + 1] || '').trim();
       if (/^(局名|name)$/i.test(key)) meta.name = val;
       else if (/^(状态|status)$/i.test(key)) meta.status = val;
@@ -9374,8 +9119,7 @@ function batchParseTsv(text, fallbackName) {
     var hasIdx = cells.some(function (x) { return /^(手数|no\.?|#$)/i.test(x); });
     var hasWr = cells.some(function (x) { return /^(胜率|win\s*%?|winrate)$/i.test(x); });
     var hasCoord = cells.some(function (x) { return /^(坐标|coord|move)$/i.test(x); });
-    // Legacy English header was Move / Coord / Winrate ... (first column is the move number)
-    if (!hasIdx && lower[0] === 'move' && /^(coord|坐标)$/.test(lower[1] || '')) {
+        if (!hasIdx && lower[0] === 'move' && /^(coord|坐标)$/.test(lower[1] || '')) {
       hasIdx = true; hasCoord = true;
     }
     if (hasIdx && hasWr && hasCoord) {
@@ -9461,23 +9205,42 @@ function batchParseTsv(text, fallbackName) {
   return { name: batchLimitName(meta.name || fallbackName || batchNowName()), code: code,
     _mv: mv, res: res, analyzed: analyzed, rule: meta.rule,
     ruleDefined: meta.rule != null,
+    src: meta.src || '', _srcFile: meta.file || '',
     created: Date.now(), date: batchDate() };
 }
 function batchCodesFromTxt(text) {
   var out = [];
   String(text || '').replace(/^\uFEFF/, '').split(/\s+/).forEach(function (seg) {
     if (!seg) return;
-    // ★ 2026-12-07 (user): one segment may hold several games glued together -- split them first by the five-in-a-row / repeated-stone boundary,
-    // then sanitise and parse each game; the old code truncated at the first repeated point, so such a file only ever imported its first game.
-    splitCodeGames(seg).forEach(function (g0) {
+            splitCodeGames(seg).forEach(function (g0) {
       var seg2 = batchSanitizeCode(g0, false);
       if (!seg2) return;
       var mv = [];
       try { mv = parseCode(seg2) || []; } catch (e) {}
-      // File import: fragments shorter than five moves are not imported
-      if (mv.length >= 5) out.push(seg2);
+            if (mv.length >= 5) out.push(seg2);
     });
   });
+  return out;
+}
+function batchJsonTokensToCode(list) {
+  if (!Array.isArray(list)) return '';
+  var out = '', seen = {}, re = /^\s*([a-o])(\d{1,2})\s*(?:[,:]\s*[12])?\s*$/i;
+  for (var i = 0; i < list.length; i++) {
+    var t = list[i], coord = '';
+    if (typeof t === 'string') {
+      var m = re.exec(t);
+      if (m) {
+        var r = parseInt(m[2], 10);
+        if (r >= 1 && r <= 15) coord = m[1].toLowerCase() + String(r);
+      }
+    } else if (Array.isArray(t) && t.length >= 2 && isFinite(+t[0]) && isFinite(+t[1])) {
+      coord = coordName(+t[0], +t[1]);
+    } else if (t && typeof t === 'object' && t.x != null && t.y != null) {
+      coord = coordName(+t.x, +t.y);
+    }
+    if (!coord || seen[coord]) continue;
+    seen[coord] = 1; out += coord;
+  }
   return out;
 }
 function batchParseJson(text, fallbackName) {
@@ -9488,21 +9251,26 @@ function batchParseJson(text, fallbackName) {
   else if (data && Array.isArray(data.items)) arr = data.items;
   else if (data && Array.isArray(data.games)) arr = data.games;
   else if (data && Array.isArray(data.records)) arr = data.records;
-  else if (data && (data.code || data.position || data.moves)) arr = [data];
+  else if (data && Array.isArray(data.puzzles)) arr = data.puzzles;     else if (data && (data.code || data.position || data.moves)) arr = [data];
   var ruleNow = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
   var out = [];
+    if (Array.isArray(data) && data.length &&
+      data.every(function (t) { return typeof t === 'string' || (Array.isArray(t) && t.length === 2); })) {
+    var oneCode0 = batchJsonTokensToCode(data);
+    var oneMv0 = [];
+    try { oneMv0 = parseCode(oneCode0) || []; } catch (eOne) {}
+    if (oneMv0.length >= 5) {
+      return [{ name: batchLimitName(fallbackName), code: oneCode0, _mv: oneMv0, res: null,
+        analyzed: false, rule: ruleNow, ruleDefined: false, created: Date.now(), date: batchDate() }];
+    }
+  }
   arr.forEach(function (o, i) {
     if (typeof o === 'string') o = { code: o };
     if (!o || typeof o !== 'object') return;
     var code = String(o.code || o.position || '');
-    if (!code && Array.isArray(o.moves)) {
-      try {
-        code = movesToCode(o.moves.map(function (m) {
-          if (Array.isArray(m)) return { x: m[0], y: m[1], c: m[2] };
-          return { x: +m.x, y: +m.y, c: +m.c };
-        }));
-      } catch (eMv) {}
-    }
+        if (!code && Array.isArray(o)) code = batchJsonTokensToCode(o);
+    if (!code && Array.isArray(o.moves)) code = batchJsonTokensToCode(o.moves);
+    if (!code && typeof o.stones === 'string') code = batchStonesToCode(o.stones);
     if (!code) return;
     code = batchSanitizeCode(code, false);
     var mv = [];
@@ -9515,7 +9283,7 @@ function batchParseJson(text, fallbackName) {
     out.push({ name: batchLimitName(o.name || (arr.length > 1 ? fallbackName + '（' + (i + 1) + '）' : fallbackName)),
       code: code, _mv: mv, res: res, analyzed: hasAnalysis, rule: rr,
       ruleDefined: hasAnalysis && batchRuleVal(o.rule) != null,
-      created: Date.now(), date: batchDate() });
+      _file: fallbackName, created: Date.now(), date: batchDate() });
   });
   return out;
 }
@@ -9527,27 +9295,21 @@ function batchImportFiles(files) {
     return f.text().then(function (txt) {
       var base = String(f.name || '').replace(/\.[^.]+$/, '') || batchNowName();
       var items = [];
-      // SGF game record: 15x15 only, the whole file is imported as one game
-      if (/\.sgf$/i.test(f.name)) {
+            if (/\.sgf$/i.test(f.name)) {
         var sg = sgfParse(txt);
         if (sg && sg.moves.length) {
           items.push({ name: base, code: movesToCode(sg.moves), _mv: sg.moves, res: null, analyzed: false,
-            // File import does not guess the rule: it keeps the current one and records the rule label once analysis finishes.
-            rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
+                        rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
             ruleDefined: false,
             created: Date.now(), date: batchDate() });
         }
-        return { bad: !items.length, items: items };   // An invalid SGF is not retried as ordinary code
-      }
-      // JSON: a bare array, an object with items / games / records, or a single {code|position|moves} object.
-      if (!items.length && (/\.json$/i.test(f.name) || /^\s*[\[{]/.test(txt.replace(/^\uFEFF/, '')))) {
+        return { bad: !items.length, items: items };         }
+            if (!items.length && (/\.json$/i.test(f.name) || /^\s*[\[{]/.test(txt.replace(/^\uFEFF/, '')))) {
         items = batchParseJson(txt, base);
       }
-      // TSV and CSV share the same table parser, whether the fields are tab- or comma-separated.
-      if (!items.length &&
+            if (!items.length &&
           (/\.(tsv|csv)$/i.test(f.name) || txt.indexOf('\t') >= 0 || /^\s*[^,\n]+,[^,\n]+/.test(txt))) {
-        var one = batchParseTsv(txt, base);
-        if (one) {
+        batchParseTsvMany(txt, base).forEach(function (one) {
           if (one.analyzed) {
             if (one.rule == null) one.rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
             one.ruleDefined = true;
@@ -9556,7 +9318,7 @@ function batchImportFiles(files) {
             one.ruleDefined = false;
           }
           items.push(one);
-        }
+        });
       }
       if (!items.length) {
         var codes = batchCodesFromTxt(txt);
@@ -9567,6 +9329,7 @@ function batchImportFiles(files) {
             created: Date.now(), date: batchDate() });
         });
       }
+            items.forEach(function (it) { it._file = base; });
       return { bad: !items.length, items: items };
     }).catch(function () { return { bad: true, items: [] }; });
   });
@@ -9574,7 +9337,8 @@ function batchImportFiles(files) {
     var add = [], bad = 0;
     all.forEach(function (r) { if (r.bad) bad++; add = add.concat(r.items || []); });
     if (!add.length) { batchMsg(rvaT('bpImportBad')); return; }
-    if (BATCH.items.length + add.length > 500) {
+    if (batchEditRoute(add)) return;
+    if (BATCH.items.length + add.length > BATCH_LIMIT) {
       batchMsg(rvaT('bpTooManyImport'));
       return;
     }
@@ -9597,11 +9361,9 @@ function batchStartBtn() {
   b.classList.toggle('ready', can || BATCH.running);
   b.textContent = BATCH.running ? (BATCH.pause ? rvaT('batchResume') : rvaT('batchPause'))
     : (BATCH.paused ? rvaT('batchResume') : rvaT('batchStart'));
-  // The detached pane shows and hides with the batch panel and stays inside the sky-blue frame
-  var ib = rvaEl('bpIndep');
+    var ib = rvaEl('bpIndep');
   if (ib) ib.style.display = BATCH.open ? '' : 'none';
 }
-// On a language switch, refresh every static label and list text inside the history and batch panel
 function batchApplyLang() {
   function tx(id, key) {
     var b = rvaEl(id);
@@ -9613,15 +9375,19 @@ function batchApplyLang() {
     return (w && w.classList.contains('on')) ? 'bpCodeClose' : 'bpCode';
   })());
   tx('bpCodeLoad', 'bpLoad');
-  tx('bpCodePaste', 'bpPaste');
   tx('bpSelAllH', 'bpSelAll');
   tx('bpExpH', 'bpExport');
   tx('bpDelH', 'bpDelete');
   tx('bpExpAll', 'bpExportAll');
+  tx('bpJsonBtn', 'bpJson');
   tx('bpSelAll', 'bpSelAll');
   tx('bpClear', 'bpClear');
-  var tb = rvaEl('bpTrainerHist');
-  if (tb) { tb.textContent = rvaT('bpTrainerHist'); tb.title = rvaT('bpTrainerHistTtl'); }
+  var nb = rvaEl('bpNewGrp');
+  if (nb) { nb.title = rvaT('bpGrpNew'); nb.setAttribute('aria-label', rvaT('bpGrpNew')); }
+  var pb = rvaEl('bpPenBtn');
+  if (pb) pb.title = BATCH.penOn ? (rvaT('bpPenOff') + ' · ' + BATCH.penGrp) : rvaT('bpPen');
+    var tb = rvaEl('bpTrainerHist');
+  if (tb) { tb.hidden = !!RVA_MODE; tb.textContent = rvaT('bpTrainerHist'); tb.title = rvaT('bpTrainerHistTtl'); }
   var ttl = rvaEl('bpTtl');
   if (ttl) ttl.textContent = BATCH.hist ? rvaT('bpHistory') : rvaT('bpImport');
   var hb = rvaEl('bpHistBtn');
@@ -9652,14 +9418,11 @@ function batchToggle(force) {
     batchStartBtn();
     return;
   }
-  // Reopening the pane falls back to "Start analysis"; "Resume analysis" appears only after the user clicks.
-  BATCH.paused = false;
+    BATCH.paused = false;
   batchRender(); batchStartBtn();
-  setTimeout(batchSyncTrainerHist, 350);   // The default list also pulls in trainer history
-  try { rvaLayoutSave(); } catch (eLS) {}
+  setTimeout(batchSyncTrainerHist, 350);     try { rvaLayoutSave(); } catch (eLS) {}
 }
 
-// ==================== Standalone panes: review analysis and history/batch analysis are draggable ====================
 var __rvaIndepDrag = null;
 function rvaIndepInitDrag() {
   ['rvaPane', 'rvaHistPane'].forEach(function (id) {
@@ -9743,8 +9506,7 @@ function rvaIndepUp() {
   rvaIndepSyncDocks();
   try { layoutBoard(); } catch (e1) {}
   rvaIndepLayout();
-  rvaLayoutSave();      // The side it was dragged to is remembered too
-}
+  rvaLayoutSave();      }
 function rvaIndepSyncDocks() {
   [els.dockL, els.dockR].forEach(function (d) {
     if (!d) return;
@@ -9761,14 +9523,11 @@ function rvaIndepLayout() {
   var hd = hist.parentNode;
   if (!hd) return;
   if (rev && rev.parentNode === hd) {
-    // Both panes on one side: the history pane keeps its taller default height and the column scrolls as a whole.
-    hist.style.height = 'calc(100vh - 1.2rem)';
+        hist.style.height = 'calc(100vh - 1.2rem)';
   } else {
-    // Alone on one side: the pane follows the window height.
-    hist.style.height = Math.max(320, hd.clientHeight) + 'px';
+        hist.style.height = Math.max(320, hd.clientHeight) + 'px';
   }
 }
-// 2026-12-02 (user): when the window narrows, merge both panes onto one side automatically; widen it again and they return to one pane per side.
 function rvaIndepAutoFit() {
   if (!RVA.indep) return;
   var rev = rvaEl('rvaPane'), hist = rvaEl('rvaHistPane');
@@ -9812,8 +9571,7 @@ function rvaIndepBuild() {
     '</div>' +
     '<div class="card-b rva-histbody" id="rvaHistBody"></div>';
   document.body.classList.add('rvaIndep');
-  // Detaching removes the whole sky-blue frame including the pin; the slashed pin left of the title is what undoes it
-  var brow = document.querySelector('.rva-batchrow');
+    var brow = document.querySelector('.rva-batchrow');
   if (brow) brow.style.display = 'none';
   var ioff = hist.querySelector('#rvaIndepOff');
   if (ioff) ioff.onclick = function () { rvaIndepToggle(); };
@@ -9869,9 +9627,6 @@ function rvaSyncPin() {
   b.setAttribute('aria-pressed', on ? 'true' : 'false');
   b.classList.toggle('on', on);
 }
-// ★ 2026-12-07 (user: after choosing to dock the batch and history panels, reopening the program must show the same docked state):
-// record whether independent panels are on, which side each panel sits on, and whether the batch panel is expanded, then restore it next time.
-// Only those three facts are stored, never pixels or scroll positions -- changing resolution cannot misplace anything.
 var RVA_LAYOUT_KEY = 'gbcalc.rva.layout.v1';
 function rvaPaneSide(p) {
   if (!p || !p.parentNode) return '';
@@ -9904,8 +9659,7 @@ function rvaLayoutRestore() {
     RVA.indep = true;
     try { rvaIndepBuild(); } catch (e1) { return; }
     hist = rvaEl('rvaHistPane');
-    // Put it back on the side it was dragged to (history on the right, review on the left by default)
-    var hd = (o.hist === 'L') ? els.dockL : els.dockR;
+        var hd = (o.hist === 'L') ? els.dockL : els.dockR;
     if (hist && hd && hist.parentNode !== hd) {
       try { hd.appendChild(hist); } catch (e2) {}
       if (hd === els.dockL) els.dockL.classList.add('has');
@@ -9935,31 +9689,87 @@ function rvaIndepToggle() {
   try { rvaDrawChart(); } catch (e3) {}
   rvaLayoutSave();
 }
+function batchGroupHead(key, label, open, kind) {
+  var penBtn = (kind === 'date' || kind === 'file')
+    ? '' : '<button type="button" class="bp-icon bp-grp-ed' + (BATCH.penOn && BATCH.penGrp === key ? ' on' : '') +
+      '" data-pengrp="' + batchEsc(key) + '" title="' + rvaT('bpPen') + '">✎</button>';
+  return '<div class="bp-grp-h" data-kind="' + kind + '">' +
+    '<button type="button" class="bp-grp-t' + (open ? ' open' : '') + '" data-grp="' + batchEsc(key) +
+      '" data-kind="' + kind + '" title="' + (open ? (S.lang === 'en' ? 'Collapse' : '收起')
+        : (S.lang === 'en' ? 'Expand' : '展开')) + '">▶</button>' +
+    '<span class="bp-grp-line' + (kind === 'date' ? ' blue' : '') + '"></span>' +
+    '<span class="bp-grp-name" data-grpname="' + batchEsc(key) + '" title="' + batchEsc(label) + '">' + batchEsc(label) + '</span>' +
+    '<span class="bp-grp-line' + (kind === 'date' ? ' blue' : '') + '"></span>' + penBtn + '</div>';
+}
+function batchItemHtml(it) {
+  var an = !!it.analyzed;
+  var rr = batchRuleVal(it);
+  var ruleTag = (rr == null || !batchRuleKnown(it)) ? '' : '<span class="bp-rule ' + batchRuleClass(rr) + '">' +
+    batchEsc(batchRuleName(rr)) + '</span>';
+  return '<div class="bp-item" data-id="' + batchEsc(it.id) + '" draggable="true">' +
+    '<div class="bp-nm" title="' + batchEsc(rvaT('bpDblRename')) + '">' + batchEsc(it.name) + '</div>' +
+    '<div class="bp-meta"><span>' + rvaT('bpMoves', { n: batchMoves(it).length }) + '</span>' +
+    batchStatusChip(it) + ruleTag + '<span class="grow"></span>' +
+    (an ? '<button type="button" class="bp-exp" data-exp="1">' + rvaT('bpExport') + '</button>' : '') +
+    '<span class="bp-date">' + batchEsc(it.date || '') + '</span></div></div>';
+}
+function batchGroupOrder(vis) {
+  var out = (BATCH.groups || []).slice();
+  vis.forEach(function (it) {
+    var g = it._grp || (it._group ? it._file : '') || '';
+    if (g && out.indexOf(g) < 0) out.push(g);
+  });
+  return out.filter(function (g) { return g && g !== rvaT('bpGrpDefault'); });
+}
 function batchRender() {
   var list = rvaEl('bpList');
   if (!list) return;
   var stick = list.scrollTop;
   if (BATCH.hist) { batchRenderHist(); return; }
-  var html = '';
-  var vis = BATCH.items.filter(batchVisibleItem);
+  var html = '', vis = BATCH.items.filter(batchVisibleItem);
+  var order = batchGroupOrder(vis), grpMap = {}, plain = [];
+  order.forEach(function (g) { grpMap[g] = []; });
   vis.forEach(function (it) {
-    var an = !!it.analyzed;
-    var rr = batchRuleVal(it);
-    var ruleTag = (rr == null || !batchRuleKnown(it)) ? '' : '<span class="bp-rule ' + batchRuleClass(rr) + '">' +
-      batchEsc(batchRuleName(rr)) + '</span>';
-    html += '<div class="bp-item" data-id="' + batchEsc(it.id) + '">' +
-      '<div class="bp-nm" title="' + batchEsc(rvaT('bpDblRename')) + '">' + batchEsc(it.name) + '</div>' +
-      '<div class="bp-meta"><span>' + rvaT('bpMoves', { n: batchMoves(it).length }) + '</span>' +
-      batchStatusChip(it) +
-      ruleTag + '<span class="grow"></span>' +
-      (an ? '<button type="button" class="bp-exp" data-exp="1">' + rvaT('bpExport') + '</button>' : '') +
-      '<span class="bp-date">' + batchEsc(it.date || '') + '</span></div></div>';
+    var g = it._grp || (it._group ? it._file : '') || '';
+    if (g && grpMap[g]) grpMap[g].push(it);
+    else plain.push(it);
   });
+  order.forEach(function (g) {
+    var open = BATCH.fileOpen[g] !== 0;
+    var penOn = !!(BATCH.penOn && BATCH.penGrp === g);
+        html += '<div class="bp-grpbox' + (penOn ? ' pen' : '') + '" data-boxgrp="' + batchEsc(g) +
+      '" data-dropgrp="' + batchEsc(g) + '">' + batchGroupHead(g, g, open, 'grp');
+    if (open) {
+      html += '<div class="bp-grpbody" data-dropgrp="' + batchEsc(g) + '">' +
+        grpMap[g].map(function (it) { return batchItemHtml(it); }).join('') + '</div>';
+    }
+    html += '</div>';
+  });
+  plain.forEach(function (it) { html += batchItemHtml(it); });
   list.innerHTML = html || '<div class="bp-msg">' +
     (BATCH.trainerOnly ? rvaT('bpTrainerEmpty') : rvaT('bpEmpty')) + '</div>';
   list.scrollTop = stick;
   batchPaintSel();
   batchStartBtn();
+  try { batchPenBtnUI(); } catch (eP) {}
+}
+function batchHistSrc(it) {
+  if (!it) return 'code';
+  var v = String(it.src || it._src || '').toLowerCase();
+  if (v === 'trainer' || v === 'review' || v === 'code') return v;
+  if (batchIsTrainerItem(it)) return 'trainer';
+  var n = String(it.name || '').replace(/\.(tsv|sgf)$/i, '');
+  if (/^\d{4}-\d{2}-\d{2}_\d{4}$/.test(n)) return RVA_MODE ? 'review' : 'trainer';
+  return 'code';
+}
+function batchSrcText(v) {
+  var en = S.lang === 'en';
+  return v === 'trainer' ? (en ? 'Trainer' : '训练器')
+    : v === 'review' ? (en ? 'Review' : '复盘器')
+    : v === 'code' ? rvaT('bpSrcCode') : (en ? 'All sources' : '全部来源');
+}
+function batchHistFile(it) {
+  return String((it && (it.file || it._srcFile || it._file || it.name)) || '').replace(/\.(tsv|sgf)$/i, '');
 }
 function batchHistDates() {
   var seen = {}, out = [];
@@ -9975,12 +9785,20 @@ function batchHistFilterText(f) {
   var base = (f === 'all') ? (en ? 'All' : '全部')
     : (f === 'month') ? (en ? 'Last month' : '近1个月')
     : (f === 'week') ? (en ? 'Last week' : '近一周') : f;
-  return BATCH.trainerOnly ? rvaT('bpTrainerHist') + (f === 'all' ? '' : ' + ' + base) : base;
+  var src = (BATCH.srcFilter && BATCH.srcFilter !== 'all') ? batchSrcText(BATCH.srcFilter) : '';
+  var parts = [];
+  if (src) parts.push(src);
+  if (BATCH.trainerOnly) parts.push(rvaT('bpTrainerHist'));
+  if (f !== 'all' || !parts.length) parts.push(base);
+  return parts.join(' · ');
 }
 function batchHistFiltered() {
   var f = BATCH.histFilter || 'all', arr = BATCH.histItems.slice();
   if (BATCH.trainerOnly) {
     arr = arr.filter(function (it) { return batchIsTrainerItem(it); });
+  }
+  if (BATCH.srcFilter && BATCH.srcFilter !== 'all') {
+    arr = arr.filter(function (it) { return batchHistSrc(it) === BATCH.srcFilter; });
   }
   if (f === 'month' || f === 'week') {
     var d = new Date();
@@ -9994,8 +9812,10 @@ function batchHistFiltered() {
   }
   arr.sort(function (a, b) {
     if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    var af = batchHistFile(a), bf = batchHistFile(b);
+    if (af !== bf) return af < bf ? -1 : 1;
     var an = String(a.name || ''), bn = String(b.name || '');
-    return an < bn ? 1 : (an > bn ? -1 : 0);
+    return an < bn ? -1 : (an > bn ? 1 : 0);
   });
   return arr;
 }
@@ -10007,8 +9827,12 @@ function batchDatePopRender() {
     return '<button type="button" class="bp-dopt' + (f === v ? ' on' : '') +
       '" data-dv="' + batchEsc(v) + '">' + batchEsc(t) + '</button>';
   }
-  var h = '<button type="button" class="bp-dopt bp-dopt-trainer' + (BATCH.trainerOnly ? ' on' : '') +
-    '" data-dv="__trainer">' + batchEsc(rvaT('bpTrainerHist')) + '</button>' +
+  var h = '<div class="bp-dh">' + batchEsc(rvaT('bpSrc')) + '</div>';
+  ['all', 'trainer', 'review', 'code'].forEach(function (v) {
+    h += '<button type="button" class="bp-dopt' + ((BATCH.srcFilter || 'all') === v ? ' on' : '') +
+      '" data-sv="' + v + '">' + batchEsc(v === 'all' ? rvaT('bpSrcAll') : batchSrcText(v)) + '</button>';
+  });
+  h += '<div class="bp-dsplit"></div><div class="bp-dh">' + batchEsc(rvaT('bpTime')) + '</div>' +
     opt('all', en ? 'All' : '全部') + opt('month', en ? 'Last month' : '近1个月') +
     opt('week', en ? 'Last week' : '近一周') + '<div class="bp-dsplit"></div>';
   batchHistDates().forEach(function (d) { h += opt(d, d); });
@@ -10024,8 +9848,7 @@ function batchDateClose() {
 }
 function batchDatePick(v) {
   if (v === '__trainer') {
-    // The trainer-history and date filters stack: clicking one only toggles that filter, the dropdown stays open so a date can follow.
-    BATCH.trainerOnly = !BATCH.trainerOnly;
+        BATCH.trainerOnly = !BATCH.trainerOnly;
     BATCH.histSel = {};
     batchRenderHist();
     return;
@@ -10038,24 +9861,35 @@ function batchDatePick(v) {
 function batchRenderHist() {
   var list = rvaEl('bpList');
   if (!list) return;
+  var stick = list.scrollTop;
   var arr = batchHistFiltered();
   batchDatePopRender();
-  var html = '', last = '';
+    var html = '', dayHtml = '', last = '', open = true, dayN = 0;
+  function flushDay() {
+    if (!dayHtml) return;
+    html += '<div class="bp-daygrp' + (dayN % 2 ? ' alt1' : '') + '">' + dayHtml + '</div>';
+    dayN++;
+    dayHtml = '';
+  }
   arr.forEach(function (it) {
     var id = it.date + '/' + it.name;
     if (it.date !== last) {
-      html += '<div class="bp-datesep">' + batchEsc(it.date) + '</div>';
+      flushDay();
+      open = BATCH.dateOpen[it.date] !== 0;
+      dayHtml += batchGroupHead(it.date, it.date, open, 'date');
       last = it.date;
     }
+    if (!open) return;
     var rr = batchRuleVal(it);
     var ruleTag = (rr == null || !batchRuleKnown(it)) ? '' : '<span class="bp-rule ' + batchRuleClass(rr) + '">' +
       batchEsc(batchRuleName(rr)) + '</span>';
-    html += '<div class="bp-item" data-hid="' + batchEsc(id) + '" data-date="' + batchEsc(it.date) +
+    dayHtml += '<div class="bp-item" data-hid="' + batchEsc(id) + '" data-date="' + batchEsc(it.date) +
       '" data-name="' + batchEsc(it.name) + '">' +
       '<div class="bp-nm">' + batchEsc(it.name.replace(/\.(tsv|sgf)$/i, '')) + '</div>' +
       '<div class="bp-meta">' + ruleTag + '<span class="grow"></span>' +
       '<span class="bp-date">' + rvaT('bpHistory') + '</span>' + batchStatusChip(it) + '</div></div>';
   });
+  flushDay();
   if (!html) {
     html = '<div class="bp-msg">' + (BATCH.trainerOnly
       ? rvaT('bpTrainerEmpty')
@@ -10064,7 +9898,252 @@ function batchRenderHist() {
         : (S.lang === 'en' ? 'Analyze history is empty.' : 'Analyze history 文件夹还是空的。'))) + '</div>';
   }
   list.innerHTML = html;
+  list.scrollTop = stick;
   batchPaintSel();
+}
+function batchGroupItems(key, kind) {
+  var out = [];
+  if (BATCH.hist) {
+    var arr = batchHistFiltered();
+    if (kind === 'date') return arr.filter(function (it) { return it.date === key; });
+    if (kind === 'file') {
+      var slash = key.indexOf('/', 5);
+      var d = key.slice(5, slash), f = key.slice(slash + 1);
+      return arr.filter(function (it) { return it.date === d && batchHistFile(it) === f; });
+    }
+    return out;
+  }
+  if (kind === 'grp') {
+    return BATCH.items.filter(function (it) {
+      return batchVisibleItem(it) && ((it._grp || (it._group ? it._file : '') || '') === key);
+    });
+  }
+  if (kind !== 'file') return out;
+  return BATCH.items.filter(function (it) { return batchVisibleItem(it) && (it._file || '') === key; });
+}
+function batchGroupSelect(key, kind) {
+  var arr = batchGroupItems(key, kind);
+  if (BATCH.hist) {
+    BATCH.histSel = {};
+    arr.forEach(function (it) { BATCH.histSel[it.date + '/' + it.name] = 1; });
+  } else {
+    BATCH.sel = {};
+    arr.forEach(function (it) { BATCH.sel[it.id] = 1; });
+  }
+  batchPaintSel();
+}
+function batchGroupMenu(ev, key, kind) {
+  var arr = batchGroupItems(key, kind);
+  if (!arr.length) return;
+  batchMenuShow(ev, [
+    { act: 'sel', label: rvaT('bpGrpSel') },
+    { act: 'json', label: rvaT('bpJsonGroup') },
+    { act: 'csv', label: rvaT('bpGrpCsv') },
+    { act: 'pen', label: rvaT('bpPen') },
+    { act: 'rename', label: rvaT('bpGrpEdit') },
+    { act: 'del', label: rvaT('bpGrpDel') }
+  ], function (act) {
+    if (act === 'sel') { batchGroupSelect(key, kind); return; }
+    if (act === 'pen') { batchPenSet(key); return; }
+    if (act === 'rename') { batchPenSet(key, true); setTimeout(function () { batchGrpRename(key); }, 0); return; }
+    if (act === 'json') { batchGroupSelect(key, kind); batchExportJson(BATCH.hist ? batchHistSelItems() : batchSelItems(), kind === 'date' ? key : (kind === 'file' ? key.split('/').pop() : rvaT('bpJson'))); return; }
+    if (act === 'csv') { batchGroupSelect(key, kind); if (BATCH.hist) batchHistExportSel(); else batchExportMany(batchSelItems()); return; }
+    if (act === 'del') {
+      batchGroupSelect(key, kind);
+      if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected();
+    }
+  });
+}
+function batchDragIds() {
+  var ids = BATCH.dragIds || [];
+  if (!ids.length) return [];
+  return ids.slice();
+}
+function batchDragStart(ev, id, hist) {
+  if (!ev || !ev.dataTransfer) return;
+  BATCH.dragging = true; BATCH.dragDone = false; BATCH.dragOut = false;
+  if (hist) {
+    var hid = id;
+    var arr = (BATCH.histSel[hid] && batchHistSelItems().length > 1)
+      ? batchHistSelItems().map(function (h) { return h.date + '/' + h.name; }) : [hid];
+    BATCH.dragIds = arr; BATCH.dragHist = true;
+  } else {
+    var sel = batchSelItems();
+    var ids = (BATCH.sel[id] && sel.length > 1) ? sel.map(function (x) { return x.id; }) : [id];
+    BATCH.dragIds = ids; BATCH.dragHist = false;
+  }
+  try {
+    ev.dataTransfer.effectAllowed = 'copyMove';
+    ev.dataTransfer.setData('text/plain', BATCH.dragIds.join('\n'));
+    ev.dataTransfer.setData('application/x-meter-batch', hist ? 'hist' : 'item');
+  } catch (e) {}
+}
+function batchDragEnd(ev) {
+  if (!BATCH.dragging) return;
+  BATCH.dragging = false;
+  var ids = batchDragIds();
+  if (!ids.length) return;
+  var out = BATCH.dragOut || !BATCH.dragDone;
+  if (!out) return;
+    var title;
+  if (ids.length > 1) title = batchDate() + ' Meter';
+  else if (BATCH.dragHist) {
+    var p = ids[0].split('/'); title = String(p[p.length - 1] || '').replace(/\.(tsv|sgf)$/i, '');
+  } else {
+    var it = batchFind(ids[0]); title = it ? it.name : batchNowName();
+  }
+  if (BATCH.dragHist) {
+        BATCH.histJsonQueue = ids.map(function (x) { var p = x.split('/');
+      return { date: p[0], name: p.slice(1).join('/') }; });
+    BATCH.histJsonAcc = []; BATCH.histJsonTitle = title;
+    if (BATCH.histJsonQueue.length) batchHistLoad(BATCH.histJsonQueue[0].date, BATCH.histJsonQueue[0].name);
+  } else {
+    var arr = ids.map(function (id) { return batchFind(id); }).filter(Boolean);
+    if (arr.length) { batchExportJson(arr, title); batchMsg(rvaT('bpDragJson', { name: title + '.json' })); }
+  }
+  BATCH.dragIds = [];
+}
+function batchDragMoveTo(grp, beforeId) {
+  var ids = batchDragIds();
+  if (!ids.length) return;
+  var picked = ids.map(function (id) { return batchFind(id); }).filter(Boolean);
+  if (!picked.length) return;
+  if (grp) {
+    if (BATCH.groups.indexOf(grp) < 0) BATCH.groups.push(grp);
+    picked.forEach(function (it) { it._grp = grp; it._group = true; it._fromCode = false; });
+    BATCH.fileOpen[grp] = 1;
+  } else {
+    picked.forEach(function (it) { it._grp = ''; it._group = false; });
+  }
+    var rest = BATCH.items.filter(function (it) { return ids.indexOf(it.id) < 0; });
+  var ins = -1;
+  if (beforeId && ids.indexOf(beforeId) < 0)
+    for (var i = 0; i < rest.length; i++) if (rest[i].id === beforeId) { ins = i; break; }
+  if (ins < 0 && grp) {
+    for (var j = rest.length - 1; j >= 0; j--) {
+      var g = rest[j]._grp || (rest[j]._group ? rest[j]._file : '') || '';
+      if (g === grp) { ins = j + 1; break; }
+    }
+  }
+  if (ins < 0) ins = 0;
+  rest.splice.apply(rest, [ins, 0].concat(picked));
+  BATCH.items = rest;
+  BATCH.sel = {}; picked.forEach(function (it) { BATCH.sel[it.id] = 1; });
+  BATCH.dragDone = true; BATCH.dragIds = [];
+  batchSave(); batchRender(); batchStartBtn();
+  batchMsg(grp ? rvaT('bpMovedGrp', { n: picked.length, name: grp }) : (S.lang === 'en' ? 'Moved to default group' : '已移回默认组'));
+}
+function batchNewGroupName() {
+  var base = (S.lang === 'en' ? 'Group ' : '分组 ') + (BATCH.groups.length + 1);
+  var nm = base, i = 2;
+  while (BATCH.groups.indexOf(nm) >= 0) { nm = base + ' (' + (i++) + ')'; }
+  return nm;
+}
+function batchGroupNew() {
+  if (BATCH.hist) return;
+  var nm = batchNewGroupName();
+  BATCH.groups.push(nm);
+  BATCH.fileOpen[nm] = 1;
+  batchPenSet(nm, true);               batchSave(); batchRender(); batchStartBtn();
+  batchMsg(rvaT('bpPenOn', { name: nm }));
+}
+function batchPenBtnUI() {
+  var b = rvaEl('bpPenBtn');
+  if (!b) return;
+  b.classList.toggle('on', !!BATCH.penOn);
+  b.title = BATCH.penOn ? (rvaT('bpPenOff') + ' · ' + BATCH.penGrp) : rvaT('bpPen');
+}
+function batchPenSet(name, forceOn) {
+  if (BATCH.hist) return;
+  if (!name) { BATCH.penOn = false; BATCH.penGrp = ''; batchSave(); batchPenBtnUI(); batchRender(); return; }
+  if (BATCH.groups.indexOf(name) < 0) BATCH.groups.push(name);
+  BATCH.curGrp = name;
+  var same = BATCH.penOn && BATCH.penGrp === name;
+  BATCH.penOn = forceOn ? true : !same;
+  BATCH.penGrp = BATCH.penOn ? name : '';
+  BATCH.fileOpen[name] = 1;            batchSave(); batchPenBtnUI(); batchRender();
+  batchMsg(BATCH.penOn ? rvaT('bpPenOn', { name: name }) : rvaT('bpPenOff'));
+}
+function batchPenToggleTop() {
+  if (BATCH.hist) return;
+  if (!BATCH.penOn) {
+    var name = BATCH.curGrp || (BATCH.groups.length ? BATCH.groups[0] : '');
+    if (!name) { batchGroupNew(); return; }
+    batchPenSet(name, true);
+  } else batchPenSet(BATCH.penGrp);
+}
+function batchGrpRename(old) {
+  if (BATCH.hist || !old) return;
+  var it = null;
+  try {
+    var b = rvaEl('bpList');
+    var nmEl = b && b.querySelector('.bp-grp-name[data-grpname="' + (window.CSS && CSS.escape ? CSS.escape(old) : old.replace(/"/g, '\\"')) + '"]');
+    if (!nmEl) return;
+    var inp = document.createElement('input');
+    inp.className = 'bp-ren bp-grp-ren'; inp.type = 'text'; inp.maxLength = 35; inp.value = old;
+    nmEl.textContent = ''; nmEl.appendChild(inp);
+    var hd = nmEl.closest ? nmEl.closest('.bp-grp-h') : null;
+    if (hd) hd.classList.add('ren');           var fitRen = function () {
+      try {
+        var cs = getComputedStyle(inp);
+        var cv = fitRen._cv || (fitRen._cv = document.createElement('canvas'));
+        var cx = cv.getContext('2d');
+        if (!cx) return;
+        cx.font = (cs.fontWeight || '700') + ' ' + (cs.fontSize || '12px') + ' ' + (cs.fontFamily || 'sans-serif');
+        var hostW = hd ? hd.clientWidth : 0;
+        var cap = Math.max(72, Math.min(hostW ? hostW * 0.60 : 240, 288));
+        var w = Math.ceil(cx.measureText(inp.value || '').width) + 28;
+        inp.style.width = Math.max(72, Math.min(w, cap)) + 'px';
+      } catch (eW) { inp.style.width = ''; }
+    };
+    fitRen();
+    inp.addEventListener('input', fitRen);
+    inp.focus(); inp.select();
+    var done = false;
+    function commit(ok) {
+      if (done) return; done = true;
+      var val = batchLimitName((inp.value || '').trim() || old);
+      if (ok && val !== old && BATCH.groups.indexOf(val) < 0) {
+        var gi = BATCH.groups.indexOf(old);
+        if (gi >= 0) BATCH.groups[gi] = val;
+        BATCH.items.forEach(function (x) {
+          if ((x._grp || '') === old) x._grp = val;
+          if (x._group && (x._file || '') === old) x._file = val;
+        });
+        if (BATCH.fileOpen[old] !== undefined) { BATCH.fileOpen[val] = BATCH.fileOpen[old]; delete BATCH.fileOpen[old]; }
+        if (BATCH.penGrp === old) BATCH.penGrp = val;
+        if (BATCH.curGrp === old) BATCH.curGrp = val;
+        batchSave(); batchMsg(rvaT('bpGrpRenamed', { name: val }));
+      }
+      batchRender();
+    }
+    inp.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+    });
+    inp.addEventListener('blur', function () { commit(true); });
+    inp.addEventListener('click', function (e) { e.stopPropagation(); });
+  } catch (e) {}
+}
+function batchMoveToGroup(ids, name) {
+  if (!name) return;
+  if (BATCH.groups.indexOf(name) < 0) BATCH.groups.push(name);
+  ids.forEach(function (id) {
+    var it = batchFind(id);
+    if (it) { it._grp = name; it._group = true; }
+  });
+  BATCH.fileOpen[name] = 1;
+  batchSave(); batchRender(); batchStartBtn();
+  batchMsg(rvaT('bpMovedGrp', { n: ids.length, name: name }));
+}
+function batchSelItems() {
+  return BATCH.items.filter(function (it) { return !!BATCH.sel[it.id]; });
+}
+function batchHistSelItems() {
+  var out = [];
+  BATCH.histItems.forEach(function (it) { if (BATCH.histSel[it.date + '/' + it.name]) out.push(it); });
+  return out;
 }
 function batchPaintSel() {
   var list = rvaEl('bpList');
@@ -10083,8 +10162,6 @@ function batchSelectOnly(id) {
   BATCH.sel = {}; if (id) BATCH.sel[id] = 1; BATCH.anchor = id || '';
   batchPaintSel();
 }
-// Manual click on an entry: if another game is being analysed, yield to the one the user picked.
-// The previous game only releases the engine and keeps its finished moves; the batch loop is paused first and stays paused after this game ends.
 function batchManualAfter(fn) {
   setTimeout(function () {
     BATCH.paused = false;
@@ -10096,8 +10173,7 @@ function batchPauseForManual() {
   if (!BATCH.running) return;
   BATCH.pause = true; BATCH.paused = true;
   try { batchStartBtn(); batchMsg(rvaT('bpPauseSingle')); } catch (e) {}
-  // After a manual analysis paused the batch, wait for the batch loop to actually exit, then restore the button to batch analysis.
-  (function waitStopped() {
+    (function waitStopped() {
     if (!BATCH.running) {
       BATCH.paused = false;
       try { batchStartBtn(); } catch (e2) {}
@@ -10106,16 +10182,10 @@ function batchPauseForManual() {
     setTimeout(waitStopped, 60);
   })();
 }
-// ★ 2026-12-07 (user): open a history entry, change a few stones, then click the next entry -- the previous entry must save
-// what the user changed: the entry itself is unchanged, but the position inside it is different.
-// The test is simply whether the board differs from the position the entry remembers: equal means untouched, so leave it alone; different
-// means write the current board back into this entry (name / date / place all unchanged) and clear the old analysis -- the position changed, so the old numbers no longer apply.
 function batchCommitDirty() {
   var it = BATCH.cur;
   if (!it || !G.moves || !G.moves.length) return false;
-  if (it._trainerHist) return false;          // The trainer history is an SGF on disk: read-only
-  if (batchCurMatches()) return false;        // not modified
-  it._mv = G.moves.map(function (m) { return [m.x, m.y, m.c]; });
+  if (it._trainerHist) return false;            if (batchCurMatches()) return false;          it._mv = G.moves.map(function (m) { return [m.x, m.y, m.c]; });
   try { it.code = movesToCode(G.moves) || it.code; } catch (e0) {}
   it.res = null;
   it.analyzed = false;
@@ -10123,8 +10193,7 @@ function batchCommitDirty() {
   it.running = false;
   try { batchSave(); } catch (e1) {}
   try { batchHistWrite(it); } catch (e2) {}
-  // Entries of the same game (history rows / items with the same name) follow the new move count, so the list does not keep showing the old number
-  try {
+    try {
     var base = String(it._histFile || batchFileBase(it)).replace(/\.tsv$/i, '');
     for (var i = 0; i < BATCH.histItems.length; i++) {
       var h = BATCH.histItems[i];
@@ -10140,20 +10209,15 @@ function batchCommitDirty() {
 }
 function batchOpenItem(it) {
   if (!it) return;
-  // ★ 2026-12-07: before switching away, save the position that was changed in the previous entry.
-  try { if (BATCH.cur && BATCH.cur !== it) batchCommitDirty(); } catch (eCD) {}
-  // Switch the view only, never interrupt the game being analysed: the old job keeps computing silently in the background and remembers its progress.
-  // The old job is only stopped when the user later presses start / continue / re-analyse, i.e. inside rvaAnalyzeAll.
-  batchLoadBoard(it);
+    try { if (BATCH.cur && BATCH.cur !== it) batchCommitDirty(); } catch (eCD) {}
+      batchLoadBoard(it);
   batchStartBtn();
 }
 function batchLoadBoard(it) {
   if (!it) return;
   BATCH.cur = it;
   BATCH.curHist = it._histFile ? { date: it._histDate || it.date, name: it._histFile } : null;
-  // After the user has changed the rule by hand, entries no longer switch it; single and batch analysis keep the current choice.
-  // Entries imported from a file or from code without analysis carry no rule either: opening one keeps the current rule and the label is written back only after analysis.
-  var rr = batchRuleVal(it);
+      var rr = batchRuleVal(it);
   if (rr == null || (!it.analyzed && !it.ruleDefined && !batchIsTrainerItem(it)))
     rr = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
   if (!ruleManualOn()) {
@@ -10165,18 +10229,14 @@ function batchLoadBoard(it) {
   }
   try {
     if (RVA.anaOpen) { try { rvaToggleAna(); } catch (e1) {} }
-    // The view leaves the position being analysed: the job keeps running in the background but no longer owns the UI.
-    var oldJob = rvaJobForCurrent();
+        var oldJob = rvaJobForCurrent();
     if (oldJob) oldJob.ui = false;
     var mv = batchMoves(it).map(function (m) { return { x: m[0], y: m[1], c: m[2] }; });
-    // Key point: switching to another entry lets the running job continue in the background, without stopping the engine.
-    // Coming back to the original entry re-attaches the job's result object and shows its real current progress.
-    var job = rvaJobForItem(it);
+            var job = rvaJobForItem(it);
     if (!job && RVA_JOB && !RVA_JOB.discard && !RVA_JOB.stop && !RVA_JOB.finished &&
         RVA_JOB.key === rvaJobKeyOf(mv, rr)) job = RVA_JOB;
     G.moves = mv; G.board = newBoard(); G.redo = [];
-    // Switching games must clear the previous game's undo ring / navigation ring / review and endgame state, or it leaks into the new board.
-    G.missRings = []; G.navMark = null; G.review = null; G.over = false;
+        G.missRings = []; G.navMark = null; G.review = null; G.over = false;
     G.hover = null; G.lastStat = null;
     G.curve = []; G.heat = []; G.nums = []; G.coach = [];
     mv.forEach(function (m) { G.board[m.y][m.x] = m.c; });
@@ -10197,8 +10257,7 @@ function batchLoadBoard(it) {
         job.hist = { date: it._histDate || it.date, name: it._histFile };
       }
     } else {
-      // Tolerate a half-finished analysis: show whatever results the entry already has (analyzed stays false).
-      RVA.res = (it.res && typeof it.res === 'object') ? it.res : {};
+            RVA.res = (it.res && typeof it.res === 'object') ? it.res : {};
       RVA.pos = {};
       RVA.run = false; RVA.stop = false;
       RVA.lastCompleted = !!it.analyzed;
@@ -10232,16 +10291,13 @@ function batchLoadBoard(it) {
 }
 function batchHistWrite(it) {
   if (!HOST || !it) return;
-  // Trainer history is already SGF on disk and cannot be rewritten as TSV (that would overwrite the record); analysis results live in the local list.
-  if (it._trainerHist) return;
-  // A history row only carries a file name, not a move list; writing to it would overwrite the real history with an empty 0-move record.
-  var hmv = [];
+    if (it._trainerHist) return;
+    var hmv = [];
   try { hmv = batchMoves(it); } catch (eM) {}
   if (!hmv.length) return;
   it.date = it.date || batchDate();
   try { tellHost({ type: 'batchHistSave', name: it._histFile || batchFileBase(it), date: it.date, data: batchTsv(it) }); } catch (e) {}
 }
-// Whether the current board still matches the selected entry in the list
 function batchCurMatches() {
   if (!BATCH.cur) return false;
   var code = '';
@@ -10255,13 +10311,11 @@ function batchSameGame(a, b) {
   try { ca = movesToCode(batchMoves(a)) || ''; cb = movesToCode(batchMoves(b)) || ''; } catch (e) {}
   return !!ca && ca === cb;
 }
-// Same position + same rule counts as the same evaluation; legacy entries with unknown rule do not overwrite across rules.
 function batchSameEval(a, b) {
   if (!batchSameGame(a, b)) return false;
   var ra = batchRuleVal(a), rb = batchRuleVal(b);
   return ra != null && rb != null && ra === rb;
 }
-// After analysis completes, mark all batch / history entries with the same position and rule as analyzed
 function batchMarkGameAnalyzed(src) {
   if (!src || !src.analyzed) return;
   var res = src.res ? JSON.parse(JSON.stringify(src.res)) : null;
@@ -10274,11 +10328,9 @@ function batchMarkGameAnalyzed(src) {
   BATCH.items.forEach(apply);
   BATCH.histItems.forEach(apply);
 }
-// Reconcile batch list with history list state (when switching back to the default list, history's analyzed entries must override 'Not analyzed')
 function batchReconcileLists() {
   var changed = false;
-  // When a history entry has only a filename / date, fill in the rule marker from a same-named batch entry.
-  BATCH.histItems.forEach(function (h) {
+    BATCH.histItems.forEach(function (h) {
     if (h.rule != null) return;
     for (var i = 0; i < BATCH.items.length; i++) {
       var x = BATCH.items[i];
@@ -10322,7 +10374,6 @@ function batchReconcileLists() {
   });
   if (changed) batchSave();
 }
-// After 'Analyze' from the under-board / left dock completes, write results back to the batch or history entry
 function batchSyncSelected() {
   if (!BATCH.cur) return false;
   if (!RVA.lastCompleted || !RVA.res || !Object.keys(RVA.res).length) return false;
@@ -10354,11 +10405,42 @@ function batchSyncSelected() {
   batchStartBtn();
   return true;
 }
-// Games played directly on the board also enter Analyze history (same game uses the same timestamp name, overwritten on update)
+function batchHistEditPersist(force) {
+  if (!HOST || !BATCH.curHist || !G.moves || !G.moves.length) return false;
+  var code = '';
+  try { code = movesToCode(G.moves) || ''; } catch (e) { return false; }
+  if (!code) return false;
+  if (BATCH.cur && code === BATCH.cur.code) return false;     var now = Date.now();
+  if (!force && now - (BATCH._histEditT || 0) < 1200) return false;
+  BATCH._histEditT = now;
+  var h = BATCH.curHist;
+  var it = { name: h.name, date: h.date, code: code,
+    _mv: G.moves.map(function (m) { return [m.x, m.y, m.c]; }),
+    res: (BATCH.cur && BATCH.cur.res) ? BATCH.cur.res : null,
+    analyzed: !!(BATCH.cur && BATCH.cur.analyzed),
+    ruleDefined: !!(BATCH.cur && BATCH.cur.ruleDefined),
+    rule: (BATCH.cur && batchRuleVal(BATCH.cur) != null) ? batchRuleVal(BATCH.cur)
+      : ((+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0) };
+    if (/\.sgf$/i.test(String(h.name || ''))) {
+    var sgf = sgfOfMoves(G.moves, it.rule, String(h.name || '').replace(/\.sgf$/i, ''));
+    try { tellHost({ type: 'saveSgf', map: true, quiet: true, name: h.name, data: sgf, rule: it.rule }); } catch (eS) {}
+  } else {
+    try { tellHost({ type: 'batchHistSave', name: h.name, date: h.date, data: batchTsv(it) }); } catch (e2) {}
+  }
+  if (BATCH.cur) { BATCH.cur.code = code; BATCH.cur._mv = it._mv; }
+  for (var i = 0; i < BATCH.histItems.length; i++) {
+    if (BATCH.histItems[i].date === h.date && BATCH.histItems[i].name === h.name) {
+      BATCH.histItems[i].code = code; BATCH.histItems[i]._mv = it._mv;
+    }
+  }
+  batchSave();
+  if (BATCH.hist) batchRenderHist(); else batchRender();
+  return true;
+}
 function batchBoardHistory(force) {
   if (!HOST || !G.moves || !G.moves.length) return;
-  // The selected batch / history entry is written back by batchSyncSelected, avoiding a duplicate history record
-  if (BATCH.cur && batchCurMatches()) return;
+    try { if (batchHistEditPersist(force)) return; } catch (eHE) {}
+    if (BATCH.cur && batchCurMatches()) return;
   var now = Date.now();
   if (!force && now - BATCH._boardT < 2500) return;
   BATCH._boardT = now;
@@ -10373,6 +10455,90 @@ function batchBoardHistory(force) {
     res: res, analyzed: !!res, ruleDefined: true,
     rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0 };
   try { tellHost({ type: 'batchHistSave', name: batchFileBase(it), date: it.date, data: batchTsv(it) }); } catch (e2) {}
+}
+function batchEditRoute(add) {
+  if (!BATCH.penOn || !BATCH.penGrp) return false;
+  var g = BATCH.penGrp;
+  add.forEach(function (it) { it._grp = g; it._group = true; it._fromCode = false; });
+  if (BATCH.groups.indexOf(g) < 0) BATCH.groups.push(g);
+  BATCH.fileOpen[g] = 1;
+  batchSave();
+  batchMsg(rvaT('bpAdded', { n: add.length }) + ' · ' + g);
+  return false;
+}
+function batchPuzzleJson(items, title) {
+  var arr = items || [];
+  var puzzles = arr.map(function (it, i) {
+    var mv = batchMoves(it);
+    var side = (mv.length && mv[0][2] === 2) ? 2 : 1;
+    var rule = batchRuleVal(it);
+    if (!(rule === 0 || rule === 1 || rule === 2)) rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+    var stones = mv.map(function (m) { return coordName(m[0], m[1]).toUpperCase(); }).join('');
+    var o = { side: side, rule: rule === 2 ? 2 : (rule === 1 ? 1 : 0), size: 15,
+      randomRotate: true, mode: (it && it.analyzed) ? 67 : 64, stones: stones,
+      name: String((it && it.name) || '').replace(/[\r\n\t]+/g, ' '),
+      code: batchCodeOf(it) };
+    if (it && it.analyzed && it.res && typeof it.res === 'object') o.res = it.res;
+    o['//第' + String(i + 1).padStart(3, '0') + '题'] = o.name || ('题 ' + (i + 1));
+    return o;
+  });
+  return JSON.stringify({
+    link: 'https://lfz084.gitee.io/renju/puzzle.html',
+    defaultSettings: { title: String(title || (S.lang === 'en' ? 'Gomoku puzzles' : '五子棋题库')) },
+    puzzles: puzzles
+  }, null, 2);
+}
+function batchSaveJson(name, data) {
+  if (HOST) { try { tellHost({ type: 'saveJson', name: name, data: data }); } catch (e) {} return; }
+  try {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json;charset=utf-8' }));
+    a.download = name; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  } catch (e2) {}
+}
+function batchExportJson(items, title) {
+  var arr = items || [];
+  if (!arr.length) { batchMsg(rvaT('bpSelectExport')); return; }
+  var nm = batchLimitName(String(title || (S.lang === 'en' ? 'puzzles' : '题库'))).replace(/[\\/:*?"<>|]/g, '_');
+  batchSaveJson((nm || 'puzzles') + '.json', batchPuzzleJson(arr, nm));
+  batchMsg(rvaT('bpJsonDone', { name: nm + '.json' }));
+}
+function batchParseTsvMany(text, fallbackName) {
+  var raw = String(text || '').replace(/^\uFEFF/, '');
+  var lines = raw.split(/\r?\n/);
+  function cells(line) {
+    if (line.indexOf('\t') >= 0) return line.split('\t');
+    if (line.indexOf(',') >= 0) return batchSplitCsvLine(line);
+    return [line];
+  }
+  var starts = [];
+  lines.forEach(function (l, i) {
+    var c = cells(l).map(function (x) { return String(x || '').trim(); });
+    if (/^(局名|name)$/i.test(c[0] || '') || /^(代码|code)$/i.test(c[0] || '')) starts.push(i);
+  });
+  if (!starts.length) {
+    var one = batchParseTsv(raw, fallbackName);
+    return one ? [one] : [];
+  }
+  var out = [];
+  starts.forEach(function (st, si) {
+    var en = (si + 1 < starts.length) ? starts[si + 1] : lines.length;
+    var chunk = lines.slice(st, en);
+        var txt = chunk.join('\n');
+    var it = batchParseTsv(txt, fallbackName + (starts.length > 1 ? '（' + (si + 1) + '）' : ''));
+    if (it) out.push(it);
+  });
+  return out;
+}
+function batchStonesToCode(s) {
+  var a = String(s || '').toUpperCase().match(/[A-O](?:1[0-5]|[1-9])/g) || [];
+  var seen = {}, out = '';
+  a.forEach(function (t) {
+    var key = t.toLowerCase();
+    if (seen[key]) return;
+    seen[key] = 1; out += key;
+  });
+  return out;
 }
 function batchExportData(it) {
   return it.analyzed ? batchCsv(it)
@@ -10408,7 +10574,6 @@ function batchExportSgf(it) {
   }
   batchMsg(rvaT('bpExportingSgf'));
 }
-// Merge several entries into one CSV (the host only accepts a .tsv extension for its own writer, so CSV goes through the save-file dialog).
 function batchExportMany(arr) {
   if (!arr || !arr.length) return;
   var data = arr.map(batchExportData).join('\r\n');
@@ -10468,13 +10633,10 @@ function batchRenameInline(id) {
     else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
   };
 }
-// One context menu for both ordinary and history entries, with the same six items.
-// While unanalysed, generate report is greyed out (paler and not clickable) and asks for analysis first.
 function batchMenuShow(ev, items, onAct) {
   var menu = rvaEl('bpMenu');
   if (!menu) return;
-  // Trainer version: the right-click menu keeps only load / rename / copy / export / delete -- no report, no re-analyse
-  if (BATCH.trainerCard && items && items.length) {
+    if (BATCH.trainerCard && items && items.length) {
     items = items.filter(function (x) {
       return x.act !== 'report' && x.act !== 'reana' && x.act !== 'clear';
     });
@@ -10482,10 +10644,18 @@ function batchMenuShow(ev, items, onAct) {
   var html = '';
   items.forEach(function (it) {
     var dis = !!it.disabled;
-    html += '<button type="button" data-act="' + batchEsc(it.act) + '"' +
+    var subs = Array.isArray(it.sub) ? it.sub : null;
+    html += '<div class="bp-mi' + (subs ? ' has-sub' : '') + '">' +
+      '<button type="button" data-act="' + batchEsc(it.act) + '"' +
       (dis ? ' class="dis" disabled aria-disabled="true"' : '') +
       (it.title ? ' title="' + batchEsc(it.title) + '"' : '') +
-      '>' + batchEsc(it.label) + '</button>';
+      '>' + batchEsc(it.label) + (subs ? ' <span class="bp-subarrow">▸</span>' : '') + '</button>';
+    if (subs && subs.length) {
+      html += '<div class="bp-submenu">' + subs.map(function (s) {
+        return '<button type="button" data-act="' + batchEsc(s.act) + '">' + batchEsc(s.label) + '</button>';
+      }).join('') + '</div>';
+    }
+    html += '</div>';
   });
   menu.innerHTML = html;
   menu.style.left = '0px'; menu.style.top = '0px';
@@ -10500,6 +10670,11 @@ function batchMenuShow(ev, items, onAct) {
     onAct(b.getAttribute('data-act'));
   };
 }
+function batchMoveGroupMenuItems() {
+  return (BATCH.groups || []).filter(function (g) { return !!g; }).map(function (g) {
+    return { act: 'mv:' + g, label: g };
+  });
+}
 function batchMenuReportItem(it) {
   var ok = !!(it && it.analyzed);
   return { act: 'report', label: rvaT('bpReport'), disabled: !ok, title: ok ? '' : rvaT('bpReportOff') };
@@ -10512,7 +10687,6 @@ function batchMenuClearItem(it) {
   var ok = batchItemHasAnalysis(it);
   return { act: 'clear', label: rvaT('bpClearAna'), disabled: !ok };
 }
-// Clear the analysis only, never the board or the record: drop win rates, scores, charts and per-move grades of the displayed position.
 function batchClearBoardAnalysis() {
   if (RVA_JOB && !RVA_JOB.discard && rvaJobDisplayed(RVA_JOB)) rvaJobStop(RVA_JOB, true);
   rvaJobCancelQueuedFor(rvaJobKeyOf(G.moves, +S.rule || 0), null);
@@ -10532,7 +10706,6 @@ function batchClearBoardAnalysis() {
   try { rvaStatus(rvaT('statusAnaCleared')); } catch (e5) {}
   try { rvaSaveGameNow(); } catch (e6) {}
 }
-// Clear one entry's analysis results; entries of the same game and rule are cleared too, so the state cannot be filled back in immediately.
 function batchClearAnalysis(it, histRef) {
   if (!it) return false;
   var had = batchItemHasAnalysis(it) || batchItemHasAnalysis(histRef);
@@ -10579,8 +10752,7 @@ function batchClearAnalysis(it, histRef) {
     clearOne(x);
   });
   try { batchSave(); } catch (e2) {}
-  // Write back only to entries that really carry a move list; a history row (hiR) has no moves and writing back would empty the history file.
-  try { if (!batchIsTrainerItem(it)) batchHistWrite(it); } catch (e3) {}
+    try { if (!batchIsTrainerItem(it)) batchHistWrite(it); } catch (e3) {}
   var curCode = rvaJobCode(G.moves);
   var curRule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
   if ((BATCH.cur === it && batchCurMatches()) ||
@@ -10596,8 +10768,7 @@ function batchClearAnalysis(it, histRef) {
 function batchReanalyze(it) {
   if (!it) return;
   batchPauseForManual();
-  // Discard old results per entry first (including a running job of the same game), then stop the other position, so the finishing callback cannot restore them.
-  batchClearAnalysis(it, null);
+    batchClearAnalysis(it, null);
   rvaJobStopAll();
   batchManualAfter(function () {
     batchLoadBoard(it);
@@ -10612,20 +10783,29 @@ function batchContextMenu(ev, id) {
   var it = batchFind(id);
   if (!it) return;
   if (!BATCH.sel[id]) batchSelectOnly(id);
-  batchMenuShow(ev, [
+  var lonely = !it._grp && !(it._group && it._file);
+  var mvMenu = lonely ? [{ act: 'movegp', label: rvaT('bpMoveGrp'),
+    sub: batchMoveGroupMenuItems(), disabled: !(BATCH.groups || []).length }] : [];
+  batchMenuShow(ev, mvMenu.concat([
     { act: 'load', label: rvaT('bpLoadBoard') },
     { act: 'rename', label: rvaT('bpRename') },
     { act: 'copy', label: rvaT('bpCopy') },
     { act: 'export', label: rvaT('bpExport') },
+    { act: 'json', label: rvaT('bpJsonSel') },
     { act: 'sgf', label: rvaT('bpExportSgf') },
     batchMenuReportItem(it),
     batchMenuClearItem(it),
     { act: 'reana', label: rvaT('bpReAna') },
     { act: 'del', label: rvaT('bpDelete') }
-  ], function (act) {
+  ]), function (act) {
+    if (act.indexOf('mv:') === 0) {
+      batchMoveToGroup(batchSelItems().map(function (x) { return x.id; }), act.slice(3));
+      return;
+    }
     if (act === 'load') { batchOpenItem(it); batchStartBtn(); }
     else if (act === 'rename') batchRenameInline(id);
     else if (act === 'export') batchExportSelected();
+    else if (act === 'json') batchExportJson([it], it.name);
     else if (act === 'sgf') batchExportSgf(it);
     else if (act === 'del') batchDeleteSelected();
     else if (act === 'copy') batchCopySelected();
@@ -10652,6 +10832,7 @@ function batchHistMenu(ev, hid) {
     { act: 'sgf', label: rvaT('bpExportSgf') },
     { act: 'copy', label: rvaT('bpCopy') },
     { act: 'csv', label: rvaT('bpExport') },
+    { act: 'json', label: rvaT('bpJsonSel') },
     batchMenuReportItem(h),
     batchMenuClearItem(h),
     { act: 'reana', label: rvaT('bpReAna') },
@@ -10660,6 +10841,7 @@ function batchHistMenu(ev, hid) {
     if (act === 'load') { batchHistLoadView(h.date, h.name); return; }
     if (act === 'reana') { batchHistReanalyze(h); return; }
     if (act === 'sgf') { batchHistExportSgf(h); return; }
+    if (act === 'json') { batchExportJson([h], String(h.name || '').replace(/\.(tsv|sgf)$/i, '')); return; }
     if (act === 'del') { batchHistDeleteSel(); return; }
     BATCH.histActionQueue = { date: h.date, name: h.name, act: act };
     batchHistLoad(h.date, h.name);
@@ -10675,14 +10857,17 @@ function batchHistShow(on) {
   BATCH.hist = !!on;
   var ttl = rvaEl('bpTtl'), acts = rvaEl('bpActs'), norm = rvaEl('bpNormActs'),
       histB = rvaEl('bpHistBtn'), foot = rvaEl('bpFoot'), dateBar = rvaEl('bpDateBar');
-  if (ttl) ttl.textContent = on ? rvaT('bpHistory') : rvaT('bpImport');
+  var srcBox = rvaEl('rvaBatchP') && rvaEl('rvaBatchP').querySelector('.bp-src');
+  if (srcBox) srcBox.classList.toggle('hist', !!on);     if (ttl) ttl.textContent = on ? rvaT('bpHistory') : rvaT('bpImport');
   if (acts) acts.hidden = !on;
   if (norm) norm.hidden = on;
   if (histB) histB.textContent = on ? rvaT('bpBack') : rvaT('bpHistory');
   if (dateBar) dateBar.hidden = !on;
+    var newB = rvaEl('bpNewGrp'), penB = rvaEl('bpPenBtn');
+  if (newB) newB.hidden = !!on;
+  if (penB) penB.hidden = !!on;
   batchDateClose();
-  if (foot) foot.hidden = !!on;               // History mode: the bottom bar shows no buttons (same as the old behaviour)
-  if (!on) BATCH.trainerOnly = false;
+  if (foot) foot.hidden = !!on;                 if (!on) BATCH.trainerOnly = false;
   var tb = rvaEl('bpTrainerHist');
   if (tb) tb.classList.toggle('on', !!BATCH.trainerOnly);
   if (on) {
@@ -10693,7 +10878,7 @@ function batchHistShow(on) {
     batchReconcileLists();
     batchRenderHist();
   } else {
-    BATCH.histFilter = 'all';
+    BATCH.histFilter = 'all'; BATCH.srcFilter = 'all';
     batchReconcileLists();
     batchRender();
     setTimeout(batchSyncTrainerHist, 250);
@@ -10715,11 +10900,14 @@ function batchClear() {
     var j = rvaJobAnyForItem(x);
     if (j) { rvaJobStop(j, true); rvaJobDetachUI(j); }
     rvaJobCancelQueuedItem(x);
+                if (HOST && x._histFile) {
+      try { tellHost({ type: 'batchHistDelete', date: x._histDate || x.date || batchDate(), name: x._histFile }); } catch (eD) {}
+    }
   });
-  BATCH.items = []; BATCH.sel = {}; batchSave(); batchRender(); batchStartBtn();
+  BATCH.items = []; BATCH.sel = {};
+  BATCH.sessName = ''; BATCH.sessDate = '';     batchSave(); batchRender(); batchStartBtn();
   batchMsg(rvaT('bpCleared'));
 }
-function batchSleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function batchSelectFirstUnanalyzed() {
   for (var i = 0; i < BATCH.items.length; i++) {
     var it = BATCH.items[i];
@@ -10733,8 +10921,7 @@ function rvaJobSpecForItem(it, auto) {
   if (!mv.length) return null;
   var rule = batchRuleVal(it);
   if (rule == null) rule = (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
-  // Note: a background entry may have a different move count than the displayed board; clamp the starting index to that entry's own count.
-  var fv = (it === BATCH.cur) ? (rvaEl('rvaFrom') ? rvaEl('rvaFrom').value : RVA.from) : RVA.from;
+    var fv = (it === BATCH.cur) ? (rvaEl('rvaFrom') ? rvaEl('rvaFrom').value : RVA.from) : RVA.from;
   var from = Math.max(1, Math.min(Math.round(+fv || 1), mv.length));
   var secs = rvaClampSecs(it === BATCH.cur ? (rvaEl('rvaSecs') ? rvaEl('rvaSecs').value : RVA.secs) : RVA.secs);
   var res = (it.res && typeof it.res === 'object') ? it.res : {};
@@ -10761,12 +10948,10 @@ async function batchRun() {
     var it = batchSelectFirstUnanalyzed();
     if (!it) break;
     it.running = true;
-    // When the user picks another entry, a silent background analysis neither hijacks the list selection nor the board.
-    if (!BATCH.userNav) batchSelectOnly(it.id);
+        if (!BATCH.userNav) batchSelectOnly(it.id);
     var spec;
     if (BATCH.userNav) {
-      // The user already picked another entry: the remaining entries are analysed silently and no longer take over the board.
-      spec = rvaJobSpecForItem(it, true);
+            spec = rvaJobSpecForItem(it, true);
     } else {
       batchLoadBoard(it);
       spec = rvaJobSpecFromCurrent(true);
@@ -10778,8 +10963,7 @@ async function batchRun() {
       if (RVA.anaOpen) { try { rvaToggleAna(); } catch (e1) {} }
       var jr = await rvaJobRequest(spec);
       if (!jr) { it.running = false; batchRender(); break; }
-      // The job already wrote back it.res / it.analyzed when it finished; this only syncs the state once as a fallback.
-      if (it.analyzed) {
+            if (it.analyzed) {
         try { batchHistWrite(it); } catch (eH) {}
       }
     } catch (e2) {}
@@ -10805,8 +10989,6 @@ function batchHistLoad(date, name) {
   if (HOST) { try { tellHost({ type: 'batchHistRead', date: date, name: name }); } catch (e) {} }
   batchMsg(rvaT('bpLoadingHist', { name: name }));
 }
-// Manual click on a history entry: load it for display only, without interrupting the game being analysed and without starting an analysis.
-// Whether to analyse is decided by the user pressing start / continue / re-analyse.
 function batchHistLoadView(date, name) {
   BATCH.histPendingView = { date: date, name: name, auto: false };
   batchHistLoad(date, name);
@@ -10842,9 +11024,8 @@ function batchOnHost(d) {
   if (!d || !d.type) return;
   if (d.type === 'batchHistList') {
     BATCH.histItems = Array.isArray(d.items) ? d.items : [];
-    // History files are not classified by name or content: no rule badge until analysed,
-    // and only then is the rule actually used written back to the entry.
-    batchReconcileLists();
+        BATCH.histItems.forEach(function (h) { h.src = h.src || ''; h.file = h.file || ''; });
+            batchReconcileLists();
     if (BATCH.hist) batchRenderHist();
     else if (BATCH.trainerSync) {
       BATCH.trainerQ = BATCH.histItems.filter(function (h) {
@@ -10857,8 +11038,7 @@ function batchOnHost(d) {
   } else if (d.type === 'batchHistText') {
     var bname = String(d.name || '').replace(/\.(tsv|sgf)$/i, '');
     var isSgf = /\.sgf$/i.test(d.name || '');
-    // The default list syncs trainer history: entries are read and added, the current board is left alone.
-    if (BATCH.trainerSync && BATCH.trainerCur &&
+        if (BATCH.trainerSync && BATCH.trainerCur &&
         BATCH.trainerCur.date === d.date && BATCH.trainerCur.name === d.name) {
       BATCH.trainerCur = null;
       if (isSgf) {
@@ -10868,11 +11048,11 @@ function batchOnHost(d) {
             _mv: sgT.moves, res: null, analyzed: false, rule: sgT.rule, ruleDefined: true,
             _trainerHist: true, _histFile: d.name, _histDate: d.date,
             created: Date.now(), date: d.date || batchDate() };
-          // The queue runs newest to oldest: insert at 0, 1, 2... so entries synced in also read newest first.
-          BATCH.items.splice(BATCH.trainerInsert || 0, 0, syncIt);
+                    BATCH.items.splice(BATCH.trainerInsert || 0, 0, syncIt);
           BATCH.trainerInsert = (BATCH.trainerInsert || 0) + 1;
           batchSave();
-          if (BATCH.open && !BATCH.hist) { batchRender(); batchStartBtn(); }
+          var pS = rvaEl('rvaBatchP');
+          if ((BATCH.open || (pS && pS.offsetParent !== null)) && !BATCH.hist) { batchRender(); batchStartBtn(); }
         }
       }
       batchTrainerSyncNext();
@@ -10885,13 +11065,14 @@ function batchOnHost(d) {
       var sg = sgfParse(d.text);
       if (sg && sg.moves.length) {
         it = { name: bname, code: movesToCode(sg.moves), _mv: sg.moves, res: null, analyzed: false,
-          // File and history imports do not guess the rule; only records saved by the trainer keep their own.
-          rule: trainerSgf ? sg.rule : nowRule,
+                    rule: trainerSgf ? sg.rule : nowRule,
           ruleDefined: trainerSgf };
       }
     } else {
       it = batchParseTsv(d.text, bname);
       if (it) {
+        if (d.src) it.src = d.src;
+        if (d.file) it._srcFile = d.file;
         if (it.analyzed) {
           if (it.rule == null) it.rule = nowRule;
           it.ruleDefined = true;
@@ -10901,8 +11082,23 @@ function batchOnHost(d) {
         }
       }
     }
-    // Export as SGF in the context menu: load the record first, then let the user choose where to save
-    if (BATCH.sgfExportQueue && BATCH.sgfExportQueue.date === d.date && BATCH.sgfExportQueue.name === d.name) {
+        if (BATCH.histJsonQueue && BATCH.histJsonQueue.length &&
+        BATCH.histJsonQueue[0].date === d.date && BATCH.histJsonQueue[0].name === d.name) {
+      BATCH.histJsonQueue.shift();
+      if (it) { it.id = 'h:' + d.date + ':' + d.name; BATCH.histJsonAcc.push(it); }
+      if (BATCH.histJsonQueue.length) {
+        var nxj = BATCH.histJsonQueue[0]; batchHistLoad(nxj.date, nxj.name);
+      } else {
+        var acc = BATCH.histJsonAcc || [];
+        if (acc.length) {
+          batchExportJson(acc, BATCH.histJsonTitle || batchDate());
+          batchMsg(rvaT('bpDragJson', { name: (BATCH.histJsonTitle || batchDate()) + '.json' }));
+        }
+        BATCH.histJsonQueue = []; BATCH.histJsonAcc = []; BATCH.dragIds = [];
+      }
+      return;
+    }
+        if (BATCH.sgfExportQueue && BATCH.sgfExportQueue.date === d.date && BATCH.sgfExportQueue.name === d.name) {
       BATCH.sgfExportQueue = null;
       if (it) {
         try { tellHost({ type: 'saveSgf', map: false, name: bname + '.sgf',
@@ -10920,8 +11116,7 @@ function batchOnHost(d) {
       }
       return;
     }
-    // Copy / export / generate report on a history entry: read the file first, then act.
-    var hq = BATCH.histActionQueue;
+        var hq = BATCH.histActionQueue;
     if (hq && hq.date === d.date && hq.name === d.name) {
       BATCH.histActionQueue = null;
       if (!it) { batchMsg(rvaT('bpHistBad', { name: d.name })); return; }
@@ -10934,14 +11129,12 @@ function batchOnHost(d) {
         var hzr = BATCH.histItems[zr];
         if (hzr.date === d.date && hzr.name === d.name) { hiR = hzr; break; }
       }
-      // A history file may not store its analysis (a trainer SGF for instance): prefer the results already in the list.
-      if (hiR && hiR.res && !it.res) {
+            if (hiR && hiR.res && !it.res) {
         it.res = JSON.parse(JSON.stringify(hiR.res));
         it.analyzed = true;
         if (it.rule == null && hiR.rule != null) it.rule = hiR.rule;
       }
-      // The history SGF is the trainer's original record: clear the in-memory state only, never overwrite it from the TSV.
-      if (isSgf) it._trainerHist = true;
+            if (isSgf) it._trainerHist = true;
       if (hq.act === 'clear' || hq.act === 'reana') {
         var hadAna = batchClearAnalysis(it, hiR);
         if (hq.act === 'clear') {
@@ -11035,8 +11228,12 @@ function batchOnHost(d) {
   } else if (d.type === 'tsvSaved') {
     if (d.ok) batchMsg(rvaT('bpCsvSaved'));
   } else if (d.type === 'sgfSaved') {
-    if (d.ok !== false) batchMsg(rvaT('bpSgfSaved', { name: d.name || '' }));
-    else batchMsg(rvaT('bpSgfBad'));
+    if (d.ok !== false) {
+      batchMsg(rvaT('bpSgfSaved', { name: d.name || '' }));
+            if (d.mapped && !RVA_MODE && BATCH.open !== false) {
+        setTimeout(function () { try { batchSyncTrainerHist(); } catch (e) {} }, 260);
+      }
+    } else batchMsg(rvaT('bpSgfBad'));
   }
 }
 function batchCodeShow(on) {
@@ -11052,8 +11249,6 @@ function batchCodeShow(on) {
   if (b) b.textContent = on ? rvaT('bpCodeClose') : rvaT('bpCode');
   var l = rvaEl('bpCodeLoad');
   if (l) l.style.display = on ? '' : 'none';
-  var p = rvaEl('bpCodePaste');
-  if (p) p.style.display = on ? '' : 'none';
   if (on) {
     var c = rvaEl('bpCodeIn');
     if (c) {
@@ -11064,9 +11259,7 @@ function batchCodeShow(on) {
   }
 }
 function batchReadClipboard() {
-  // navigator.clipboard.readText() throws NotAllowedError when the WebView loses focus;
-  // the desktop edition reads the system clipboard through the host instead, so Ctrl+V always works.
-  if (HOST) {
+      if (HOST) {
     try { tellHost({ type: 'batchClipRead' }); return; } catch (e0) {}
   }
   if (navigator.clipboard && navigator.clipboard.readText) {
@@ -11085,9 +11278,7 @@ function batchCodeNewAfter(cb, noFocus) {
   return nb;
 }
 function batchSanitizeCode(raw, keepPartial) {
-  // Keep only coordinate characters a-o / 0-9; on a repeated coordinate truncate from the repetition, keeping the earlier unique prefix.
-  // Do not strip invalid characters before parsing: that would turn h8x7 into h87; invalid characters must act as coordinate boundaries.
-  var s = String(raw == null ? '' : raw).toLowerCase();
+      var s = String(raw == null ? '' : raw).toLowerCase();
   var out = '', seen = {}, i = 0;
   while (i < s.length) {
     var ch = s.charAt(i);
@@ -11099,8 +11290,7 @@ function batchSanitizeCode(raw, keepPartial) {
       digits += d; j++;
     }
     if (!digits) {
-      // A half-typed coordinate (letter only) is kept while the user continues typing digits
-      if (keepPartial && j === s.length) out += ch;
+            if (keepPartial && j === s.length) out += ch;
       i = j; continue;
     }
     var val = parseInt(digits, 10);
@@ -11144,11 +11334,9 @@ function batchInsertCodeText(txt, quiet, noFocus) {
     if (ref.nextSibling) codeIn.insertBefore(nb, ref.nextSibling); else codeIn.appendChild(nb);
     ref = nb;
   });
-  // After pasting, automatically open the next empty chunk (previous chunk gets a sky-blue dashed outline), cursor left in the empty chunk
-  batchCodeNewAfter(ref, noFocus);
+    batchCodeNewAfter(ref, noFocus);
   if (!quiet) batchMsg(rvaT('bpCodeSplit', { n: parts.length + 1 }));
 }
-// Host polling and the native paste can arrive together: de-duplicate briefly so the same code is not pasted twice.
 function batchPasteText(txt, quiet, noFocus) {
   var s = String(txt == null ? '' : txt);
   if (!s) return;
@@ -11167,13 +11355,16 @@ function rvaBatchInit() {
   p.innerHTML =
     '<div class="bp-top">' +
       '<div class="bp-src">' +
-        '<div class="bp-src-h"><span class="bp-ttl" id="bpTtl">导入</span>' +
+        '<div class="bp-src-h">' +
+                    '<button type="button" class="bp-icon bp-pen" id="bpPenBtn" title="' + rvaT('bpPen') + '">✎</button>' +
+          '<span class="bp-ttl" id="bpTtl">导入</span>' +
           '<span class="bp-src-btns" id="bpNormActs">' +
             '<button type="button" class="bp-btn bp-blue" id="bpFileBtn">文件</button>' +
             '<button type="button" class="bp-btn bp-blue" id="bpCodeBtn">代码</button>' +
-            '<button type="button" class="bp-btn bp-blue" id="bpCodePaste" style="display:none">粘贴</button>' +
             '<button type="button" class="bp-btn bp-blue" id="bpCodeLoad" style="display:none">加载</button>' +
           '</span>' +
+          '<button type="button" class="bp-icon bp-newgrp" id="bpNewGrp">' +
+            '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg></button>' +
           '<span class="bp-src-btns" id="bpActs" hidden>' +
             '<button type="button" class="bp-btn bp-blue" id="bpSelAllH">全选</button>' +
             '<button type="button" class="bp-btn bp-blue" id="bpExpH">导出</button>' +
@@ -11195,7 +11386,10 @@ function rvaBatchInit() {
     '<div class="bp-msg" id="bpMsg"></div>' +
     '<div class="bp-foot" id="bpFoot">' +
       '<button type="button" class="bp-btn bp-blue" id="bpExpAll"></button>' +
-      '<button type="button" class="bp-btn bp-blue" id="bpTrainerHist"></button>' +
+      '<span class="bp-foot-mid">' +
+        '<button type="button" class="bp-btn bp-blue" id="bpTrainerHist"></button>' +
+        '<button type="button" class="bp-btn bp-blue" id="bpJsonBtn"></button>' +
+      '</span>' +
       '<span class="bp-foot-r">' +
         '<button type="button" class="bp-btn bp-blue" id="bpSelAll"></button>' +
         '<button type="button" class="bp-btn bp-blue" id="bpClear"></button></span></div>' +
@@ -11205,8 +11399,7 @@ function rvaBatchInit() {
   if (codeIn) {
     codeIn.appendChild(batchNewBlock(''));
     codeIn.addEventListener('keydown', function (e) {
-      // While entering codes, isolate global board shortcuts (space still handled locally for chunking) to avoid triggering analysis / navigation / deletion.
-      if (e.key !== 'Escape') e.stopPropagation();
+            if (e.key !== 'Escape') e.stopPropagation();
       var cb = e.target.closest ? e.target.closest('.bp-cb') : null;
       if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')) {
         e.preventDefault();
@@ -11239,8 +11432,7 @@ function rvaBatchInit() {
       if (!txt) return;
       batchPasteText(txt);
     });
-    // Fallback: when focus is not inside the code block (on a button after opening the panel, say), Ctrl+V still routes the text into the code box.
-    document.addEventListener('paste', function (e) {
+        document.addEventListener('paste', function (e) {
       if (!BATCH.open || e.defaultPrevented) return;
       var w = rvaEl('bpCodeWrap');
       if (!w || !w.classList.contains('on')) return;
@@ -11253,8 +11445,7 @@ function rvaBatchInit() {
       e.preventDefault();
       batchPasteText(txt);
     });
-    // Fallback: when the browser's native paste has already put text into a chunk (possibly with spaces/newlines), split into chunks automatically
-    codeIn.addEventListener('input', function (e) {
+        codeIn.addEventListener('input', function (e) {
       var cb = e.target && e.target.closest ? e.target.closest('.bp-cb') : null;
       if (!cb) return;
       var raw = cb.innerText || cb.textContent || '';
@@ -11275,6 +11466,22 @@ function rvaBatchInit() {
   var list = rvaEl('bpList');
   if (list) {
     list.addEventListener('click', function (e) {
+            var ed = e.target.closest ? e.target.closest('.bp-grp-ed') : null;
+      if (ed) {
+        e.preventDefault(); e.stopPropagation();
+        batchPenSet(ed.getAttribute('data-pengrp'));
+        return;
+      }
+            var tg = e.target.closest ? e.target.closest('.bp-grp-t') : null;
+      if (tg) {
+        e.preventDefault(); e.stopPropagation();
+        var gk = tg.getAttribute('data-grp') || '';
+        var gkind = tg.getAttribute('data-kind') === 'date' ? 'date' : 'file';
+        var gmap = gkind === 'date' ? BATCH.dateOpen : BATCH.fileOpen;
+        gmap[gk] = (gmap[gk] === 0) ? 1 : 0;
+                if (BATCH.hist || gkind === 'date') batchRenderHist(); else batchRender();
+        return;
+      }
       var el = e.target.closest('.bp-item');
       if (!el) return;
       if (e.target.closest('.bp-exp')) {
@@ -11316,24 +11523,84 @@ function rvaBatchInit() {
       if (it) batchOpenItem(it);
     });
     list.addEventListener('dblclick', function (e) {
+            var nmg = e.target.closest ? e.target.closest('.bp-grp-name[data-grpname]') : null;
+      if (nmg && !BATCH.hist && BATCH.penOn && BATCH.penGrp === nmg.getAttribute('data-grpname')) {
+        e.preventDefault();
+        batchGrpRename(nmg.getAttribute('data-grpname'));
+        return;
+      }
+      var gh = e.target.closest ? e.target.closest('.bp-grp-h') : null;
+      if (gh && !e.target.closest('.bp-grp-t') && !e.target.closest('.bp-grp-ed')) {
+        e.preventDefault();
+        var gk = gh.querySelector('.bp-grp-t').getAttribute('data-grp');
+        var gkind = gh.querySelector('.bp-grp-t').getAttribute('data-kind');
+        batchGroupSelect(gk, gkind === 'date' ? 'date' : (gkind === 'grp' ? 'grp' : 'file'));
+        return;
+      }
       if (BATCH.hist) return;
       var nm = e.target.closest('.bp-nm');
       var el = e.target.closest('.bp-item');
       if (nm && el) { e.preventDefault(); batchRenameInline(el.getAttribute('data-id')); }
     });
     list.addEventListener('contextmenu', function (e) {
+      var gh = e.target.closest ? e.target.closest('.bp-grp-h') : null;
+      if (gh) {
+        e.preventDefault();
+        var t0 = gh.querySelector('.bp-grp-t');
+        var gkind0 = t0.getAttribute('data-kind');
+        batchGroupMenu(e, t0.getAttribute('data-grp'),
+          gkind0 === 'date' ? 'date' : (gkind0 === 'grp' ? 'grp' : 'file'));
+        return;
+      }
       var el = e.target.closest('.bp-item');
       if (!el) return;
       e.preventDefault();
       if (BATCH.hist) { batchHistMenu(e, el.getAttribute('data-hid')); return; }
       batchContextMenu(e, el.getAttribute('data-id'));
     });
-    list.addEventListener('dragover', function (e) { e.preventDefault(); list.classList.add('drop'); });
+        list.addEventListener('dragstart', function (e) {
+      var itEl = e.target && e.target.closest ? e.target.closest('.bp-item') : null;
+      if (!itEl) return;
+      if (BATCH.hist) batchDragStart(e, itEl.getAttribute('data-hid'), true);
+      else batchDragStart(e, itEl.getAttribute('data-id'), false);
+      try { if (e.dataTransfer) e.dataTransfer.setDragImage(itEl, 20, 12); } catch (eI) {}
+    });
+    list.addEventListener('dragover', function (e) {
+      if (BATCH.dragging) {
+        e.preventDefault();
+        var itEl = e.target && e.target.closest ? e.target.closest('.bp-item') : null;
+        [].forEach.call(list.querySelectorAll('.bp-item.dropbefore'), function (x) { x.classList.remove('dropbefore'); });
+        [].forEach.call(list.querySelectorAll('.bp-grpbody.dropgrp,.bp-grpbox.dropgrp'), function (x) { x.classList.remove('dropgrp'); });
+                        if (itEl) itEl.classList.add('dropbefore');
+        else {
+          var box0 = e.target && e.target.closest ? e.target.closest('.bp-grpbody,.bp-grpbox') : null;
+          if (box0) box0.classList.add('dropgrp');
+        }
+        return;
+      }
+      e.preventDefault(); list.classList.add('drop');
+    });
     list.addEventListener('dragleave', function () { list.classList.remove('drop'); });
     list.addEventListener('drop', function (e) {
       e.preventDefault(); list.classList.remove('drop');
+      if (BATCH.dragging) {
+        var box = e.target && e.target.closest ? e.target.closest('.bp-grpbody,.bp-grpbox') : null;
+        var itEl = e.target && e.target.closest ? e.target.closest('.bp-item') : null;
+        if (!BATCH.hist) {
+          BATCH.dragDone = true;
+          var grp = box ? box.getAttribute('data-dropgrp') : '';
+                    var before = itEl ? itEl.getAttribute('data-id') : '';
+          batchDragMoveTo(grp || '', before || '');
+        }
+        [].forEach.call(list.querySelectorAll('.dropbefore,.dropgrp'), function (x) { x.classList.remove('dropbefore'); x.classList.remove('dropgrp'); });
+        return;
+      }
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length)
         batchImportFiles(e.dataTransfer.files);
+    });
+    document.addEventListener('dragend', function (e) { batchDragEnd(e); });
+    document.addEventListener('dragleave', function (e) {
+      if (BATCH.dragging && (!e.relatedTarget || e.target === document.documentElement)) BATCH.dragOut = true;
     });
     list.addEventListener('paste', function (e) {
       if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length) {
@@ -11385,7 +11652,6 @@ function rvaBatchInit() {
     batchCodeShow(!(w && w.classList.contains('on')));
   });
   onId('bpCodeLoad', batchCodeAddAll);
-  onId('bpCodePaste', batchReadClipboard);
   onId('bpHistBtn', function () { BATCH.trainerOnly = false; batchHistShow(!BATCH.hist); });
   onId('bpDateBtn', function (e) {
     if (e) { e.preventDefault(); e.stopPropagation(); }
@@ -11393,11 +11659,26 @@ function rvaBatchInit() {
     if (!p) return;
     if (p.hidden) { batchDatePopRender(); p.hidden = false; } else p.hidden = true;
   });
+  var db = rvaEl('bpDateBtn');
+  if (db) db.addEventListener('dblclick', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (!BATCH.hist) return;
+    BATCH.histSel = {};
+    batchHistFiltered().forEach(function (it) { BATCH.histSel[it.date + '/' + it.name] = 1; });
+    batchPaintSel();
+  });
   var dp = rvaEl('bpDatePop');
   if (dp) dp.onclick = function (e) {
     var b = e.target && e.target.closest ? e.target.closest('.bp-dopt') : null;
     if (!b) return;
-    e.stopPropagation();   // Choosing trainer history keeps the dropdown open so a date can be stacked on top of it
+    e.stopPropagation();       var sv = b.getAttribute('data-sv');
+    if (sv) {
+      BATCH.srcFilter = sv;
+      BATCH.histSel = {};
+      batchDatePopRender();
+      batchRenderHist();
+      return;
+    }
     batchDatePick(b.getAttribute('data-dv'));
   };
   document.addEventListener('click', function (e) {
@@ -11414,11 +11695,16 @@ function rvaBatchInit() {
     if (!arr.length) { batchMsg(rvaT('bpNoAnalyzed')); return; }
     batchExportMany(arr);
   });
+  onId('bpJsonBtn', function () {
+    if (BATCH.hist) batchExportJson(batchHistSelItems(), rvaT('bpHistory'));
+    else batchExportJson(batchSelItems(), S.lang === 'en' ? 'Gomoku puzzles' : '五子棋题库');
+  });
+    onId('bpPenBtn', batchPenToggleTop);
+  onId('bpNewGrp', batchGroupNew);
   onId('bpClear', batchClear);
   onId('bpIndep', function () { rvaIndepToggle(); });
   onId('bpTrainerHist', function () {
-    // A filter inside the default list, without switching to history; trainer history is interleaved with the other entries.
-    BATCH.trainerOnly = !BATCH.trainerOnly;
+        BATCH.trainerOnly = !BATCH.trainerOnly;
     var tb = rvaEl('bpTrainerHist');
     if (tb) tb.classList.toggle('on', !!BATCH.trainerOnly);
     if (BATCH.hist) batchRenderHist(); else batchRender();
@@ -11434,12 +11720,19 @@ function rvaBatchInit() {
     if (m && m.classList.contains('on') && !m.contains(e.target)) m.classList.remove('on');
   });
   document.addEventListener('keydown', function (e) {
-    if (!BATCH.open) return;
+        var p = rvaEl('rvaBatchP');
+    var vis = !!(p && p.offsetParent !== null);
+    if (!BATCH.open && !vis) return;
     var t = e.target, tag = (t && t.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || (t && t.isContentEditable)) return;
+            if (e.key === 'Delete') {
+      e.preventDefault();
+      if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected();
+      return;
+    }
+    if (!BATCH.open) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); batchSelectAll(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { e.preventDefault(); batchCopySelected(); }
-    else if (e.key === 'Delete') { e.preventDefault(); if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected(); }
   });
   try {
     window.chrome.webview.addEventListener('message', function (ev) {
@@ -11460,13 +11753,6 @@ function batchHistIndex(id) {
     if (BATCH.histItems[i].date + '/' + BATCH.histItems[i].name === id) return i;
   return -1;
 }
-// ★ 2026-12-07 (user): some files hold position codes glued together -- the old reader walked straight down,
-// skipped repeated points with `continue` and stopped at five in a row with `break`, so a long glued run only yielded the first game.
-// Here it reads differently: stones are replayed in order on the board of the current game,
-// - the game has already ended (five in a row / forbidden move) -> the next stone starts a new game;
-// - the point is already occupied in this game (a game cannot place twice on one point) -> the next stone starts a new game.
-// Both conditions only fire when a game really changes, so an ordinary game is never chopped up;
-// coordinates outside the board (g..z and the like) are dropped without polluting the board.
 function splitCodeGames(txt) {
   var s = String(txt || '').toLowerCase();
   var re = /([a-o])(1[0-5]|[1-9])/g, m;
@@ -11478,8 +11764,7 @@ function splitCodeGames(txt) {
     if (cur.length && (board[y][x] || ended)) {
       games.push(cur); cur = []; board = newBoard(); ended = false;
     }
-    if (board[y][x]) continue;                 // If it is still occupied (a repeated point at a seam), drop that stone
-    var c = (cur.length % 2 === 0) ? 1 : 2;
+    if (board[y][x]) continue;                     var c = (cur.length % 2 === 0) ? 1 : 2;
     board[y][x] = c;
     cur.push(m[0]);
     if (winAt(board, x, y, c, exactFiveRule(c))) ended = true;
@@ -11491,8 +11776,7 @@ function batchAddCode(text) {
   var codes = String(text || '').split(/\s+/).filter(Boolean);
   var add = [];
   codes.forEach(function (c0) {
-    // One token may hold several games: split it and add each one
-    var parts = splitCodeGames(c0);
+        var parts = splitCodeGames(c0);
     if (!parts.length) parts = [batchSanitizeCode(c0, false)];
     parts.forEach(function (c) {
       c = batchSanitizeCode(c, false);
@@ -11502,12 +11786,14 @@ function batchAddCode(text) {
       if (!mv.length) return;
       add.push({ id: batchNewId(), name: batchLimitName(batchNowName()),
         code: c, _mv: mv, res: null, analyzed: false, ruleDefined: false,
+                _fromCode: true, _file: '代码导入 ' + batchNowName(),
         rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
         created: Date.now(), date: batchDate() });
     });
   });
   if (!add.length) { batchMsg(rvaT('bpCodeBad')); return; }
-  if (BATCH.items.length + add.length > 500) { batchMsg(rvaT('bpTooManyImport')); return; }
+  if (batchEditRoute(add)) return;
+  if (BATCH.items.length + add.length > BATCH_LIMIT) { batchMsg(rvaT('bpTooManyImport')); return; }
   add.forEach(function (it) { it.name = batchUniqueName(it.name); batchHistWrite(it); });
   BATCH.items = add.concat(BATCH.items);
   BATCH.hist = false; batchSave(); batchRender(); batchStartBtn();
@@ -11529,7 +11815,6 @@ function batchCodeAddAll() {
   batchFocusBlock(nb);
 }
 
-// Trend chart for export (a separate high-resolution white-background canvas, bars / curve follow the user's current choice)
 function rvaExportChartPng(en) {
   var W = 1600, H = 620;
   var cv = document.createElement('canvas');
@@ -11562,8 +11847,7 @@ function rvaExportChartPng(en) {
   function yOf(v) { return evalMode ? yEval(v) : yWin(v); }
   function xOf(i) { return x0 + pw * ((i - 0.5) / Math.max(1, n)); }
 
-  // Title
-  ctx.fillStyle = INK;
+    ctx.fillStyle = INK;
   ctx.font = '700 30px "Segoe UI",system-ui,sans-serif';
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillText(en ? (isBar ? 'Bar chart' : 'Line chart') + ' · ' + (evalMode ? 'Evaluation' : 'Win rate')
@@ -11576,8 +11860,7 @@ function rvaExportChartPng(en) {
                   : ((mode === 'both' ? '黑白' : mode === 'black' ? '只黑' : '只白') +
                      ' · 第 1-' + n + ' 手'), x1, 54);
 
-  // Legend
-  var lx = padL, ly = 82;
+    var lx = padL, ly = 82;
   function legend(color, txt, x) {
     ctx.fillStyle = color; ctx.fillRect(x, ly - 12, 16, 16);
     ctx.fillStyle = INK; ctx.font = '600 18px "Segoe UI",system-ui,sans-serif';
@@ -11592,8 +11875,7 @@ function rvaExportChartPng(en) {
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText(en ? 'Problem move' : '问题手', lx + 42, ly - 4);
 
-  // Grid and Y axis
-  var ticks = evalMode ? [-mAbs, -mAbs / 2, 0, mAbs / 2, mAbs] : [0, 0.25, 0.5, 0.75, 1];
+    var ticks = evalMode ? [-mAbs, -mAbs / 2, 0, mAbs / 2, mAbs] : [0, 0.25, 0.5, 0.75, 1];
   ticks.forEach(function (tv) {
     var yy = yOf(tv);
     ctx.strokeStyle = GRID; ctx.lineWidth = 1;
@@ -11648,8 +11930,7 @@ function rvaExportChartPng(en) {
         }
       });
     }
-    // Top values (sparse at a readable density)
-    var step = Math.max(1, Math.ceil(unitsStep(n, pw)));
+        var step = Math.max(1, Math.ceil(unitsStep(n, pw)));
     ctx.font = '700 17px "Segoe UI",system-ui,sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     vals.forEach(function (v) {
@@ -11666,8 +11947,7 @@ function rvaExportChartPng(en) {
       ctx.fillText(txt, Math.max(x0 + 14, Math.min(x1 - 14, xOf(v.i))), y0 - 8);
     });
   } else {
-    // Curve: two series for Black / White (filtered by selection)
-    function drawCurve(getVal, color) {
+        function drawCurve(getVal, color) {
       ctx.beginPath();
       var started = false;
       vals.forEach(function (v) {
@@ -11700,8 +11980,7 @@ function rvaExportChartPng(en) {
     }
   }
 
-  // X axis: move numbers
-  var nx = Math.max(1, Math.ceil(n / 18));
+    var nx = Math.max(1, Math.ceil(n / 18));
   ctx.fillStyle = MUTED; ctx.font = '400 15px "Segoe UI",system-ui,sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (var mi = 1; mi <= n; mi++) {
@@ -11710,8 +11989,7 @@ function rvaExportChartPng(en) {
     ctx.fillText(String(mi), xOf(mi), y1 + 10);
   }
 
-  // Current-move marker (red dashed; explanation goes in the document caption to avoid covering the top values)
-  if (n > 0) {
+    if (n > 0) {
     var lastX = xOf(n);
     ctx.save();
     ctx.setLineDash([6, 4]);
@@ -11719,16 +11997,14 @@ function rvaExportChartPng(en) {
     ctx.beginPath(); ctx.moveTo(lastX, y0 - 4); ctx.lineTo(lastX, y1); ctx.stroke();
     ctx.restore();
   }
-  // Problem moves: red dots on top of bars / on the curve area, matching the legend
-  vals.forEach(function (v) {
+    vals.forEach(function (v) {
     if (!v.prob) return;
     var px = xOf(v.i);
     ctx.beginPath(); ctx.arc(px, y0 + 7, 4.2, 0, Math.PI * 2);
     ctx.fillStyle = '#ff5a5a'; ctx.fill();
   });
 
-  // Footer
-  ctx.fillStyle = '#9aa4b2'; ctx.font = '400 15px "Segoe UI",system-ui,sans-serif';
+    ctx.fillStyle = '#9aa4b2'; ctx.font = '400 15px "Segoe UI",system-ui,sans-serif';
   ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
   ctx.fillText('Meter Gomoku · ' + new Date().toISOString().slice(0, 10), W - padR, H - 20);
   return cv.toDataURL('image/png');
@@ -11739,16 +12015,7 @@ function rvaExportChartPng(en) {
   }
 }
 
-// ======================= Game quality review =======================
-// There is exactly one yardstick: how much win rate this move gave up against the engine's best move (expected-points loss).
-// On top of it sits gomoku's own ground truth: the count of five-completion points, fours and open fours,
-// because in a +99% or -99% position win rate saturates and the statistic can no longer see a move that ignored an available five.
 //
-// 1. Statistics: subtract the engine's repeatability noise at a fixed budget (RVA_REP_NOISE) from the loss, then grade in six tiers;
-// 2. Tactics: missed five / missed block of a four / made open four -- objective facts that override the statistical grade;
-// 3. Weighting: every move is weighted by how much tension the position still had; decided moves are left out of accuracy,
-// which avoids the distortion of an opponent collapse turning every move into a great one and accuracy into 100%;
-// 4. No player rating and no rank: the report answers whether this move was right, never who you are.
 var RVA_REP_GRADES = [
   { key: 'great',      zh: '极佳',   en: 'Great',      color: '1E9E5A', max: 0.015 },
   { key: 'excellent',  zh: '优秀',   en: 'Excellent',  color: '2E86C1', max: 0.035 },
@@ -11759,17 +12026,9 @@ var RVA_REP_GRADES = [
 ];
 var RVA_REP_QLOSS = { best: 0, good: 0.03, inacc: 0.07, mistake: 0.15,
                       blunder: 0.25, severe: 0.40, losing: 0.60 };
-// At a fixed budget (1-3 s by default) the engine's win rate for the same position wobbles by about 0.5-1 percentage point:
-// that is the noise floor and is not counted as loss, otherwise nearly every move would be graded inaccurate.
 var RVA_REP_NOISE = 0.01;
-// Threshold for a decided position: the side to move's best win rate is already >= 95% or <= 5% (no move changes the result any more).
 var RVA_REP_DECIDED = 0.45;
-// ★ 2026-12-06: a settled position only gets 35% of the search budget (another few plies cannot change its grade);
-// the time saved is doubled onto the moves still being fought over in the second pass -- same wall clock,
-// spent where there is real disagreement. The tactical layer (five points / fours) never depended on depth,
-// so a missed five in a won position is still caught.
 var RVA_REP_TAIL = 0.35;
-// A key move's gap to the runner-up below this value means several moves are worth practically the same, so its grade sits on noise.
 var RVA_REP_THIN = 0.025;
 var RVA_REP_TEXT = {
   grade: {
@@ -11918,10 +12177,6 @@ function rvaRepPct(v, digits) {
   if (v == null || !isFinite(v)) return '—';
   return (v * 100).toFixed(digits == null ? 1 : digits) + '%';
 }
-function rvaRepSignedPct(v, digits) {
-  if (v == null || !isFinite(v)) return '—';
-  return (v >= 0 ? '+' : '') + (v * 100).toFixed(digits == null ? 1 : digits) + '%';
-}
 function rvaRepPhaseOf(i, n) {
   var op = Math.min(10, Math.max(3, Math.round(n * 0.25)));
   var eg = Math.max(3, Math.round(n * 0.15));
@@ -11934,12 +12189,6 @@ function rvaRepPhaseName(p) {
   if (p === 'endgame') return rvaRepT('收官', 'Endgame');
   return rvaRepT('中盘', 'Middlegame');
 }
-// ---------------- Tactical facts: gomoku's ground truth (pure board counting, engine-independent) ----------------
-// Returns how many points let the given colour complete five on its next move. That decides almost every gomoku game, so three buckets suffice: 0 / 1 / >= 2
-// 0 = no forcing threat
-// 1 = four: the opponent must block that point (not blocking loses at once)
-// >= 2 = open four / double four: the opponent can only block one, so it is already unstoppable (next move wins)
-// Note: only five-completion points are counted, without any search, so the criterion is objective and independent of search depth.
 function rvaRepFivePts(b, c, rule) {
   var n = 0, ex = exactFiveFor(rule, c), x, y;
   for (y = 0; y < N; y++) for (x = 0; x < N; x++) {
@@ -11947,13 +12196,10 @@ function rvaRepFivePts(b, c, rule) {
     if (!nearAnyStone(b, x, y)) continue;
     if (winAt(b, x, y, c, ex)) {
       n++;
-      if (n >= 2) return 2;   // Only 0 / 1 / >= 2 needs to be distinguished
-    }
+      if (n >= 2) return 2;       }
   }
   return n;
 }
-// Tactical comparison around one move. before = before the move (side to move), after = after it (opponent to move)
-// won = whether this move completes five (by rule: in renju an overline does not win for Black, but it does for White)
 function rvaRepMoveFacts(m, bBefore, bAfter, rule) {
   if (!m) return null;
   var self = m.c, opp = 3 - m.c;
@@ -11963,17 +12209,13 @@ function rvaRepMoveFacts(m, bBefore, bAfter, rule) {
            oppAfter:   rvaRepFivePts(bAfter, opp, rule),
            won:        rvaFiveOnBoardFor(bAfter, m, rule) || 0 };
 }
-// Read one move into a full evaluation record.
-// facts are computed by rvaRepBuild while the board is replayed incrementally, so no full rebuild per move.
 function rvaRepMove(i, facts) {
   var m = G.moves[i - 1];
   if (!m) return null;
   var d = RVA.res[i] || null;
   var pre = RVA.pos[i - 1] || null;
   var mv = rvaMoverVal(d, m);
-  // Black win rate before the move: prefer the value of the position before the move itself. When only one colour is analysed RVA.res[i-1] does not exist,
-  // so the old code treated every move as having no previous value -- the root cause of the blank report in black-only / white-only mode.
-  var preBlack = (pre && typeof pre.wrBlack === 'number' && isFinite(pre.wrBlack)) ? pre.wrBlack
+      var preBlack = (pre && typeof pre.wrBlack === 'number' && isFinite(pre.wrBlack)) ? pre.wrBlack
     : ((i > 1 && RVA.res[i - 1] && typeof RVA.res[i - 1].wr === 'number' && isFinite(RVA.res[i - 1].wr))
        ? RVA.res[i - 1].wr : null);
   var postBlack = (d && typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
@@ -11983,8 +12225,7 @@ function rvaRepMove(i, facts) {
   var loss = null;
   if (bestWr != null && playedWr != null) loss = Math.max(0, bestWr - playedWr);
   else if (d && d.quality && RVA_REP_QLOSS[d.quality] != null) loss = RVA_REP_QLOSS[d.quality];
-  // Effective loss: engine repeatability noise (about 1 percentage point at a fixed budget) is removed; used for grading and accuracy
-  var lossEff = (loss == null) ? null : Math.max(0, loss - RVA_REP_NOISE);
+    var lossEff = (loss == null) ? null : Math.max(0, loss - RVA_REP_NOISE);
   var grade = '', reason = '';
   if (d) {
     if (d.forbid) grade = 'blunder';
@@ -11998,24 +12239,15 @@ function rvaRepMove(i, facts) {
     }
   }
   var f = facts || null;
-  // ---- Tactical override: where statistics are blind, the facts speak ----
-  // A completed five ends the game: whatever the engine said, this move can only be great.
-  if (f && f.won) { grade = 'great'; reason = ''; }
-  // Typical case: in a position already won at 99%, a move that ignores an available five barely moves the win rate,
-  // so the old code graded it great. Here the gomoku rule itself grades it a blunder.
-  else if (grade && f && d && !d.forbid && !d.forced && !d.terminal && !d.ended) {
+      if (f && f.won) { grade = 'great'; reason = ''; }
+      else if (grade && f && d && !d.forbid && !d.forced && !d.terminal && !d.ended) {
     if (f.selfBefore >= 1) { grade = 'blunder'; reason = 'missFive'; }
     else if (f.oppBefore >= 1 && f.oppAfter >= 1) { grade = 'blunder'; reason = 'missBlock'; }
     else if (f.selfAfter >= 2 && f.oppAfter === 0 && grade !== 'great') { grade = 'great'; reason = 'madeFour'; }
     else if (f.selfAfter >= 2 && f.oppAfter === 0) { reason = 'madeFour'; }
   }
-  // ---- Position weight: how much tension is left ----
-  // Lopsided moves are left out of accuracy (otherwise an opponent's collapse would be scored as your good moves),
-  // but a large loss that throws away a won position is still counted.
-  var decided = (bestWr != null && Math.abs(bestWr - 0.5) >= RVA_REP_DECIDED);
-  // Tactical mistakes must count towards accuracy: win rate is almost insensitive to ignoring an available five (still 99%),
-  // so statistics alone would score it as zero loss; a floor is applied so it leaves a trace in accuracy.
-  if (reason === 'missFive')       lossEff = Math.max(lossEff == null ? 0 : lossEff, 0.12);
+        var decided = (bestWr != null && Math.abs(bestWr - 0.5) >= RVA_REP_DECIDED);
+      if (reason === 'missFive')       lossEff = Math.max(lossEff == null ? 0 : lossEff, 0.12);
   else if (reason === 'missBlock') lossEff = Math.max(lossEff == null ? 0 : lossEff, 0.25);
   var tension = (bestWr == null) ? 0.5 : (1 - Math.min(1, Math.abs(bestWr - 0.5) * 1.8));
   var crit = 0.35 + 0.65 * tension;
@@ -12033,13 +12265,10 @@ function rvaRepMove(i, facts) {
     bestWr: bestWr, playedWr: playedWr,
     bestX: bestX, bestY: bestY,
     bestTxt: (bestX >= 0 && bestY >= 0) ? coordName(bestX, bestY).toUpperCase() : '',
-    // Cross-check: how far the best move leads the runner-up (computed only for key moves; null = not computed).
-    gap: (d && typeof d.gapWr === 'number' && isFinite(d.gapWr)) ? d.gapWr : null,
+        gap: (d && typeof d.gapWr === 'number' && isFinite(d.gapWr)) ? d.gapWr : null,
     line: d && d.pv ? d.pv : '',
     phase: rvaRepPhaseOf(i, G.moves.length) };
 }
-// Chinese/English wording for the tactical facts (shared by the report body and the per-move table)
-// Chinese/English short labels for the tactical facts (used by tables and key-moment headings)
 function rvaRepReasonTag(reason, en) {
   if (reason === 'missFive') return en ? 'missed five' : '错失成五';
   if (reason === 'missBlock') return en ? 'unblocked four' : '漏堵冲四';
@@ -12065,9 +12294,7 @@ function rvaRepReasonText(reason, s, en) {
 }
 function rvaRepResult(rule) {
   var n = G.moves.length;
-  // The rule must match the one printed at the top of the report: batch entries carry their own rule,
-  // while the old code always used the main window's S.rule, so the result line was wrong for batch games with another rule (forbidden moves / overline).
-  var rl = (rule === 0 || rule === 1 || rule === 2) ? rule
+      var rl = (rule === 0 || rule === 1 || rule === 2) ? rule
     : ((+S.rule >= 0 && +S.rule <= 8) ? +S.rule : 0);
   var end = rvaGameEndAtFor(G.moves, n, rl);
   var lastD = null;
@@ -12127,8 +12354,7 @@ function rvaRepBuild(rule) {
   RVA_REP_GRADES.forEach(function (g) {
     model.counts[1][g.key] = 0; model.counts[2][g.key] = 0;
   });
-  // Compute the tactical facts while replaying the board: two extra five-point scans per move, and the whole report is still built in one pass.
-  var b = newBoard();
+    var b = newBoard();
   for (var i = 1; i <= n; i++) {
     var m = G.moves[i - 1];
     if (!m) continue;
@@ -12137,9 +12363,7 @@ function rvaRepBuild(rule) {
     var facts = rvaRepMoveFacts(m, b0, b, rl);
     var s = rvaRepMove(i, facts);
     if (!s) continue;
-    // What exactly makes the engine's first choice good: play it out and count the five-points it creates itself.
-    // That is the only hard evidence for why play there in the report, far more useful than a bare line saying the engine prefers X.
-    if (s.bestX >= 0 && s.bestY >= 0 && s.loss != null && s.loss >= 0.05 && b0[s.bestY][s.bestX] === 0) {
+            if (s.bestX >= 0 && s.bestY >= 0 && s.loss != null && s.loss >= 0.05 && b0[s.bestY][s.bestX] === 0) {
       var bb = b0.map(function (row) { return row.slice(); });
       bb[s.bestY][s.bestX] = m.c;
       s.bestFacts = { selfAfter: rvaRepFivePts(bb, m.c, rl),
@@ -12172,8 +12396,7 @@ function rvaRepBuild(rule) {
       if (model.minBlack == null || s.wrBlackPost < model.minBlack) model.minBlack = s.wrBlackPost;
       if (model.maxBlack == null || s.wrBlackPost > model.maxBlack) model.maxBlack = s.wrBlackPost;
     }
-    // Turning points only count positions still being fought over: 95% dropping to 90% is not a turning point
-    if (s.loss != null && s.loss >= 0.05 && !s.decided) model.swings.push(s);
+        if (s.loss != null && s.loss >= 0.05 && !s.decided) model.swings.push(s);
     model.phases[s.phase].moves.push(s);
   }
   var lastLead = 0;
@@ -12195,8 +12418,7 @@ function rvaRepSide(model, side) {
     var v = Math.max(0, model.lossSq[side] / sc - avg * avg);
     sd = Math.sqrt(v);
   }
-  // Weighted average: weighted by how much tension the move still had, lopsided moves do not participate
-  var cs = model.critSum[side] || 0;
+    var cs = model.critSum[side] || 0;
   var wAvg = cs > 0 ? model.wLoss[side] / cs : avg;
   var acc = (wAvg == null) ? null : Math.max(0, Math.min(100, 100 * Math.exp(-2.6 * wAvg)));
   var goodRate = sc ? model.good[side] / sc : null;
@@ -12248,11 +12470,9 @@ function rvaRepPhaseSummary(model, p, en) {
 function rvaRepMoveComment(s, en) {
   if (!s || !s.d) return en ? 'Not analyzed.' : '未分析。';
   var bits = [];
-  // 1) Objective facts first (state them whenever they apply): missed five / missed block of a four / made open four
-  var rt = rvaRepReasonText(s.reason, s, en);
+    var rt = rvaRepReasonText(s.reason, s, en);
   if (rt) bits.push(rt);
-  // 2) Then the template sentence for the grade (reproducible: the seed depends only on move index and colour)
-  if (s.grade) {
+    if (s.grade) {
     var g = rvaRepPick(RVA_REP_TEXT.grade[s.grade][en ? 'en' : 'zh'], s.i * 7 + s.m.c);
     if (g) bits.push(g);
   }
@@ -12263,8 +12483,7 @@ function rvaRepMoveComment(s, en) {
   } else if (s.d.forbid) {
     bits.push(en ? 'Black makes a forbidden move and loses by the rule.' : '黑方走出禁手，按规则判负。');
   } else if (s.bestTxt && s.bestFacts) {
-    // The concrete use of the first choice (objective, verifiable) instead of repeating that the engine prefers X
-    var bf = s.bestFacts;
+        var bf = s.bestFacts;
     if (bf.selfAfter >= 2) {
       bits.push(en ? 'The engine\'s ' + s.bestTxt + ' makes an open four, which cannot be blocked.'
                    : '引擎首选的 ' + s.bestTxt + ' 会直接做出活四，对手挡不住。');
@@ -12279,13 +12498,9 @@ function rvaRepMoveComment(s, en) {
     bits.push(en ? 'This move also creates a four, so the opponent must answer it.'
                  : '这一手还顺手做出了冲四，对手必须应答。');
   }
-  // 3) Phase + situation: gives why this move matters some context without stealing the show
-  // Template index alternates with the move number ((i-1) mod n), so adjacent moves never get the same sentence
-  bits.push(rvaRepPick(RVA_REP_TEXT.phase[s.phase][en ? 'en' : 'zh'], (s.i - 1)));
+      bits.push(rvaRepPick(RVA_REP_TEXT.phase[s.phase][en ? 'en' : 'zh'], (s.i - 1)));
   bits.push(rvaRepPick(RVA_REP_TEXT.situation[rvaRepSituationOf(s)][en ? 'en' : 'zh'], (s.i - 1) + 1));
-  // 4) Cross-check: when the top choice only barely leads the runner-up, this grade itself sits on noise -- say so
-  // instead of pretending certainty (the other half of grading moves but not players: the text owes the reader its confidence too).
-  if (s.gap != null && s.gap <= RVA_REP_THIN) {
+      if (s.gap != null && s.gap <= RVA_REP_THIN) {
     bits.push(en
       ? 'The second-best move is only ' + rvaRepPct(s.gap) + ' behind, so this grade is within noise.'
       : '次优着只差 ' + rvaRepPct(s.gap) + '，这一手的评级在噪声范围内。');
@@ -12330,8 +12545,7 @@ function rvaBuildDocx() {
   var BLACK_C = '6C3FA8';
   var WHITE_C = '149BD7';
   var MUTED = '666666';
-  // The rule must be fixed first: tactical checks (five points / forbidden moves) depend on it, so the model cannot be built the other way round
-  var repRule = (typeof BATCH !== 'undefined' && BATCH.cur && batchRuleVal(BATCH.cur) != null)
+    var repRule = (typeof BATCH !== 'undefined' && BATCH.cur && batchRuleVal(BATCH.cur) != null)
     ? batchRuleVal(BATCH.cur)
     : ((+S.rule >= 0 && +S.rule <= 2) ? +S.rule : 0);
   var model = rvaRepBuild(repRule);
@@ -12340,8 +12554,7 @@ function rvaBuildDocx() {
   var side2 = rvaRepSide(model, 2);
   var gameName = (typeof BATCH !== 'undefined' && BATCH.cur && BATCH.cur.name) ? BATCH.cur.name : '';
 
-  // ---- page one: title / date / board PNG / position code / game summary ----
-  var body = [];
+    var body = [];
   body.push(rvaDocxPara([rvaDocxRun('Meter Gomoku', { bold: true, size: 40, color: '1F3A5F' })],
                         { align: 'center', spaceAfter: 40 }));
   body.push(rvaDocxPara([rvaDocxRun(en ? 'Game Quality Report' : '棋局质量评估报告',
@@ -12432,8 +12645,7 @@ function rvaBuildDocx() {
   body.push(rvaDocxPara([rvaDocxRun(summaryTxt, { size: 21, color: '333333' })], { spaceAfter: 120 }));
   body.push(rvaDocxPageBreak());
 
-  // ---- Page 2: global metrics (judging moves, not players) ----
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('全局指标', 'Overall metrics'),
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('全局指标', 'Overall metrics'),
                                     { bold: true, size: 30, color: '1F3A5F' })],
                         { spaceBefore: 0, spaceAfter: 80 }));
   body.push(rvaDocxPara([rvaDocxRun(rvaRepT(
@@ -12532,8 +12744,7 @@ function rvaBuildDocx() {
   body.push(rvaDocxPara([rvaDocxRun(sideNarrative(1), { size: 20, color: '333333' })], { spaceAfter: 40 }));
   body.push(rvaDocxPara([rvaDocxRun(sideNarrative(2), { size: 20, color: '333333' })], { spaceAfter: 100 }));
 
-  // Style profile
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('棋风画像', 'Style profile'),
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('棋风画像', 'Style profile'),
                                     { bold: true, size: 24, color: '1F3A5F' })],
                         { spaceBefore: 80, spaceAfter: 60 }));
   function styleLine(side) {
@@ -12564,8 +12775,7 @@ function rvaBuildDocx() {
   body.push(rvaDocxPara([rvaDocxRun(styleLine(1), { size: 20, color: BLACK_C })], { spaceAfter: 40 }));
   body.push(rvaDocxPara([rvaDocxRun(styleLine(2), { size: 20, color: WHITE_C })], { spaceAfter: 100 }));
 
-  // ---- overall trend / phases / key moments ----
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('全局走势', 'Game flow'),
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('全局走势', 'Game flow'),
                                     { bold: true, size: 30, color: '1F3A5F' })],
                         { spaceBefore: 220, spaceAfter: 80 }));
   var phaseTbl = ['<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + borders +
@@ -12614,8 +12824,7 @@ function rvaBuildDocx() {
   }
   body.push(rvaDocxPara([rvaDocxRun(flow, { size: 20, color: '333333' })], { spaceAfter: 80 }));
 
-  // Key moments
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('关键时刻', 'Key moments'),
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('关键时刻', 'Key moments'),
                                     { bold: true, size: 24, color: '1F3A5F' })],
                         { spaceBefore: 100, spaceAfter: 60 }));
   if (!model.keyMoves.length) {
@@ -12682,8 +12891,7 @@ function rvaBuildDocx() {
     var chgTxt = (ms && ms.loss != null)
       ? rvaRepT('损失 ', 'Loss ') + rvaRepPct(ms.loss)
       : '—';
-    // In a decided position a few points of win-rate change mean nothing: mark it, so readers do not take noise for a mistake
-    if (ms && ms.decided && !(ms.loss != null && ms.loss >= 0.10)) {
+        if (ms && ms.decided && !(ms.loss != null && ms.loss >= 0.10)) {
       chgTxt = rvaRepT('已定势', 'Settled');
     }
     var anaTxt = '—';
@@ -12735,8 +12943,7 @@ function rvaBuildDocx() {
   body.push(tbl.join(''));
   body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
 
-  // ---- both sides' performance and advice ----
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('双方表现与建议', 'Performance and advice'),
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('双方表现与建议', 'Performance and advice'),
                                     { bold: true, size: 30, color: '1F3A5F' })],
                         { spaceBefore: 220, spaceAfter: 80 }));
   function sideAdvice(side) {
@@ -12790,8 +12997,7 @@ function rvaBuildDocx() {
     body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
   });
 
-  // ---- evaluation method ----
-  body.push(rvaDocxPara([rvaDocxRun(rvaRepT('评估方法', 'Methodology'),
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('评估方法', 'Methodology'),
                                     { bold: true, size: 24, color: '1F3A5F' })],
                         { spaceBefore: 120, spaceAfter: 60 }));
   var methodLines = en
@@ -12817,14 +13023,12 @@ function rvaBuildDocx() {
     body.push(rvaDocxPara([rvaDocxRun(t, { size: 19, color: '333333' })], { spaceAfter: 40 }));
   });
 
-  // ---- End of report ----
-  body.push(rvaDocxPara([rvaDocxRun(
+    body.push(rvaDocxPara([rvaDocxRun(
     rvaRepT('注：胜率为引擎在每手限定时间内的估计值，分数为黑方视角（正数黑优、负数白优）。报告由 Meter Gomoku 自动生成。',
             'Note: win rates are engine estimates within the per-move time limit; evals are from Black\'s point of view (positive = Black better). Generated by Meter Gomoku.'),
     { size: 18, color: MUTED })], { spaceBefore: 180, spaceAfter: 0 }));
 
-  // ---- Trend-chart page: landscape, 0.5 cm left/right margins ----
-  var hasChart = (analyzed > 0 && n > 0);
+    var hasChart = (analyzed > 0 && n > 0);
   if (hasChart) {
     body.push(rvaDocxSectionPortrait());
     body.push(rvaDocxPara([rvaDocxRun(rvaRepT('走势图', 'Trend chart'),
@@ -12938,14 +13142,6 @@ function rvaTraceSmooth(ctx, pts) {
   }
 }
 
-function rvaNiceMax(v) {
-  if (!(v > 0) || !isFinite(v)) v = 100;
-  var p = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
-  var m = v / p;
-  var k = (m <= 1) ? 1 : (m <= 2) ? 2 : (m <= 2.5) ? 2.5 : (m <= 5) ? 5 : 10;
-  return k * p;
-}
-// Eval Y-axis ticks: show the score directly (large values use K), never the +M mate format
 function rvaAxisScore(v) {
   var av = Math.abs(v);
   if (av < 0.5) return '0';
@@ -12964,10 +13160,8 @@ function rvaDrawChart() {
   var lo = n ? RVA.vA : 0, hi = n ? RVA.vB : 0;
   var units = n ? (hi - lo + 1) : 0;
   var barBoth = (RVA.chart === 'bar' && RVA.mode === 'both');
-  // Interval window: the canvas fixed-fills the container, no horizontal scroll; up to 225 moves (detached window maximised can show all).
-  var W = Math.round(vw);
-  // Low resolution / short screens: chart scales with window height; in the detached window it fills the height directly
-  var vh = window.innerHeight || 800;
+    var W = Math.round(vw);
+    var vh = window.innerHeight || 800;
   var H;
   if (RVC_MODE) H = Math.max(180, (cv.parentElement ? cv.parentElement.clientHeight : 0) || (vh - 150));
   else H = (vh < 700) ? 196 : (vh < 800 ? 236 : 276);
@@ -12995,9 +13189,7 @@ function rvaDrawChart() {
 
   function yPct(v) { return y1 - ph * Math.max(0, Math.min(1, v)); }
 
-  // Curve + Show 'Score': reuse the trainer dashboard's fine dynamic Y axis (niceCurveScale + mate-compression band),
-  // the top tick is the rounded max score, consistent with the trainer.
-  var evRange = 100, evStep = 20;
+      var evRange = 100, evStep = 20;
   if (evalMode) {
     var mxE = 0;
     for (var mi = lo; mi <= hi; mi++) {
@@ -13023,8 +13215,7 @@ function rvaDrawChart() {
   function yAxisVal(v) { return evalMode ? yEval(v) : yPct(v); }
   function yZero() { return evalMode ? yEval(0) : y1; }
 
-  // Horizontal grid: win-rate 0 line thick, 50 line thin; eval 0 line thick
-  ctx.font = '9px sans-serif';
+    ctx.font = '9px sans-serif';
   ctx.textBaseline = 'middle';
   var zeroLineDrawn = false;
   if (!evalMode) {
@@ -13086,12 +13277,10 @@ function rvaDrawChart() {
   ctx.font = '9px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  // Black/white bar chart: move numbers are already under the bars, so do not repeat the global axis when there are few moves; use a stepped axis when dense
-  var perBarNum = barBoth && units <= 20;
+    var perBarNum = barBoth && units <= 20;
   if (!perBarNum) {
     var usedX = [];
-    // Draw stepped move numbers first (prioritise 2/4/5 ticks so they are not squeezed out by problem moves)
-    for (var pi = lo; pi <= hi; pi++) {
+        for (var pi = lo; pi <= hi; pi++) {
       if ((pi - lo) % step !== 0 && pi !== hi) continue;
       var tx = (RVA.chart === 'bar') ? xBarAt(pi) : xLineAt(pi);
       usedX.push(tx);
@@ -13106,8 +13295,7 @@ function rvaDrawChart() {
         ctx.fill();
       }
     }
-    // Then add problem moves; in a narrow chart keep only those that do not overlap already drawn ticks
-    for (var pj = lo; pj <= hi; pj++) {
+        for (var pj = lo; pj <= hi; pj++) {
       if (!problems[pj] || ((pj - lo) % step === 0) || pj === hi) continue;
       var px = (RVA.chart === 'bar') ? xBarAt(pj) : xLineAt(pj);
       var clash = false;
@@ -13129,10 +13317,7 @@ function rvaDrawChart() {
 
   rvaRangeSyncUI();
 
-  // In-chart slider: a rounded track + two sky-blue dots at the ends (diameter ~= track thickness).
-  // Shows the last 12 moves by default; drag the dots outward to show more moves (up to 225).
-  // The detached chart window leaves a gap at the bottom as thick as the track.
-  var trackH = 8.75;
+        var trackH = 8.75;
   var sy = RVC_MODE ? (H - trackH * 1.5) : (H - 9);
   var sx0 = x0 + 2, sx1 = x1 - 2;
   function sPos(i) {
@@ -13219,8 +13404,7 @@ function rvaDrawChart() {
     if (RVA.mode !== 'white') strokeLine(ptsB, BLK);
     if (RVA.mode !== 'black') strokeLine(ptsW, WHT);
 
-    // Every move point is labelled with win rate and score; on hover that point and its text enlarge
-    function linePointLabel(p, ser, hot) {
+        function linePointLabel(p, ser, hot) {
       var d = RVA.res[p.i];
       if (!d) return;
       var wr = (typeof d.wr === 'number' && isFinite(d.wr)) ? d.wr : null;
@@ -13233,8 +13417,7 @@ function rvaDrawChart() {
       var above = (ser === 'b');
       if (ser === 'b' && y < y0 + 24) above = false;
       if (ser === 'w' && y + (hot ? 26 : 18) > y1 - 2) above = true;
-      // Dense mode shows only the hovered point's values, avoiding dozens of labels smearing together
-      if (units > 22 && !hot) {
+            if (units > 22 && !hot) {
         ctx.beginPath();
         ctx.arc(p.x, y, 1.6, 0, Math.PI * 2);
         ctx.fillStyle = color;
@@ -13245,8 +13428,7 @@ function rvaDrawChart() {
       ctx.textAlign = 'center';
       ctx.textBaseline = above ? 'bottom' : 'top';
       ctx.fillStyle = color;
-      // Pad text with a layer of chart background colour, hiding lines / area behind the glyphs to reduce overlap
-      var halo = rvaChartCss('--chip');
+            var halo = rvaChartCss('--chip');
       function putLineTxt(txt, ty) {
         ctx.strokeStyle = halo;
         ctx.lineWidth = hot ? 3.2 : 2.6;
@@ -13255,8 +13437,7 @@ function rvaDrawChart() {
         ctx.fillText(txt, p.x, ty);
       }
       if (hot) {
-        // Hover: enlarge that point's win rate and score together
-        if (above) {
+                if (above) {
           putLineTxt(evTxt, y - 19);
           putLineTxt(wrTxt, y - 9);
         } else {
@@ -13264,8 +13445,7 @@ function rvaDrawChart() {
           putLineTxt(evTxt, y + 19);
         }
       } else {
-        // Normally label only the currently 'displayed' selected point, avoiding the curve and enlarging the font
-        putLineTxt(evalMode ? evTxt : wrTxt, above ? (y - 8) : (y + 8));
+                putLineTxt(evalMode ? evTxt : wrTxt, above ? (y - 8) : (y + 8));
       }
       ctx.beginPath();
       ctx.arc(p.x, y, hot ? 4.2 : 1.9, 0, Math.PI * 2);
@@ -13287,12 +13467,7 @@ function rvaDrawChart() {
     return;
   }
 
-  // Bar chart (one column per move):
-  // Both colours = each column represents just that move: upper segment Black (violet), lower segment White (sky blue), complementary fill to 100%;
-  // above the column = that mover's own win rate / score; below the column = that move's number (Black violet / White sky blue);
-  // wrap the whole column in a thin rectangle in the mover's colour (very small gap to the column).
-  // Black only / White only = one column per move, drawing only that colour.
-  var BW = '#7a5af8', WW = '#7fd0f7';
+            var BW = '#7a5af8', WW = '#7fd0f7';
   var BWH = '#5a3ed8', WWH = '#4f9fd0';
   var slot = pw / Math.max(1, units);
   var bw = Math.max(2, Math.min(26, slot * 0.58));
@@ -13328,10 +13503,7 @@ function rvaDrawChart() {
     }
     return (typeof wr === 'number' && isFinite(wr)) ? (Math.round(wr * 100) + '%') : '-';
   }
-  // Top value row: score / win rate uniformly at the top of the Y axis (symmetric with move numbers at the bottom).
-  // Only the mouse-selected move gets a thin frame; others show text only. When columns are too close, thin out by step;
-  // once the user widens the adjustable slider (columns get wider) they automatically restore one by one.
-  var valStep = Math.max(1, Math.ceil(30 / Math.max(1, slot)));
+        var valStep = Math.max(1, Math.ceil(30 / Math.max(1, slot)));
   function barValShown(i, hot) {
     return hot || (((i - lo) % valStep) === 0) || i === hi;
   }
@@ -13362,8 +13534,7 @@ function rvaDrawChart() {
   }
 
   if (barBoth) {
-    // One column per move; columns fill complementarily with 'Black violet on top, White sky blue on bottom'
-    var maxLW = Math.max(18, slot - 3);
+        var maxLW = Math.max(18, slot - 3);
     var gap = 2;
     for (var i4 = lo; i4 <= hi; i4++) {
       var m4 = MV[i4 - 1];
@@ -13374,13 +13545,11 @@ function rvaDrawChart() {
       var hot4 = (hovI === i4);
       var wrB4 = (d4 && typeof d4.wr === 'number' && isFinite(d4.wr))
         ? Math.max(0, Math.min(1, d4.wr)) : null;
-      // That mover's own win rate (Black / White complementary: White 35% <=> Black 65%)
-      var wrM4 = (wrB4 == null) ? null : (white4 ? 1 - wrB4 : wrB4);
+            var wrM4 = (wrB4 == null) ? null : (white4 ? 1 - wrB4 : wrB4);
       var evB4 = (d4 && typeof d4.ev === 'number' && isFinite(d4.ev)) ? d4.ev : null;
 
       if (evalMode) {
-        // Eval: the 0 line stays centred; Black score extends up, White score down (one above, one below from 0)
-        if (evB4 == null) {
+                if (evB4 == null) {
           ctx.fillStyle = 'rgba(127,127,127,.08)';
           ctx.fillRect(cx4 - bw / 2, y0, bw, ph);
         } else {
@@ -13401,16 +13570,14 @@ function rvaDrawChart() {
         ctx.fillRect(cx4 - bw / 2, y0 + ph * wrB4, bw, ph * (1 - wrB4));
       }
 
-      // Wrap the whole column in a thin rectangle in the mover's colour (very small gap to the column)
-      ctx.save();
+            ctx.save();
       ctx.strokeStyle = col4;
       ctx.lineWidth = hot4 ? 1.1 : 0.8;
       if (hot4) { ctx.shadowColor = col4; ctx.shadowBlur = 3; }
       ctx.strokeRect(cx4 - bw / 2 - gap, y0 - gap, bw + gap * 2, ph + gap * 2);
       ctx.restore();
 
-      // Values: win rate / score uniformly placed in a top row (thin frame), no longer attached to the column end
-      var vTxt4 = '';
+            var vTxt4 = '';
       if (d4) {
         if (evalMode) {
           if (evB4 != null) vTxt4 = scoreTxt(white4 ? -evB4 : evB4);
@@ -13420,13 +13587,11 @@ function rvaDrawChart() {
       }
       if (vTxt4 && barValShown(i4, hot4)) barTopChip(vTxt4, cx4, col4, hot4);
 
-      // Below the column: move number; when dense, the global axis is already labelled every 4/5 moves, so only label the hovered column here
-      if (perBarNum || hot4) {
+            if (perBarNum || hot4) {
         var fsN4 = barFit([String(i4)], maxLW, hot4 ? 11.4 : 10.2);
         barPut(String(i4), cx4, y1 + gap + 3, col4, 'top', fsN4);
       }
-      // Problem moves: a small red dot on top of the column, the move number itself keeps the Black/White side colour
-      if (problems[i4]) {
+            if (problems[i4]) {
         ctx.beginPath();
         ctx.arc(cx4, y0 + 4, hot4 ? 2.8 : 2.2, 0, Math.PI * 2);
         ctx.fillStyle = '#ff5a5a';
@@ -13434,8 +13599,7 @@ function rvaDrawChart() {
       }
     }
   } else {
-    // Black only / White only: one column per move
-    for (var i3 = lo; i3 <= hi; i3++) {
+        for (var i3 = lo; i3 <= hi; i3++) {
       var m3 = MV[i3 - 1];
       var d3 = RVA.res[i3];
       var cx3 = xBarAt(i3);
@@ -13444,8 +13608,7 @@ function rvaDrawChart() {
       if (!wanted) continue;
       var col3 = (RVA.mode === 'white') ? WW : BW;
       var hov3 = (hovI === i3);
-      // Black only / White only: no whole-column outer frame, no whole-column base groove - only the column body remains
-      if (hov3) {
+            if (hov3) {
         ctx.save();
         ctx.strokeStyle = col3;
         ctx.lineWidth = 1;
@@ -13491,11 +13654,9 @@ function rvaSetHover(i, part, series) {
   if (RVA._hoverKey === key) return;
   RVA._hoverKey = key;
   RVA.hover = i; RVA.hoverPart = part; RVA.hoverSeries = series;
-  // Hover info is shown in line 1 of the top fixed info bar; after leaving the chart it returns to the last analyzed move's info
-  RVA.hoverText = i ? rvaInfoTextFor(i) : '';
+    RVA.hoverText = i ? rvaInfoTextFor(i) : '';
   rvaStatusRender();
-  // Chart highlight + dashed frame on the corresponding stone on the board
-  try { paint(); } catch (eP) {}
+    try { paint(); } catch (eP) {}
   rvaDrawChart();
 }
 
@@ -13523,8 +13684,7 @@ function rvaHoverFromEvent(ev) {
     return i;
   }
 
-  // Curve: only enlarge a point and its text when genuinely close to that move point
-  var pts = g.pts || [];
+    var pts = g.pts || [];
   var bestD = 1e9, bestI = 0, bestSer = '';
   for (var k = 0; k < pts.length; k++) {
     var p = pts[k];
@@ -13545,12 +13705,6 @@ function rvaHoverFromEvent(ev) {
   return 0;
 }
 
-// ===== Per-move quality: first evaluate the 'position', then compare the actual move with the best move =====
-// Analyse each position only once, to avoid the contradiction where analysing Black move i and White move i+1 separately makes both show 100%.
-function rvaMoverWr(d, m) {
-  if (!d || typeof d.wr !== 'number' || !isFinite(d.wr)) return null;
-  return (m.c === 1) ? d.wr : (1 - d.wr);
-}
 function rvaFindCand(cands, x, y) {
   for (var i = 0; cands && i < cands.length; i++) {
     if (cands[i].x === x && cands[i].y === y) return cands[i];
@@ -13565,11 +13719,6 @@ function rvaCandWr(c) {
   if (typeof c.winrate === 'number' && isFinite(c.winrate)) return c.winrate;
   return null;
 }
-function rvaRuleRenju() {
-  var r = +S.rule;
-  return r === 2 || r === 6 || r === 7 || r === 8;
-}
-// Whether the last move makes five under the current rule (an overline does not win; in Renju Black needs exactly five, White may overline)
 function rvaFiveOnBoardFor(b, m, rule) {
   if (!m) return 0;
   var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]], best = 0;
@@ -13587,9 +13736,6 @@ function rvaFiveOnBoardFor(b, m, rule) {
   if (exactFiveFor(+rule, m.c) && best > 5) return 0;
   return m.c;
 }
-function rvaFiveOnBoard(b, m) { return rvaFiveOnBoardFor(b, m, S.rule); }
-// Whether move i ends the game at once: a five, or a forbidden Black move (White wins).
-// Returns { winner, kind }, kind: 'five' | '33' | '44' | 'overline'; null when the game does not end.
 function rvaTerminalMoveFor(b, m, rule) {
   if (!m) return null;
   var w = rvaFiveOnBoardFor(b, m, rule);
@@ -13603,7 +13749,6 @@ function rvaTerminalMoveFor(b, m, rule) {
   return null;
 }
 function rvaTerminalMove(b, m) { return rvaTerminalMoveFor(b, m, S.rule); }
-// Find the first game-ending move from move 1 (a five or a forbidden move). Review stops there and sends nothing after it to the engine.
 function rvaGameEndAtFor(moves, n, rule) {
   var b = newBoard();
   for (var i = 1; i <= n; i++) {
@@ -13616,10 +13761,7 @@ function rvaGameEndAtFor(moves, n, rule) {
       if (t.kind !== 'five') { t.forbid = t.kind; t.fx = m.x; t.fy = m.y; }
       return t;
     }
-    // After this move it is the other side's turn. If that is Black and Black is caught dead, this move already ends the game:
-    // White makes five next and Black's only defence is forbidden (or several five points cannot all be blocked) - White wins.
-    // That way review never hands this position to Rapfi (the engine crashes or reports a large Black advantage).
-    var fk = renjuForcedLoss(b, 3 - m.c);
+                var fk = renjuForcedLoss(b, 3 - m.c);
     if (fk) {
       return { winner: 2, kind: 'forbidloss', forbid: fk.kind, fx: fk.x, fy: fk.y,
                n: fk.n || 1, forced: true, pos: i };
@@ -13627,9 +13769,6 @@ function rvaGameEndAtFor(moves, n, rule) {
   }
   return null;
 }
-function rvaGameEndAt(n) { return rvaGameEndAtFor(G.moves, n, S.rule); }
-// Older caches may have stored a forbidden move as a 100% Black win; loading history or review clears those untrustworthy results
-// so the analysis is recomputed under the new verdict (only the ending and what follows is dropped, earlier results stay).
 function rvaSanitizeResFor(res, moves, rule) {
   var end = rvaGameEndAtFor(moves, moves.length, rule);
   if (!end) return false;
@@ -13653,16 +13792,13 @@ function rvaSanitizeRes() { return rvaSanitizeResFor(RVA.res, G.moves, S.rule); 
 function rvaQualityOf(bestEv, playedEv, lossWr) {
   var M = RAPFI_MATE - 1000;
   if (isFinite(bestEv) && isFinite(playedEv)) {
-    // Missing a forced win = losing move; giving away a win (turning a non-loss into a loss) = losing move (above the threshold table)
-    if (bestEv >= M && playedEv < M) return 'losing';
+        if (bestEv >= M && playedEv < M) return 'losing';
     if (playedEv <= -M && bestEv > -M) return 'losing';
-    // Both sides have a forced win: count 'won too slowly' as an inaccuracy (KataGo Utility's move-efficiency term)
-    if (bestEv >= M && playedEv >= M) {
+        if (bestEv >= M && playedEv >= M) {
       var dBest = RAPFI_MATE - bestEv, dPlay = RAPFI_MATE - playedEv;
       if (dPlay > dBest + 5 && (lossWr == null || lossWr < 0.10)) return 'inacc';
     }
-    // Both sides are lost: giving the win away faster than best is likewise marked an inaccuracy
-    if (bestEv <= -M && playedEv <= -M) {
+        if (bestEv <= -M && playedEv <= -M) {
       var lBest = RAPFI_MATE - Math.abs(bestEv), lPlay = RAPFI_MATE - Math.abs(playedEv);
       if (lPlay < lBest - 5 && (lossWr == null || lossWr < 0.10)) return 'inacc';
     }
@@ -13678,9 +13814,6 @@ function rvaQualityOf(bestEv, playedEv, lossWr) {
 }
 function rvaQualityText(q) { return q ? rvaT('q_' + q) : ''; }
 
-// Organise the engine result at position k into 'Black win rate / Black score + best candidate'
-// terminal: the side that won (1 Black / 2 White); termKind: 'five' | '33' | '44' | 'overline' | 'forbidloss' | 'ended'
-// termInfo: ending details { forbid, forced, fx, fy, n }
 function rvaMakePos(k, r, terminal, termKind, termInfo) {
   var side = (k % 2 === 0) ? 1 : 2;
   if (terminal) {
@@ -13696,9 +13829,7 @@ function rvaMakePos(k, r, terminal, termKind, termInfo) {
              evBlack: (win === 1) ? RAPFI_MATE : -RAPFI_MATE };
   }
   var cands = (r && r.candidates) ? r.candidates : [];
-  // Empty board / opening: the engine sometimes returns only a best coordinate with no PV candidates (ok=1, cands=0).
-  // Synthesise a placeholder candidate from best so move 1 can still establish the pre/post position chain.
-  if (!cands.length && r && r.best && r.best.length === 2 &&
+      if (!cands.length && r && r.best && r.best.length === 2 &&
       r.best[0] >= 0 && r.best[1] >= 0) {
     cands = [{ x: r.best[0], y: r.best[1], winrate: null, wrKnown: false, eval: '',
                depth: r.depth || 0, nodes: r.nodeCount || 0, line: [] }];
@@ -13714,7 +13845,6 @@ function rvaMakePos(k, r, terminal, termKind, termInfo) {
            evBlack: (sideUsed === 1) ? be : -be };
 }
 
-// Generate move i's result from 'position before the move k-1' and 'position after the move k'
 function rvaBuildMoveResCtx(i, moves, pos, rule) {
   var pre = pos[i - 1], post = pos[i];
   var m = moves[i - 1];
@@ -13742,12 +13872,7 @@ function rvaBuildMoveResCtx(i, moves, pos, rule) {
     playedWr = (post.terminal === m.c) ? 1 : 0;
     playedEv = (post.terminal === m.c) ? RAPFI_MATE : -RAPFI_MATE;
   } else if (post.best) {
-    // The played move is not in the candidate list (normal with single-PV analysis, where only the best move is a candidate):
-    // flip the value of the position after the move back to the mover's view -- the opponent answers optimally and what remains is this move's true value.
-    // ★ 2026-12-06: this used to read post.best.winrate (the engine's raw mover-side view,
-    // which may be missing entirely); when missing, loss was null and the move got no grade at all. It now reads the normalised
-    // post.wrBlack / post.evBlack, which fall back to eval.
-    var mvPost = rvaMoverVal({ wr: post.wrBlack, ev: post.evBlack }, m);
+                        var mvPost = rvaMoverVal({ wr: post.wrBlack, ev: post.evBlack }, m);
     playedWr = mvPost.wr;
     playedEv = (mvPost.ev == null) ? NaN : mvPost.ev;
     playedPv = (post.best.line && post.best.line.length) ? pvText(post.best.line) : '';
@@ -13755,8 +13880,7 @@ function rvaBuildMoveResCtx(i, moves, pos, rule) {
     playedNodes = post.best.nodes || 0;
   }
   if (post.forbid && !post.forced) {
-    // Black played a forbidden move: whatever the engine thought, the actual result is a Black loss (White wins)
-    playedWr = 0;
+        playedWr = 0;
     playedEv = -RAPFI_MATE;
     playedPv = ''; playedDepth = 0; playedNodes = 0;
   }
@@ -13780,7 +13904,6 @@ function rvaBuildMoveResCtx(i, moves, pos, rule) {
     terminal: post.terminal || 0
   };
 }
-function rvaBuildMoveRes(i) { return rvaBuildMoveResCtx(i, G.moves, RVA.pos, S.rule); }
 function rvaCheckProblem(i, m, d) {
   if (!d || !d.quality || d.forbid || d.ended) return;
   if (d.quality === 'best' || d.quality === 'good') return;
@@ -13848,9 +13971,6 @@ function rvaRecordAnalysisDone() {
   try { rvaSaveGameSoon(); } catch (e2) {}
 }
 
-// ==================== Review analysis jobs (keeps running in the background when switching entries, remembers progress per entry) ====================
-// Only one engine job runs at a time; clicking another entry switches the view without interrupting it.
-// A job owns its own moves / res / pos / rule; engine results always land in the job object, never straight into the global board.
 var RVA_JOB = null;
 var RVA_JOB_Q = [];
 var RVA_JOB_SEQ = 0;
@@ -13915,8 +14035,7 @@ function rvaJobPersist(job, complete) {
   }
   try { batchSave(); } catch (e1) {}
   if (complete) { try { batchHistWrite(it); } catch (e2) {} }
-  // Entries of the same game in the history list are kept in sync (the history file itself is only written in batchHistWrite above)
-  var date = it._histDate || it.date;
+    var date = it._histDate || it.date;
   var fname = it._histFile ? String(it._histFile).replace(/\.(tsv|sgf)$/i, '') : '';
   for (var i = 0; i < BATCH.histItems.length; i++) {
     var h = BATCH.histItems[i];
@@ -14060,8 +14179,7 @@ function rvaJobStop(job, discard) {
     try { LocalAI.stopLane('main'); } catch (e0) {}
   }
   if (job.ui && !job.discard) {
-    // Detach the UI from the analysing state at once: the board may be played on or undone afterwards, so the finishing callback must not touch it.
-    job.ui = false;
+        job.ui = false;
     if (job.runStart) { job.anaMs = (+job.anaMs || 0) + (Date.now() - job.runStart); job.runStart = 0; }
     RVA.run = false; RVA.stop = false; RVA.runStart = 0;
     RVA.anaMs = (+RVA.anaMs || 0) + (+job.anaMs || 0);
@@ -14071,8 +14189,7 @@ function rvaJobStop(job, discard) {
     rvaLog(rvaT('logStopped', { n: job.doneCount }));
     try { rvaSaveGameSoon(); } catch (eS) {}
   }
-  // Clear the analysing state from the list immediately after stopping (a history row and the current entry may be different objects).
-  if (!job.discard) { try { rvaJobRenderLists(); } catch (eRL) {} }
+    if (!job.discard) { try { rvaJobRenderLists(); } catch (eRL) {} }
 }
 function rvaJobStopCurrent() {
   var j = rvaJobForCurrent();
@@ -14145,12 +14262,6 @@ function rvaJobStart(spec) {
   setTimeout(function () { rvaJobRun(job); }, 0);
   return job;
 }
-// ★ 2026-12-06 (user request: auto-lower the budget on a settled tail): how many seconds a move gets is decided by the
-// best win rate of the previous position itself -- not a prior guess but a fact just computed:
-// - settled (>= 95% / <= 5%) -> 35% budget. A 99% position is still 99% three plies deeper, the grade cannot change;
-// and a missed five in a won position is caught by the tactical layer, which never needed depth.
-// - still contested -> 100%.
-// The milliseconds saved are recorded in job.savedMs and handed to the second pass (see rvaJobRefine).
 function rvaJobBudget(job, pos, secs) {
   var base = Math.max(300, Math.round(secs * 1000));
   var wrB = null;
@@ -14167,9 +14278,7 @@ async function rvaJobRun(job) {
   var moves = job.moves, n = moves.length, from = job.from, secs = job.secs;
   function ui() { return rvaJobDisplayed(job); }
   var gameEnd = rvaGameEndAtFor(moves, n, job.rule);
-  // Start from the position of the given first move: the from-1 position is what the best move for move `from` is judged on,
-  // earlier moves never reach the engine and the board is only replayed once from the move list.
-  var needPos = {};
+      var needPos = {};
   for (var ti = from; ti <= n; ti++) {
     if (job.res[ti]) continue;
     if (!job.pos[ti - 1]) needPos[ti - 1] = 1;
@@ -14230,20 +14339,8 @@ async function rvaJobRun(job) {
       }
       var pr = null, failed = false;
       if (!terminal) {
-        // ★ 2026-12-06 (engine-link optimisation): the batch no longer clears the transposition table here.
-        // The old code sent clearHash=true for the first move, i.e. STOP + wait for wind-down + YXHASHCLEAR (1.5 GB),
-        // so the first moves all started cold; yet a review walks down from the first move, so the entries already in the table are exactly
-        // the neighbouring positions of this very game -- clearing them is pure loss. Rule changes are handled by the host (see DoAsk).
-        try {
-          // ★ 2026-12-06 (user request to squeeze Rapfi to the limit): the review now runs single-PV at full strength.
-          // · Rapfi only does best-thread selection (picking the deepest thread under Lazy SMP) when multiPV == 1;
-          // multi-PV spreads the same budget over 8-12 lines, typically 2-4 plies shallower for the same 2 s;
-          // · topN == 1 is also the only switch for the host's incremental TURN channel: when neighbouring positions differ by one stone,
-          // the host sends just a TURN x,y line instead of the whole board, keeping the transposition table and board history intact;
-          // · the value of the played move comes from a single-PV search of the next position (the opponent's best reply, i.e. this move's minimax value);
-          // two searches of equal strength and adjacent depth make the loss estimate steadier than a multi-PV candidate list.
-          // deep:1 = offline analysis, free of the match-level MAX_DEPTH / MAX_NODE caps.
-          pr = await LocalAI.analyze({
+                                        try {
+                                                                                          pr = await LocalAI.analyze({
             board: b, moveList: [], matchMs: 600000, turnMs: bud.ms, timeUsedMs: 0,
             dyn: 0, topN: 1, deep: 1, rule: rvaJobEngineRule(job.rule), cid: 'rvap-' + job.id + '-' + pos,
             lane: 'main', side: (pos % 2 === 0) ? 1 : 2, liveId: LocalAI.nextLiveId(), tag: 'rva',
@@ -14267,8 +14364,7 @@ async function rvaJobRun(job) {
         continue;
       }
       job.pos[pos] = pobj;
-      // Move pos's result = this position after the move
-      if (pos >= from && pos >= 1 && !job.res[pos]) {
+            if (pos >= from && pos >= 1 && !job.res[pos]) {
         var rr = rvaBuildMoveResCtx(pos, moves, job.pos, job.rule);
         if (rr) {
           job.res[pos] = rr;
@@ -14284,20 +14380,14 @@ async function rvaJobRun(job) {
               rvaSaveGameSoon();
             } catch (eUi) {}
           }
-          // A silent background analysis also stores its progress in the batch list periodically (localStorage only, not the history file)
-          if (job.item && job.doneCount % 5 === 0) {
+                    if (job.item && job.doneCount % 5 === 0) {
             try { batchSave(); } catch (eS) {}
           }
         }
       }
     }
-    // ---- Second pass: refine the key moves ----
-    // Once every move has been analysed at the base budget, only the two or three costliest moves really decide the grades, and their values
-    // come from separate before and after searches -- doubling the budget for each keeps the grade from flickering between
-    // inaccurate and mistake on one or two points of noise. The extra cost is roughly 20% of the total run time.
-    if (!job.stop && !job.discard && (n - from + 1) >= 8 && secs >= 1) {
-      // Refinement is a bonus: no failure in it may wreck the first pass that is already complete.
-      try { await rvaJobRefine(job, ui, gameEnd); } catch (eRef) {
+                    if (!job.stop && !job.discard && (n - from + 1) >= 8 && secs >= 1) {
+            try { await rvaJobRefine(job, ui, gameEnd); } catch (eRef) {
         if (ui()) { try { rvaLog(rvaT('logRefineFail')); } catch (eLf) {} }
       }
     }
@@ -14306,8 +14396,6 @@ async function rvaJobRun(job) {
     rvaJobFinish(job);
   }
 }
-// Refine the key moves: find the largest losses in positions still being fought over, and re-run both the before and after position at double budget.
-// Only job.pos / job.res are modified; UI callbacks and persistence keep the existing path, never a new state branch.
 async function rvaJobRefine(job, ui, gameEnd) {
   if (!job || !job.res || !job.pos) return;
   var moves = job.moves, n = moves.length;
@@ -14317,23 +14405,19 @@ async function rvaJobRefine(job, ui, gameEnd) {
     var r = job.res[i];
     if (!r || r.lossWr == null || !isFinite(r.lossWr)) continue;
     if (r.forbid || r.forced || r.terminal || r.ended) continue;
-    // A lopsided position is not worth more time (unless it threw away a winning position)
-    if (r.bestWr != null && Math.abs(r.bestWr - 0.5) >= RVA_REP_DECIDED && r.lossWr < 0.10) continue;
+        if (r.bestWr != null && Math.abs(r.bestWr - 0.5) >= RVA_REP_DECIDED && r.lossWr < 0.10) continue;
     if (r.lossWr >= 0.06) cand.push({ i: i, loss: r.lossWr });
   }
   if (!cand.length) return;
   cand.sort(function (a, b) { return b.loss - a.loss; });
   var extraMs = Math.max(1500, Math.round(job.secs * 1000 * 2));
-  // Time saved on the settled tail buys extra refinements: each additional move costs two positions at double budget.
-  var bonus = Math.floor((job.savedMs || 0) / (extraMs * 2));
+    var bonus = Math.floor((job.savedMs || 0) / (extraMs * 2));
   var picksMax = Math.max(2, Math.min(4, 2 + bonus));
   var picks = cand.slice(0, picksMax);
-  var cap = extraMs * picks.length * 2;   // The position before and after the move are each searched once
-  var spent = 0;
+  var cap = extraMs * picks.length * 2;     var spent = 0;
   for (var c = 0; c < picks.length; c++) {
     if (job.stop || job.discard || spent >= cap) break;
-    var ps = [picks[c].i - 1, picks[c].i];   // Both the position before and after the move get the deeper search
-    for (var t = 0; t < ps.length; t++) {
+    var ps = [picks[c].i - 1, picks[c].i];       for (var t = 0; t < ps.length; t++) {
       var pos = ps[t];
       if (pos < 0 || pos > n) continue;
       if (job.stop || job.discard || spent >= cap) break;
@@ -14365,12 +14449,6 @@ async function rvaJobRefine(job, ui, gameEnd) {
   }
   await rvaJobSpot(job, picks, ui, end);
 }
-// ★ 2026-12-06 (what the second-engine cross-check actually becomes here): refinement answers how much a move gave up,
-// not how firm that verdict is. A second, independent topN=2 search measures the gap between the best move
-// and the runner-up in percentage points -- below 2.5 points the grade sits on noise, and the report says so.
-// Why not a real second engine: only Rapfi is available locally, and switching to the classical weights makes the
-// evaluation 2-3 plies weaker, so disagreements would mostly show which side is weaker rather than a genuine split;
-// while how far the top choice leads the runner-up is comparable at equal strength, at the cost of one base search per key move.
 async function rvaJobSpot(job, picks, ui, end) {
   if (!job || !picks || !picks.length) return;
   var moves = job.moves, n = moves.length;
@@ -14403,7 +14481,6 @@ async function rvaJobSpot(job, picks, ui, end) {
   }
   rvaJobApplyGaps(job);
 }
-// The gap from the cross-check is attached to the result of move i; a rebuilt position replaces the result object, so it must be re-applied.
 function rvaJobApplyGaps(job) {
   if (!job || !job.gap || !job.res) return;
   Object.keys(job.gap).forEach(function (k) {
@@ -14411,8 +14488,6 @@ function rvaJobApplyGaps(job) {
     if (r) r.gapWr = job.gap[k];
   });
 }
-// A deepened position affects more than one move: pos[i] is both the result of move i and the best move for move i+1,
-// so every move is recomputed from the position table (O(n), far safer than book-keeping each affected move).
 function rvaJobRebuildRes(job) {
   if (!job || !job.res || !job.pos) return;
   for (var i = Math.max(1, job.from); i <= job.moves.length; i++) {
@@ -14422,9 +14497,7 @@ function rvaJobRebuildRes(job) {
   rvaJobApplyGaps(job);
 }
 async function rvaAnalyzeAll(auto) {
-  // Manual start / continue / re-analyse: pause the batch first and analyse only the current game.
-  // Switching entries already paused the batch; do not set paused again here (otherwise the button sticks at continue).
-  if (BATCH.running && !auto && !BATCH.pause) batchPauseForManual();
+      if (BATCH.running && !auto && !BATCH.pause) batchPauseForManual();
   var curJob = rvaJobForCurrent();
   if (curJob && curJob.run && !auto) {
     rvaJobStop(curJob, false);
@@ -14436,12 +14509,10 @@ async function rvaAnalyzeAll(auto) {
     return null;
   }
   if (!auto) {
-    // The user analyses the current position: other positions yield at once (finished moves are kept) and queued old requests are voided.
-    if (RVA_JOB && !rvaJobForCurrent()) rvaJobStop(RVA_JOB, false);
+        if (RVA_JOB && !rvaJobForCurrent()) rvaJobStop(RVA_JOB, false);
     rvaJobCancelQueueOnly();
   }
-  // For a fully analysed position the button reads re-analyse: it clears the old analysis first and recomputes from move one.
-  if (!auto && RVA.lastCompleted) {
+    if (!auto && RVA.lastCompleted) {
     var curIt = (BATCH.cur && batchCurMatches()) ? BATCH.cur : null;
     if (curIt) batchClearAnalysis(curIt, null);
     else batchClearBoardAnalysis();
@@ -14449,15 +14520,13 @@ async function rvaAnalyzeAll(auto) {
   rvaStopLiveAna();
   var n = G.moves.length;
   if (!n) { rvaStatus(rvaT('statusBoardEmpty')); return null; }
-  // A forbidden move may have been cached as a Black win: drop the ending and everything after it first
-  if (rvaSanitizeRes()) {
+    if (rvaSanitizeRes()) {
     RVA.lastCompleted = false; RVA.everRan = false;
     try { paint(); rvaDrawChart(); } catch (eP0) {}
   }
   var spec = rvaJobSpecFromCurrent(auto);
   if (RVA_JOB && !rvaJobSameBoard(RVA_JOB, spec)) {
-    // Another entry is being analysed in the background: queue up, do not interrupt or write across
-    var qp = rvaJobQueue(spec);
+        var qp = rvaJobQueue(spec);
     if (!auto) {
       var nm = (RVA_JOB.item && RVA_JOB.item.name) ? RVA_JOB.item.name : rvaT('statusRunLine');
       rvaStatus(rvaT('statusQueued', { name: nm }));
@@ -14477,9 +14546,7 @@ function rvaStopLiveAna() {
       if (typeof liveAnaUI === 'function') liveAnaUI();
     }
   } catch (e) {}
-  // The balance point also uses the main engine: entering a review analysis or collapsing the evaluation card must stop it and clear its marker,
-  // otherwise a half-finished marker from the previous game is left behind and only a move number remains visible.
-  try {
+      try {
     if (typeof BAL !== 'undefined' && BAL && BAL.on) balAbort();
     if (G.ana && G.ana.kind === 'bal') {
       G.ana.gen++;
@@ -14491,25 +14558,20 @@ function rvaStopLiveAna() {
   } catch (eBal) {}
 }
 
-// Evaluate between Start analysis / Restart: insert the main software's whole analysis card below the key row.
-// While expanded, pause review analysis; after collapsing, restore the analysable state.
 function rvaToggleAna(force) {
   var host = rvaEl('rvaAnaHost');
   var card = document.querySelector('.card[data-id="analysis"]');
   var btn = rvaEl('rvaAnaBtn');
   if (!host || !card) return;
   var open = (typeof force === 'boolean') ? force : !RVA.anaOpen;
-  // Another entry is being analysed in the background: the evaluation also needs the main engine, so do not expand yet, else the background job gets displaced.
-  if (open && RVA_JOB && !rvaJobDisplayed(RVA_JOB)) {
+    if (open && RVA_JOB && !rvaJobDisplayed(RVA_JOB)) {
     try { rvaStatus(rvaT('statusAnaBgBusy')); } catch (eBg) {}
     return;
   }
   RVA.anaOpen = open;
   if (open) {
     rvaCancelAuto();
-    // The evaluation and the balance point go through the main engine too, so the batch background job must be stopped first,
-    // otherwise the batch loop starts the next game immediately after expanding, displacing the balance search and leaving a half-finished marker.
-    if (BATCH.running && !BATCH.pause) batchPauseForManual();
+            if (BATCH.running && !BATCH.pause) batchPauseForManual();
     if (RVA.run) {
       var jAna = rvaJobForCurrent();
       if (jAna) rvaJobStop(jAna, false);
@@ -14537,7 +14599,6 @@ function rvaToggleAna(force) {
   }
 }
 
-// Clear analysis: only reset to the unanalysed state, keeping the current board / record / rule.
 function rvaClearAnalysis() {
   var it = (BATCH.cur && batchCurMatches()) ? BATCH.cur : null;
   var code = rvaJobCode(G.moves);
@@ -14593,7 +14654,6 @@ function rvaClearAll() {
   rvaStatus(rvaT('statusCleared'));
 }
 
-// New game: first save the current position into 'History and batch analysis', then clear the board and start a new game.
 function rvaNewGame() {
   rvaJobStopCurrent();
   rvaCancelAuto();
@@ -14605,8 +14665,7 @@ function rvaNewGame() {
       var analyzed = !!(RVA.lastCompleted && RVA.res && Object.keys(RVA.res).length);
       var res = analyzed ? JSON.parse(JSON.stringify(RVA.res)) : null;
       if (BATCH.cur && batchCurMatches()) {
-        // Already an entry in the list: update its status in place, do not create a duplicate game
-        if (analyzed) { try { batchSyncSelected(); } catch (eS) {} }
+                if (analyzed) { try { batchSyncSelected(); } catch (eS) {} }
         else {
           BATCH.cur.res = null; BATCH.cur.analyzed = false;
           try { batchSave(); batchRender(); } catch (eR2) {}
@@ -14617,9 +14676,12 @@ function rvaNewGame() {
           res: res, analyzed: analyzed,
           rule: (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0,
           created: Date.now(), date: batchDate(), running: false };
-        BATCH.items.unshift(it);
+        if (!batchEditRoute([it])) {
+          BATCH.items.unshift(it);
+          try { batchHistWrite(it); } catch (eHW) {}
+        }
         try {
-          batchSave(); batchRender(); batchHistWrite(it);
+          batchSave(); batchRender();
           batchMsg(rvaT('bpSavedPrev', { name: it.name }) + ' · ' + rvaT(analyzed ? 'bpAnalyzedTag' : 'bpPendingTag'));
         } catch (eB2) {}
       }
@@ -14631,7 +14693,6 @@ function rvaNewGame() {
   if (had) rvaStatus(rvaT('statusCleared'));
 }
 
-// ---- control bar under the board: first / previous 5 / previous / next / next 5 / last / restart / rotate flip shift ----
 function rvaNavBackBy(n) {
   if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
   if (!G.moves.length) return;
@@ -14651,9 +14712,7 @@ function rvaNavNextBy(n) {
   var before = G.moves.length;
   for (var i = 0; i < n && G.redo.length; i++) redoOne();
   if (G.moves.length === before) return;
-  // At move 38 the ring marks move 39, which is not on the board yet (the next entry on the redo stack).
-  // At the end of history (redo empty) do not draw the ring. After panel / chart sync completes, redraw once more so the final frame's position is accurate.
-  var nx = G.redo.length ? G.redo[G.redo.length - 1][0] : null;
+      var nx = G.redo.length ? G.redo[G.redo.length - 1][0] : null;
   G.navMark = nx ? { x: nx.x, y: nx.y, c: nx.c } : null;
   RVA.hover = 0; RVA._hoverKey = ''; RVA.hoverText = ''; RVA.hoverPart = ''; RVA.hoverSeries = '';
   rvaSyncCode(); rvaDrawChart(); rvaSyncPane();
@@ -14700,8 +14759,7 @@ function rvaJumpLast() {
 function rvaLayout(map) {
   if (RVA.run) { rvaStatus(rvaT('statusRunEdit')); return; }
   if (!G.moves.length) return;
-  // Rotation / flip / shift are isomorphic transforms: each stone's win/loss rate is unchanged, so existing analysis stays valid
-  if (layoutApply(map)) {
+    if (layoutApply(map)) {
     rvaSyncCode(); rvaDrawChart(); rvaSyncPane(); rvaSaveGameSoon();
   }
 }
@@ -14711,8 +14769,7 @@ function rvaOnBoardClick(ev) {
   var hit = cellAt(ev.clientX - rect.left, ev.clientY - rect.top);
   if (!hit) return;
   if (G.board[hit.y][hit.x]) return;
-  // Clicking an empty point during analysis: interrupt the current analysis immediately and place the stone, do not swallow the click.
-  if (RVA.run) {
+    if (RVA.run) {
     if (!rvaJobStopCurrent()) {
       RVA.stop = true;
       try { LocalAI.stopLane('main'); } catch (eStop) {}
@@ -14720,17 +14777,14 @@ function rvaOnBoardClick(ev) {
   }
   rvaCancelAuto();
   if (!place(hit.x, hit.y)) return;
-  // Draw the board frame right after placing (place already paints), refresh charts / left panel on the next task,
-  // so the first move at startup is not slowed by later redraws.
-  var placedN = G.moves.length;
+      var placedN = G.moves.length;
   setTimeout(function () {
     rvaInvalidateFrom(placedN);
     rvaSyncCode();
     rvaDrawChart();
     rvaSyncPane();
     rvaSaveGameSoon();
-    // Follow only the user's explicit command: no auto-analysis after placing, wait for the user to click Continue.
-    rvaStatusPlaced();
+        rvaStatusPlaced();
   }, 0);
 }
 
@@ -14797,8 +14851,7 @@ function bootRvc() {
   document.body.classList.add('rvc');
   document.title = 'Chart · Meter Gomoku 4.54.2';
 
-  // Detached chart window: top info bar + the whole chart (including the in-chart slider), no keys / log.
-  document.body.innerHTML =
+    document.body.innerHTML =
     '<div class="rvc-only"><div class="rvc-head">' +
     '<div class="rvc-info" id="rvcInfo"></div>' +
     '<button type="button" class="rvc-pin" id="rvcPin" title="固定在最前">固定</button>' +
@@ -14867,8 +14920,7 @@ function bootReviewAnalyze() {
   rvaLoadPrefs();
   try { applyLang(); } catch (eL) {}
   rvaApplyLang();
-  // Restore the board as early as possible and let it display first: the first move after startup need not wait for full init
-  try { if (rvaRestoreGame()) rvaSyncCode(); } catch (eRg) {}
+    try { if (rvaRestoreGame()) rvaSyncCode(); } catch (eRg) {}
   rvaSyncCode();
   layoutBoard();
   paint();
@@ -14876,8 +14928,7 @@ function bootReviewAnalyze() {
   wireBoardFileDrop();
   wireSaveShortcut();
   rvaApplyShowOptions();
-  // ★ 2026-12-07: restore the previous panel layout (independent panels / which side / whether the batch panel is expanded)
-  try { rvaLayoutRestore(); } catch (eLo) {}
+    try { rvaLayoutRestore(); } catch (eLo) {}
   rvaBindChart();
   var bsR = document.getElementById('btn_settings');
   if (bsR) bsR.onclick = function (e) { e.stopPropagation(); openSettingsWindow(); };
@@ -14888,8 +14939,7 @@ function bootReviewAnalyze() {
   enginePrefEnsure();
   enginePrefApplyToS();
   applyEngineConfig();
-  // The main software's Evaluate card: wire up button events first, move the whole block to the left panel when expanded
-  try { wireAnalysis(); } catch (eWireAna) {}
+    try { wireAnalysis(); } catch (eWireAna) {}
 
   [].forEach.call(document.querySelectorAll('#rvaMode button'), function (b) {
     b.onclick = function () {
@@ -14927,8 +14977,7 @@ function bootReviewAnalyze() {
       S.rule = r;
       markRuleManual();
       rvaSaveRuleSetting(r);
-      // Rule changed: evaluations of the same position are no longer comparable, clear the analysis cache
-      RVA.pos = {}; RVA.res = {};
+            RVA.pos = {}; RVA.res = {};
       RVA.anaMs = 0; RVA.runStart = 0;
       RVA.lastCompleted = false; RVA.everRan = false;
       RVA._hoverKey = ''; RVA.hover = 0; RVA.hoverPart = ''; RVA.hoverSeries = '';
@@ -14952,8 +15001,7 @@ function bootReviewAnalyze() {
   };
   var moreB = rvaEl('rvaMore');
   if (moreB) moreB.onclick = function () {
-    // Same Settings window as the main software (review edition: no Game and no Window-Card-Display sections)
-    if (HOST) { try { tellHost({ type: 'openSettings' }); } catch (eM) {} }
+        if (HOST) { try { tellHost({ type: 'openSettings' }); } catch (eM) {} }
     else { try { window.open('calc.html?set=1&rva=1', '_blank', 'width=512,height=900'); } catch (eM2) {} }
   };
   var cpB = rvaEl('rvaCopy');
@@ -14973,8 +15021,7 @@ function bootReviewAnalyze() {
           var sg = sgfParse(txt);
           if (sg && sg.moves.length) code = movesToCode(sg.moves);
         } else {
-          var arr = batchCodesFromTxt(txt);      // Search automatically and take only the first match
-          if (arr.length) code = arr[0];
+          var arr = batchCodesFromTxt(txt);                if (arr.length) code = arr[0];
         }
         if (!code) { try { toast(rvaT('importBad')); } catch (e1) {} return; }
         rvaApplyCodeText(code);
@@ -14991,8 +15038,7 @@ function bootReviewAnalyze() {
         rvaApplyCodeText(codeTa.value);
       }
     });
-    // Paste directly into the code box: by default load the board as soon as pasting completes
-    codeTa.addEventListener('paste', function () {
+        codeTa.addEventListener('paste', function () {
       setTimeout(function () { rvaApplyCodeText(codeTa.value); }, 0);
     });
   }
@@ -15018,8 +15064,7 @@ function bootReviewAnalyze() {
   var clrB = rvaEl('rvaClear');
   if (clrB) clrB.onclick = rvaClearAnalysis;
 
-  // ---- Review control bar under the board (same buttons as the trainer) ----
-  var rfoot = rvaEl('rvaFoot');
+    var rfoot = rvaEl('rvaFoot');
   if (rfoot) rfoot.hidden = false;
   var rRun = rvaEl('rvaBoardRun');
   if (rRun) rRun.onclick = function () { rvaAnalyzeAll(); };
@@ -15067,8 +15112,7 @@ function bootReviewAnalyze() {
     if (mirPop && !mirPop.hidden && !mirPop.contains(e.target) && e.target !== rMir) mirPop.hidden = true;
     if (shfPop && !shfPop.hidden && !shfPop.contains(e.target) && e.target !== rShf) shfPop.hidden = true;
   });
-  // Restore last review: rule + board moves + existing analysis (restored early at startup, here only refresh the panel)
-  rvaSyncPane();
+    rvaSyncPane();
 
   els.board.addEventListener('contextmenu', function (ev) {
     ev.preventDefault();
@@ -15102,8 +15146,7 @@ function bootReviewAnalyze() {
     var t = e.target;
     var inField = !!(t && t.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName));
     var k = String(e.key).toLowerCase();
-    // Ctrl+C / Ctrl+V: copy / paste a set-up position directly, no need to click the code box buttons
-    if (!inField && e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (!inField && e.ctrlKey && !e.altKey && !e.metaKey) {
       if (k === 'c') { e.preventDefault(); rvaCopyCode(); return; }
       if (k === 'v') { e.preventDefault(); rvaPasteCode(); return; }
     }
@@ -15207,8 +15250,7 @@ function bootReviewAnalyze() {
         paint(); rvaDrawChart();
       } else if (m.type === 'setSync') {
         try { setPatchApply(m.patch || null); } catch (eS) {}
-        // Display options: switches in Settings sync immediately to the review UI
-        if (typeof S.showNum === 'boolean' && !!RVA.showNum !== !!S.showNum) {
+                if (typeof S.showNum === 'boolean' && !!RVA.showNum !== !!S.showNum) {
           RVA.showNum = !!S.showNum;
           rvaSyncPane();
         }
@@ -15216,8 +15258,7 @@ function bootReviewAnalyze() {
         try { rvaApplyShowOptions(); } catch (eSO) {}
         try { paint(); } catch (eSP) {}
         try { rvaDrawChart(); } catch (eSD) {}
-        // Language can only be changed in Settings; whichever listener applies the patch first, if it differs from the review window's current language, refresh the whole block
-        if (RVA.uiLang !== S.lang) {
+                if (RVA.uiLang !== S.lang) {
           try { rvaApplyLang(); } catch (eL) {}
           try { paint(); } catch (eP) {}
           try { rvaDrawChart(); } catch (eC) {}
@@ -15232,8 +15273,7 @@ function bootReviewAnalyze() {
   rvaDrawChart();
   rvaSyncCode();
   rvaStatus(rvaT('statusHint'));
-  // The detached chart window was still open when review was last closed: restore silently (main window hides the chart, chart window shows itself)
-  try {
+    try {
     if (localStorage.getItem(RVA_CHART_KEY) === '1' && HOST) {
       setTimeout(function () { try { tellHost({ type: 'openChart' }); } catch (eCw) {} }, 260);
     }
@@ -15543,7 +15583,6 @@ function syncRvNumBtn() {
   els.btn_rv_num.classList.toggle('on', !!S.rvNum);
   els.btn_rv_num.title = T('rvNumHint') + ' · ' + T('rvKeyHint');
 }
-// The trainer's under-board 'Move #: on / off' button (on by default)
 function syncTrainerNumBtn() {
   if (!els.btn_nums) return;
   var on = !!S.showNum;
@@ -15679,8 +15718,6 @@ function parseCode(txt) {
   return mv;
 }
 
-// Strict parsing: the whole text must consist of valid coordinates (spaces/commas/semicolons allowed as separators),
-// used for Ctrl+V paste validation; any illegal fragment or repeated coordinate is invalid.
 function parseCodeStrict(txt) {
   var s = String(txt || '').toLowerCase().replace(/[\s,;|]+/g, '');
   if (!s) return [];
@@ -15701,7 +15738,6 @@ function parseCodeStrict(txt) {
   return mv;
 }
 
-// ---- SGF (15x15 gomoku) read and write, shared by trainer saves and review import/export ----
 function sgfEsc(v) {
   return String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/\]/g, '\\]');
 }
@@ -15724,8 +15760,7 @@ function sgfOfMoves(mv, rule, name) {
 function sgfParse(txt) {
   var s = String(txt || '').replace(/^\uFEFF/, '');
   var sz = /SZ\s*\[\s*(\d+)\s*\]/i.exec(s);
-  if (!sz || +sz[1] !== N) return null;           // 15x15 only
-  var r = 0, ru = /RU\s*\[\s*([^\]]*)\s*\]/i.exec(s);
+  if (!sz || +sz[1] !== N) return null;             var r = 0, ru = /RU\s*\[\s*([^\]]*)\s*\]/i.exec(s);
   var ruleDef = false;
   if (ru) {
     var rt = ru[1].toLowerCase();
@@ -15735,8 +15770,7 @@ function sgfParse(txt) {
   }
   var st = s.indexOf('(');
   if (st < 0) return null;
-  // Main variation only: stop at a nested ( so branch moves never mix in
-  var depth = 0, end = s.length;
+    var depth = 0, end = s.length;
   for (var i = st; i < s.length; i++) {
     if (s[i] === '(') { depth++; if (depth > 1) { end = i; break; } }
   }
@@ -15746,13 +15780,10 @@ function sgfParse(txt) {
   while ((m = re.exec(body))) {
     var c = (m[1].toUpperCase() === 'B') ? 1 : 2;
     var v = m[2].toLowerCase();
-    if (v.length !== 2) continue;                 // An empty coordinate means a pass
-    var x = v.charCodeAt(0) - 97, y = v.charCodeAt(1) - 97;
+    if (v.length !== 2) continue;                     var x = v.charCodeAt(0) - 97, y = v.charCodeAt(1) - 97;
     if (x < 0 || x >= N || y < 0 || y >= N) return null;
     if (board[y][x]) return null;
-    if (!mv.length && c !== 1) return null;       // Gomoku must start with Black
-    if (lastC && c === lastC) return null;        // Colours that do not alternate are rejected
-    board[y][x] = c; mv.push([x, y, c]); lastC = c;
+    if (!mv.length && c !== 1) return null;           if (lastC && c === lastC) return null;            board[y][x] = c; mv.push([x, y, c]); lastC = c;
     if (winAt(board, x, y, c, r === 2)) break;
   }
   if (!mv.length) return null;
@@ -15773,7 +15804,6 @@ function applyCodeText(t) {
   els.inp_code.value = txt;
   loadFromCode(txt);
 }
-// One entry point for file import and drag and drop: SGF takes the main variation, a code file takes its first valid position.
 function codeFromFileText(name, txt) {
   var s = String(txt == null ? '' : txt).replace(/^\uFEFF/, '').trim();
   if (!s) return '';
@@ -15799,7 +15829,6 @@ function importFileBad() {
   else setStat(null, T('posImportBad'));
 }
 
-// Shared by trainer and review: dropping a position-code file on the board loads it
 function wireBoardFileDrop() {
   if (!els.boardWrap || els.boardWrap.__codeDrop) return;
   els.boardWrap.__codeDrop = 1;
@@ -15892,12 +15921,10 @@ function undoOne() {
   recomputeOver(); persistGame();
   anaResetKeepBal();
   liveAnaBoardChanged();
-  // Mark the cell of the stone that was just undone and disappeared (an empty cell), not the new last move
-  G.navMark = { x: m.x, y: m.y, c: m.c };
+    G.navMark = { x: m.x, y: m.y, c: m.c };
   paint(); refreshUI();
-  try { sfxStone('undo'); } catch (eSFXu) {}   // The sound of a stone going back into the bowl
   refreshCoach();
-}
+  try { sfxStone('undo'); } catch (eSFX) {}   }
 function stepBack() {
   if (G.review || openActive() || !G.moves.length) return;
 
@@ -15913,8 +15940,7 @@ function stepBack() {
   var gone = null;
   for (var i = 0; i < n && G.moves.length; i++) {
     var m = G.moves.pop();
-    if (!gone) gone = m;   // The first pop is the stone with the highest number, the one that just disappeared
-    G.board[m.y][m.x] = 0;
+    if (!gone) gone = m;       G.board[m.y][m.x] = 0;
     chunk.unshift(m);
   }
   G.redo.push(chunk);
@@ -15939,8 +15965,6 @@ function stepForward() {
   refreshCoach();
 }
 
-// First and last jump the whole board. Undo and redo per move would repaint a long game hundreds of times, so the board changes once here
-// and refreshes once at the end; the redo stack keeps the usual next-move chunking (still a Black and White pair in play mode).
 function bulkUndoAll(pairMode) {
   if (G.busy) { gAiGen++; G.busy = false; G.think = []; }
   var earliest = null;
@@ -16073,12 +16097,7 @@ function ingestExternal(text) {
 var LAY_KEY = 'gbcalc.layout.v7';
 function layKey() { return 'gbcalc.layout.v8'; }
 
-// All cards move to one side in narrow windows; split left/right only when wide enough (user request):
-// - wide window: order.L / order.R each keep a copy, cards split to either side of the board per user drag;
-// - narrow window (< COMPACT_W): all cards merge to side (default L); persistence writes only side, never the merged result,
-// so overriding the wide-window order restores the original left/right layout when the window is widened again.
-var COMPACT_W = 1260;   // 2026-12-07 (user): loosen the test -- merge into one column as soon as the board starts to be squeezed
-var LAY_SIDE = 'L';
+var COMPACT_W = 980;    var LAY_SIDE = 'L';
 function isCompactLayout() {
   if (SET_MODE || LINK_MODE || RV_MODE || VIS_MODE) return false;
   return (window.innerWidth || document.documentElement.clientWidth || 0) < COMPACT_W;
@@ -16126,9 +16145,7 @@ function loadLayout() {
 function saveLayout(l) { try { localStorage.setItem(layKey(), JSON.stringify(l)); } catch (e) {} }
 
 function syncDocks() {
-  // The review build only has rvaPane and rvaHistPane; the hidden Meter cards must not stretch the right column again,
-  // otherwise a language switch in detached-pane mode reopens it and squeezes the board.
-  if (RVA_MODE) {
+      if (RVA_MODE) {
     [els.dockL, els.dockR].forEach(function (dock) {
       if (!dock) return;
       var has = !!dock.querySelector('#rvaPane, #rvaHistPane');
@@ -16169,12 +16186,6 @@ function defaultLayoutLink() {
 // Link mode: collect every card into the left dock, so the empty right dock collapses to
 // zero width and the board gets a wider viewport. Mirrors cardOrderBySelect()'s link test,
 // so cards opened later from Settings land on the left too.
-function cardsToLeftDock() {
-  if (!els.dockL) return;
-  [].forEach.call(document.querySelectorAll('.card'), function (c) {
-    if (c.parentNode !== els.dockL) els.dockL.appendChild(c);
-  });
-}
 function applyLayout() {
   var l = loadLayout();
   var order = l.order || {};
@@ -16498,7 +16509,7 @@ function applyLang() {
     [].forEach.call(document.querySelectorAll('.ci-win'), function (el) { el.textContent = d.winRate; });
     drawCurveInfo();
     els.btn_an_defend.textContent = (G.ana.busy && G.ana.kind === 'defend') ? d.anStopScan : d.anDefend;
-    balUI();               /* State and labels for the Balance toggle + point-count cycle segmented control */
+    balUI();               
     balPNLabel();
 
     if (els.btn_fwd) els.btn_fwd.textContent = d.fwd;
@@ -16652,6 +16663,7 @@ function applyLang() {
   applyRuleHint();
   renderDrawer();
   drawCurve();
+    try { batchApplyLang(); } catch (eBLang) {}
 }
 
 function setLangBtn() {
@@ -16959,12 +16971,6 @@ var CP = { h: 40, s: 0.45, v: 0.85, target: 'board', drag: 0 };
 
 var CP_PRESETS = ['#d9b878', '#e3be6f', '#ecdcbb', '#c3cbb4', '#a5804e'];
 
-// Theme page fully rewritten (user request):
-// 20 themes = 2 regular (light / dark) + 18 colour sets, all low-saturation, low-contrast
-// 'minimal / premium / plain' palettes; each theme = page background + board background + one understated accent colour.
-// The 18 colour sets keep the old 12 (5 light ones got softer page backgrounds, smoke grey -> blue grey),
-// add 4 blue / grey sets (stone blue / night blue / silver grey / graphite) and 2 multicolour (morning glow / aurora);
-// hue, lightness and warm/cool are spread apart so all 18 are distinguishable at a glance.
 // 36 themes = 2 regular (light / dark) + 34 colour families. Every theme is a calm,
 // low-saturation palette: a page tone (the theme is mostly the page), a board tone that
 // stones read on without glare, and one quiet accent. `prev` keeps the palette shipped
@@ -17007,8 +17013,7 @@ var CP_THEMES = [
   { id: 'cocoa', base: 'dark', page: '#2b2420', board: '#6e6159', accent: '#c4a98c' },
   { id: 'rosewood', base: 'dark', page: '#2c211e', board: '#705c57', accent: '#cda396' },
   { id: 'ocean', base: 'dark', page: '#1c2a2f', board: '#526c75', accent: '#96bccd' },
-  // 2026-12-05 (user): eight fresh light themes (all light backgrounds, several of them sky-blue).
-  { id: 'sky', base: 'light', page: '#eef8fe', board: '#bcd9ea', accent: '#2f9fdd' },
+    { id: 'sky', base: 'light', page: '#eef8fe', board: '#bcd9ea', accent: '#2f9fdd' },
   { id: 'azure', base: 'light', page: '#eef4fc', board: '#b8cbe3', accent: '#3f7fd1' },
   { id: 'aqua', base: 'light', page: '#ecf8f7', board: '#b5d9d5', accent: '#2fa39b' },
   { id: 'mint', base: 'light', page: '#eff9f2', board: '#bfdcc8', accent: '#3fa46d' },
@@ -17085,7 +17090,6 @@ function cpPaintThemes() {
   cpSyncThemes();
   try { cpPaintHist(); } catch (eH) {}
 }
-// ---- user theme history: the last three, named by date (12-05 (1)), empty slots drawn as a small dashed box ----
 var CP_HIST_KEY = 'gbcalc.themeHist.v1';
 function cpHistAll() {
   try {
@@ -17218,8 +17222,7 @@ function cpResolveHex(target) {
   return hexToRgb255(pick) ? pick : (hexToRgb255(fallback) ? fallback : '#d9b878');
 }
 function cpCurrentHex() {
-  // The custom view works on a draft first: dragging only changes the draft, OK applies it
-  if (CP.stage && CP.stage[CP.target] && hexToRgb255(CP.stage[CP.target])) return CP.stage[CP.target];
+    if (CP.stage && CP.stage[CP.target] && hexToRgb255(CP.stage[CP.target])) return CP.stage[CP.target];
   return cpResolveHex(CP.target);
 }
 function cpStageInit() {
@@ -17229,7 +17232,6 @@ function cpStageSet(hex) {
   if (!CP.stage) cpStageInit();
   if (CP.target === 'page') CP.stage.page = hex; else CP.stage.board = hex;
 }
-// Only this applies the custom palette to S and the theme; dragging, the swatches and the inputs only touch the draft
 function cpApplyCustom() {
   if (!CP.stage) return;
   var board = cpNormHex(CP.stage.board), page = cpNormHex(CP.stage.page);
@@ -17312,8 +17314,7 @@ function cpLive() {
 }
 
 function cpCommit(keepTheme) {
-  // Update the draft only; applying waits for OK in the top right
-  cpStageSet(rgbToHex.apply(null, cpRGB()));
+    cpStageSet(rgbToHex.apply(null, cpRGB()));
 }
 function cpSyncSegs() {
   cpSyncThemes();
@@ -17353,26 +17354,22 @@ function cpBindDrag(cv, name, onPos) {
   window.addEventListener('mouseup', function () { if (CP.drag === name) { CP.drag = 0; cpCommit(); } });
 }
 // the theme page and the palette are two views of the same card: the palette only appears
-// after pressing Custom, with the back key returning to the 20 themes
 function cpShowCustom(on) {
   on = !!on;
   if (els.cpThemesView) els.cpThemesView.hidden = on;
   if (els.cpCustomView) els.cpCustomView.hidden = !on;
   // settings page: the custom key lives in the header, so it hides while the palette is open,
-  // and the page title itself switches to Custom / Theme (no second header row).
-  if (els.cp_custom && els.cp_custom.classList.contains('sp-cust-key')) {
+    if (els.cp_custom && els.cp_custom.classList.contains('sp-cust-key')) {
     els.cp_custom.hidden = on;
     document.body.classList.toggle('sp-custing', on);
     var ttl = document.getElementById('t_spColorTtl');
     if (ttl) ttl.textContent = on ? T('cpCustom') : T('color');
   }
   if (on) {
-    cpStageInit();                 // Start from the current theme, dragging changes only the draft
-    cpSyncSegs();
+    cpStageInit();                     cpSyncSegs();
     cpFromColor(cpCurrentHex());   // also repaints the picker now that it has a real size
   } else {
-    CP.stage = null;               // Leaving without pressing OK discards the draft
-  }
+    CP.stage = null;                 }
 }
 function openColorPop() {
   if (els.colorPop) els.colorPop.hidden = false;
@@ -17609,7 +17606,6 @@ function applyCardVis() {
 // ---- settings window (its own WebView, ?set=1) ------------------------------------------------
 // Preferences live in a second WebView window that the host creates (width = 0.4 of the main
 // window, same height, fixed ratio). The page runs this same file in SET_MODE: it shows the key
-// list and, behind the Theme key, the theme page / palette. Cards keep living in the main window - the keys
 // here only decide whether a card is visible there.
 //
 // State sharing: the settings page must never write the big gbcalc.settings.v1 snapshot (it would
@@ -17630,7 +17626,8 @@ function setPatchNow() {
     boardColor: S.boardColor || '',
     pageBgColor: S.pageBgColor || '',
     customColors: S.customColors || null,
-    cards: { engine: cv.engine ? 1 : 0, analysis: cv.analysis ? 1 : 0, setup: cv.setup ? 1 : 0 },
+    cards: { engine: cv.engine ? 1 : 0, analysis: cv.analysis ? 1 : 0, setup: cv.setup ? 1 : 0,
+             hist: cv.hist ? 1 : 0 },
     mode: S.mode, rule: +S.rule, turnMs: +S.turnMs,
     aiB: !!S.aiB, aiW: !!S.aiW, bgThink: !!S.bgThink, dynTime: S.dynTime !== false,
     cores: +S.cores || 0, hashMB: +S.hashMB || 0,
@@ -17645,6 +17642,7 @@ function setPatchNow() {
 // fields the settings window is allowed to write back into the stored snapshot
 function setSyncFields() {
   return ['lang', 'theme', 'customBase', 'cssVars', 'boardColor', 'pageBgColor', 'customColors',
+          'cards',
           'mode', 'rule', 'turnMs', 'aiB', 'aiW', 'bgThink', 'dynTime', 'cores', 'hashMB',
           'variant', 'weights', 'candRange', 'nbest', 'maxDepth', 'maxNodes', 'showNum', 'previewOn', 'undoMark',
           'logOn', 'codeOn', 'coordOn',
@@ -17702,7 +17700,7 @@ function setPatchApply(p, fromMain, skipLook) {
   }
   if (p.cards) {
     var cv = cardVis();
-    ['engine', 'analysis', 'setup'].forEach(function (id) {
+    ['engine', 'analysis', 'setup', 'hist'].forEach(function (id) {
       var want = p.cards[id] ? 1 : 0;
       if ((cv[id] ? 1 : 0) !== want) { cv[id] = want; cardCh = true; }
     });
@@ -17788,9 +17786,7 @@ function setPatchApply(p, fromMain, skipLook) {
   try { if (lookCh) applyTheme(); } catch (e1) {}
   try { if (cardCh) applyCardVis(); } catch (e2) {}
   try { if (engCh) applyEngineConfig(); } catch (e5) {}
-  // The review and vision windows have none of the trainer's board or side controls, so a language switch goes through their own rvaApplyLang;
-  // refreshUI and syncSideUI must not run there or they would break the pane widths and board size of detached mode.
-  try { if (!RVA_MODE && !VIS_MODE && (setupCh || langCh)) { refreshUI(); syncSideUI(); } } catch (e3) {}
+      try { if (!RVA_MODE && !VIS_MODE && (setupCh || langCh)) { refreshUI(); syncSideUI(); } } catch (e3) {}
   try { if (setupCh) applyShowOptions(); } catch (eSO2) {}
   try { if (setupCh) { syncSetSetup(); paint(); } } catch (e6) {}
   // a settings-driven change can hand the move to an engine side: make it move NOW
@@ -17798,8 +17794,7 @@ function setPatchApply(p, fromMain, skipLook) {
   try { if (langCh) applyLang(); } catch (e7) {}
   // the review / vision windows only FOLLOW the settings visually - they must never write
   // their own (stale, theme-normalised) snapshot back over the master state
-  // The review main window (RVA) only follows settings: it has not loaded a full settings snapshot, so it must never save the whole package back
-  if (!RV_MODE && !VIS_MODE && !RVA_MODE) { try { save(); } catch (e4) {} }
+    if (!RV_MODE && !VIS_MODE && !RVA_MODE) { try { save(); } catch (e4) {} }
 }
 
 // main window: ask the host to raise the settings window (it owns that WebView)
@@ -17819,8 +17814,7 @@ function buildSetPane() {
         '<div class="sp-row">' +
           '<button id="sp_color" class="sp-key"><span class="sp-kn" id="t_spColor">主题</span></button>' +
           '<button id="sp_font" class="sp-key"><span class="sp-kn" id="t_spFont">字体</span></button>' +
-          // The About page belongs only to the Review Analysis program; it does not appear in trainer Settings (both share the same ui.pak)
-          (RVA_MODE ? '<button id="sp_about" class="sp-key"><span class="sp-kn" id="t_spAbout">关于</span></button>' : '') +
+                    (RVA_MODE ? '<button id="sp_about" class="sp-key"><span class="sp-kn" id="t_spAbout">关于</span></button>' : '') +
           '<button id="sp_lang" class="sp-key sp-keylang"><b class="sp-v" id="spLangVal">EN</b></button>' +
         '</div>' +
         '<div class="sp-sec">' +
@@ -17851,20 +17845,14 @@ function buildSetPane() {
             '<button data-size="large" id="t_fontLarge">较大</button>' +
           '</div>' +
         '</div>' +
-        // Redesigned (user request): the whole block below is one large panel - three pale sky-blue tabs at the top
-        // (System / Hints / Stones), in the middle a scrolling box showing fonts row by row 'like a Word font list',
-        // at the bottom the current selection + OK; the Stones tab shows black / white stone previews + S/M/L below the box.
-        '<div class="spf-panel">' +
+                                '<div class="spf-panel">' +
           '<div class="spf-tabs" id="spf_tabs">' +
             '<button type="button" data-tab="ui" id="t_fontTabUi">系统</button>' +
             '<button type="button" data-tab="log" id="t_fontTabLog">提示</button>' +
             '<button type="button" data-tab="num" id="t_fontTabNum">棋子</button>' +
           '</div>' +
           '<div class="spf-list" id="spf_list"></div>' +
-          // Redesign 2 (user request): remove the fixed bottom 1/3 - the font list fills the remaining height,
-          // the bottom is just one settings row: weight (5-dot slider) + italic + OK.
-          // The Stones tab has one more row: above = weight / italic, below = black & white previews + S/M/L + realistic/flat + OK.
-          '<div class="spf-foot">' +
+                                        '<div class="spf-foot">' +
             '<div class="spf-fbar" id="spf_fbar1">' +
               '<div class="spf-wlbl">' +
                 '<span class="spf-lbl2" id="t_fontWeight">粗细</span>' +
@@ -17908,8 +17896,7 @@ function buildSetPane() {
     '</div>';
   document.body.appendChild(host);
 
-  // ---- Wide landscape Settings window (like Windows Settings): left nav + right pages ----
-  var nav = document.createElement('nav');
+    var nav = document.createElement('nav');
   nav.className = 'sp-nav';
   nav.innerHTML =
     '<button type="button" class="sp-nav-item on" id="sp_engine" data-page="engine"><span class="sp-kn" id="t_spEnginePage">引擎</span></button>' +
@@ -17938,33 +17925,28 @@ function buildSetPane() {
   var pDisplay = mkPage('display');
   var pAbout = mkPage('about');
 
-  // Theme page: place the palette body directly (no separate title / back row)
-  var colorBox = document.getElementById('spColorBox');
+    var colorBox = document.getElementById('spColorBox');
   var colorHead = colorBox ? colorBox.querySelector('.sp-color-h') : null;
   if (colorHead) colorHead.remove();
   if (colorBox) { colorBox.className = 'sp-page-fill'; pTheme.appendChild(colorBox); }
   var cp = document.getElementById('colorPop');
   if (cp && colorBox) { colorBox.appendChild(cp); cp.hidden = true; }
 
-  // Font page: remove old title / back key, content fills the right side
-  var fontBox = document.getElementById('spFontBox');
+    var fontBox = document.getElementById('spFontBox');
   var fontHead = fontBox ? fontBox.querySelector('.sp-color-h') : null;
   if (fontHead) fontHead.remove();
   if (fontBox) { fontBox.className = 'sp-page-fill'; pFont.appendChild(fontBox); }
 
-  // About page: likewise text only, scrollable
-  var aboutBox = document.getElementById('spAboutBox');
+    var aboutBox = document.getElementById('spAboutBox');
   var aboutHead = aboutBox ? aboutBox.querySelector('.sp-color-h') : null;
   if (aboutHead) aboutHead.remove();
   if (aboutBox) { aboutBox.className = 'sp-page-fill'; pAbout.appendChild(aboutBox); }
 
-  // Window Card Display: merged into the Display page (no such option in review)
-  var scroll = host.querySelector('.sp-scroll');
+    var scroll = host.querySelector('.sp-scroll');
   var cardSec = scroll ? scroll.querySelector('.sp-rows .sp-sec') : null;
   if (scroll) scroll.remove();
 
-  // Engine / Display pages: move the sections from the Game Setup card into the corresponding right-side pages
-  var sc = document.querySelector('.card[data-id="setup"]');
+    var sc = document.querySelector('.card[data-id="setup"]');
   if (sc) {
     var engHost = document.createElement('div');
     engHost.className = 'sp-page-scroll sp-setup';
@@ -17979,8 +17961,7 @@ function buildSetPane() {
       w.appendChild(sec);
       into.appendChild(w);
     }
-    // Grab all nodes before moving: once a section leaves sc, sc.querySelector can no longer find it
-    var gameSec = sc.querySelector('.sec[data-sec="game"]');
+        var gameSec = sc.querySelector('.sec[data-sec="game"]');
     var engSec = sc.querySelector('.sec[data-sec="engine"]');
     var viewSec = sc.querySelector('.sec[data-sec="view"]');
     var powerGrp = sc.querySelector('#powerGrp');
@@ -17998,7 +17979,6 @@ function buildSetPane() {
   }
 }
 
-// Settings page switching: highlight the left nav + show only the corresponding page on the right
 function spShowPage(name) {
   var pane = document.getElementById('setPane');
   if (!pane) return;
@@ -18016,14 +17996,12 @@ function setColorView(on) {
   try { openColorPop(); } catch (eC1) {}
 }
 
-// ---- settings: About page (right-side page, no back key / title row) ----
 function setAboutView(on) {
   if (!on) return;
   spShowPage('about');
   try { RVA_MODE ? renderReviewAbout() : renderTrainerSettingsAbout(); } catch (eA0) {}
 }
 
-// About pane in the trainer settings: this application only, with no extra edition note.
 function renderTrainerSettingsAbout() {
   var b = document.getElementById('spa_body');
   if (!b) return;
@@ -18121,9 +18099,6 @@ function spfSetSeg(id, attr, val) {
   });
 }
 
-// Redesigned (user request): Font page becomes three tabs System / Hints / Stones + a Word-style font list.
-// Each row of the list renders its sample in that font (font name + sample text); clicking a row selects and previews it,
-// OK at the bottom actually commits the preference; the Stones tab additionally gives black / white previews and S / M / L.
 var SPF_TAB = 'ui';
 var SPF_PICK = { ui: '', log: '', num: '' };
 var SPF_PICK_SIZE = 'normal';
@@ -18135,7 +18110,6 @@ var SPF_COMMIT = null;          // last committed config seen by the pane
 var SPF_LIST_SIG = '';          // avoids rebuilding the list on every patch
 var SPF_OK_TIMER = 0;
 
-// All three tabs share one font list: the System tab can also pick the commercial / local fonts from the Hints tab.
 function spfEnts(tab) {
   var out = [{ v: '', n: T('fontDefault') }];
   var names = spfFontNames();
@@ -18170,8 +18144,7 @@ function spfRenderList(force) {
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'spf-row';
-    if (!e.v) b.classList.add('spf-def');   // Only the top 'Default font' row is sky blue
-    b.setAttribute('data-v', e.v);
+    if (!e.v) b.classList.add('spf-def');       b.setAttribute('data-v', e.v);
     b.style.fontFamily = spfFam(SPF_TAB, e.v);
     b.style.fontWeight = String(w);
     b.style.fontStyle = ital ? 'italic' : 'normal';
@@ -18235,8 +18208,7 @@ function spfFootSync() {
   show('spf_stones', isNum);
   show('spf_numsize', isNum);
   show('spf_stonestyle', isNum);
-  // The OK key follows the tab: on the right end of the first settings row for System / Hints; far right of the stones row for Stones
-  var ok = document.getElementById('spf_ok');
+    var ok = document.getElementById('spf_ok');
   var okRow = isNum ? srow : document.getElementById('spf_fbar1');
   if (ok && okRow && ok.parentNode !== okRow) okRow.appendChild(ok);
   spfSetSeg('spf_numsize', 'data-numsize', SPF_PICK_SIZE);
@@ -18254,8 +18226,7 @@ function spfFootSync() {
     it.setAttribute('aria-pressed', onI ? 'true' : 'false');
   }
   spfStonePaint();
-  // The OK key has moved into this tab's row; the size / font are final at this point - fix the width once here.
-  spfOkFixWidth();
+    spfOkFixWidth();
 }
 function spfTabSet(tab) {
   if (tab !== 'ui' && tab !== 'log' && tab !== 'num') return;
@@ -18272,14 +18243,6 @@ function spfPick(v) {
   spfFootSync();
 }
 var SPF_OK_MEAS = null;
-// Clicking OK made the button longer and nudged neighbouring keys (user report)
-// spfOkFlash temporarily swaps the button text to 'Applied / Applied'; with auto width it grows,
-// shifting the other flex keys in the row. Compute a fixed width from the **wider** of OK / Applied,
-// so the button's size stays constant and the flash only changes colour, not layout.
-// Another fix (user: 'leave a little small space for the OK button'): do not hard-set width - that would eat the CSS padding
-// and make text hug the edge. Set only minWidth (wider label + both sides' actual padding + 8px margin), keep width auto:
-// for a short label the button just has a little extra whitespace
-// (centred), for a long label it fits exactly; in both cases the width no longer changes.
 function spfOkFixWidth() {
   var ok = document.getElementById('spf_ok');
   if (!ok) return;
@@ -18294,9 +18257,7 @@ function spfOkFixWidth() {
     SPF_OK_MEAS.font = wt + ' ' + fs + 'px ' + fam;
     var w = Math.max(SPF_OK_MEAS.measureText(String(T('fontOk'))).width,
                      SPF_OK_MEAS.measureText(String(T('fontApplied'))).width);
-    // Width = wider label + both sides' CSS padding + 8px (4px extra breathing room per side, per user request
-    // 'leave a little more space on the OK button'). Switching labels does not change width, but text no longer hugs the edge.
-    var px = Math.ceil(w + padL + padR + 8);
+            var px = Math.ceil(w + padL + padR + 8);
     ok.style.minWidth = px + 'px';
     ok.style.width = '';
   } catch (eOW) {}
@@ -18381,8 +18342,7 @@ function syncSetLabels() {
   tx('t_spAnalysis', d.analysis);
   tx('t_spSetup', d.setup);
   tx('t_spHist', d.spHist);
-  // while the palette page is open the title reads Custom (same header, no second row)
-  tx('t_spColorTtl', document.body.classList.contains('sp-custing') ? d.cpCustom : d.color);
+    tx('t_spColorTtl', document.body.classList.contains('sp-custing') ? d.cpCustom : d.color);
   tx('t_spFont', d.font);
   tx('t_spFontTtl', d.fontTtl);
   tx('t_spAbout', d.spAbout);
@@ -18399,8 +18359,7 @@ function syncSetLabels() {
   tx('t_fontNumNormal', d.fontNumM);
   tx('t_fontNumLarge', d.fontNumL);
   tx('t_fontWeight', d.fontWeight);
-  // Weight changed to 5 tier dots: the name no longer shows inside the button, use title / aria-label for tier names
-  var wNames = {
+    var wNames = {
     300: d.fontWLight, 400: d.fontWNormal, 500: d.fontWMedium,
     700: d.fontWBold, 900: d.fontWBlack
   };
@@ -18460,16 +18419,14 @@ function wireSetPane() {
     var b = e.target.closest('.spf-row'); if (!b) return;
     spfPick(b.getAttribute('data-v'));
   };
-  // number size is a pending choice for the stone tab: preview only, OK commits
-  var nsBox = document.getElementById('spf_numsize');
+    var nsBox = document.getElementById('spf_numsize');
   if (nsBox) nsBox.onclick = function (e) {
     var b = e.target.closest('button'); if (!b) return;
     SPF_PICK_SIZE = b.getAttribute('data-numsize');
     spfSetSeg('spf_numsize', 'data-numsize', SPF_PICK_SIZE);
     spfStonePaint();
   };
-  // Weight slider: a thin line + 5 tier dots; clicking a dot or dragging picks the nearest tier
-  var wBox = document.getElementById('spf_weight');
+    var wBox = document.getElementById('spf_weight');
   if (wBox) {
     var wApply = function (b) {
       if (!b) return;
@@ -18516,8 +18473,7 @@ function wireSetPane() {
     spfRenderList(true);
     spfFootSync();
   };
-  // Realistic / Flat: a pending stone style, preview switches instantly
-  var stBox = document.getElementById('spf_stonestyle');
+    var stBox = document.getElementById('spf_stonestyle');
   if (stBox) stBox.onclick = function (e) {
     var b = e.target.closest('button'); if (!b) return;
     SPF_PICK_STONE = b.getAttribute('data-stone') || 'flat';
@@ -18542,8 +18498,7 @@ function wireSetPane() {
 
 // push the current S into the setup controls (settings window: embedded copy; main: dock card)
 function setupCardEl() {
-  // In Settings the Game card is split into Engine / Display pages; find controls uniformly from the Settings root node
-  if (SET_MODE) return document.getElementById('setPane');
+    if (SET_MODE) return document.getElementById('setPane');
   return document.querySelector('.card[data-id="setup"]');
 }
 function syncSetSetup() {
@@ -18571,6 +18526,7 @@ function syncSetSetup() {
   var cco = q('#chk_coord'); if (cco) cco.checked = S.coordOn !== false;
   var cpv = q('#chk_preview'); if (cpv) cpv.checked = S.previewOn !== false;
   var cum = q('#chk_undoMark'); if (cum) cum.checked = S.undoMark !== false;
+  try { sfxApplySelect(); } catch (eSS) {}
   function sel(id, v) { var e = q(id); if (e) e.value = String(v); }
   sel('#sel_cores', S.cores); sel('#sel_hash', S.hashMB);
   if (S.variant) sel('#sel_variant', S.variant);
@@ -18702,14 +18658,11 @@ function wireSetSetup() {
   if (cpv) cpv.onchange = function () { S.previewOn = !!cpv.checked; save(); };
   var cum = q('#chk_undoMark');
   if (cum) cum.onchange = function () { S.undoMark = !!cum.checked; save(); };
-  // ★ 2026-12-07 (user): the stone-sound selector -- off / placement / placement + undo
-  var css2 = q('#sel_stoneSound');
-  if (css2) css2.onchange = function () { S.stoneSound = String(css2.value || 'both'); save(); sfxApplySelect(); };
+    var css2 = q('#chk_stoneSound');
+  if (css2) css2.onchange = function () { S.stoneSound = css2.checked ? 'place' : 'off'; save(); sfxApplySelect(); };
   try { sfxApplySelect(); } catch (eSS) {}
 }
 
-// Review-edition Settings window: keeps the main Settings window's look, but drops the Game and Window-Card-Display sections,
-// plus Show Move Numbers (review uses the Move # switch instead, so no separate 'remove numbers' entry is needed).
 function applyRvaSetMode() {
   var setup = document.getElementById('setPane') || document.querySelector('.card[data-id="setup"]');
   if (setup) {
@@ -18767,8 +18720,7 @@ function bootSet() {
   syncSetKeys();
   syncSetSetup();
   if (RVA_MODE) { try { applyRvaSetMode(); } catch (eRvaSet) {} }
-  // Settings prewarms at boot, so its very first state is a snapshot taken
-  // before the main window finished booting (mode / AI sides / card visibility can be one
+    // before the main window finished booting (mode / AI sides / card visibility can be one
   // step stale). Broadcasting it made the main window jump back to pve a second after launch
   // (and could re-show cards the first-run migration had just hidden). The main window is
   // the master for play state: it pushes mainSync whenever it saves, so only real user edits
@@ -18807,9 +18759,7 @@ function bootSet() {
           return;
         }
       });
-      // Remove the boot mask first, then notify the host ready: the Settings page is hidden while prewarmed,
-      // so the first frame shown when the user opens it is the final UI (no flash of a Settings-logo splash).
-      try { var b = document.querySelector('#boot'); if (b && b.parentNode) b.parentNode.removeChild(b); } catch (e5) {}
+                  try { var b = document.querySelector('#boot'); if (b && b.parentNode) b.parentNode.removeChild(b); } catch (e5) {}
       window.chrome.webview.postMessage({ type: 'ready', theme: themeKey(), bg: pageBgHex(), lang: S.lang });
     } catch (eH) {}
   }
@@ -18841,20 +18791,6 @@ function syncPinKeys() {
   });
 }
 
-function toggleCardFromMenu(id) {
-  var v = cardVis();
-  var opening = !v[id];
-  v[id] = opening ? 1 : 0;
-  if (!opening) { delete CARD_PIN[id]; savePins(); }
-  save();
-  // No auto-close between setup and analysis any more: the setup card lives in the settings
-  // window unless it was explicitly pinned, so a pinned card must survive other toggles.
-  applyCardVis();
-  if (opening) cardOrderBySelect(id);
-  syncPinKeys();
-  persistLayout();
-  layoutBoard();
-}
 
 function pinKeySync(pk, id) {
   if (!pk) return;
@@ -18932,11 +18868,6 @@ function cellLines(board, x, y, c) {
     out.push({ cnt: cnt, open: open });
   }
   return out;
-}
-function cellScore(board, x, y, c) {
-  var total = 0;
-  cellLines(board, x, y, c).forEach(function (l) { total += anaLineScore(l.cnt, l.open); });
-  return total;
 }
 // Analysis messages go to the engine dashboard log: the card's own text box is gone, so this is
 // the only sink. Progress lines that tick faster than a couple of seconds (live analysis, the
@@ -19038,10 +18969,7 @@ function anaLiveRun(kind, topN, tagKey) {
   });
   if (!ended && gen === G.ana.gen) ANA_LIVE.handle = h;
 
-  // Clicked but no analysis - page-side self-heal: while a live task runs, the host pushes a parsed-snapshot frame every 333 ms.
-  // If there is no tick at all for 6 s (command swallowed / task never started), proactively stop and re-run,
-  // at most 2 times; if still unresponsive show 'Engine not responding' explicitly instead of leaving the button on 'Searching' forever.
-  wd = setInterval(function () {
+        wd = setInterval(function () {
     if (ended || gen !== G.ana.gen || G.moves.length !== mvN) { clearInterval(wd); return; }
     if (Date.now() - lastSeen <= 6000) return;
     lastSeen = Date.now();
@@ -19055,27 +18983,13 @@ function anaLiveRun(kind, topN, tagKey) {
     wdRetries++;
     try { h.stop(); } catch (e) {}
     if (gen === G.ana.gen && G.moves.length === mvN) {
-      G.ana.busy = true;          // The stop's onEnd clears it; set the flag before re-running
-      setTimeout(function () {
+      G.ana.busy = true;                setTimeout(function () {
         if (gen === G.ana.gen && G.moves.length === mvN && G.ana.busy) anaLiveRun(kind, topN, tagKey);
       }, 600);
     }
   }, 1000);
 }
 
-function anaDeferClear() {
-  if (G.ana.deferTmr) clearTimeout(G.ana.deferTmr);
-  var gen = G.ana.gen;
-  G.ana.deferTmr = setTimeout(function () {
-    G.ana.deferTmr = null;
-    if (G.ana.busy || gen !== G.ana.gen) return;
-    G.ana.marks = []; G.ana.rows = [];
-    rtClear();
-    if (!G.ana.kind) anaMark(null);
-    if (!G.ana.busy) renderAna(T('anIdle'), true);
-    paint();
-  }, 1000);
-}
 function anaGuard(minStones) {
   if (RV_MODE || G.review) return false;
   bgThinkYield();
@@ -19104,22 +19018,18 @@ function defLiveStop() {
   DEF_LIVE.gen++;
   if (DEF_LIVE.handle) { try { DEF_LIVE.handle.stop(); } catch (e) {} DEF_LIVE.handle = null; }
 }
-/* Scan analysis (engine-native YXSEARCHDEFEND, multiPV = all empty points): each point's percentage = the win rate for the **side currently to move** playing there (Black when Black to move, White when White to move). So the ring size is **fixed**, and only colour + opacity express the level: highest tier = the existing Blue -> Sea Blue -> Light Sky Blue -> White Blue, with the relative baseline being **this frame's highest win rate**; opacity drops per tier, but the lowest tier still keeps 75% (= only -25%, never fading to invisible). */
+
 var DEF_RAMP = [
-  { at: 0.92, h: 214, s: 72, l: 52, a: 1.00, fill: 0.34, txt: '#ffffff' },  /* Blue */
-  { at: 0.78, h: 202, s: 84, l: 45, a: 0.92, fill: 0.25, txt: '#ffffff' },  /* Sea blue */
-  { at: 0.58, h: 199, s: 82, l: 60, a: 0.84, fill: 0.15, txt: '#17476f' },  /* Light sky blue */
-  { at: 0.00, h: 205, s: 88, l: 78, a: 0.75, fill: 0.09, txt: '#1f5b8f' }   /* White-blue */
+  { at: 0.92, h: 214, s: 72, l: 52, a: 1.00, fill: 0.34, txt: '#ffffff' },  
+  { at: 0.78, h: 202, s: 84, l: 45, a: 0.92, fill: 0.25, txt: '#ffffff' },  
+  { at: 0.58, h: 199, s: 82, l: 60, a: 0.84, fill: 0.15, txt: '#17476f' },  
+  { at: 0.00, h: 205, s: 88, l: 78, a: 0.75, fill: 0.09, txt: '#1f5b8f' }   
 ];
 function defendStyle(pct, maxPct) {
   var m = (typeof maxPct === 'number' && maxPct > 0) ? maxPct : 100;
   var r = Math.max(0, Math.min(1, (pct || 0) / m));
   for (var i = 0; i < DEF_RAMP.length; i++) if (r >= DEF_RAMP[i].at) return DEF_RAMP[i];
   return DEF_RAMP[DEF_RAMP.length - 1];
-}
-function defendColor(pct, maxPct) {
-  var st = defendStyle(pct, maxPct);
-  return 'hsl(' + st.h + ',' + st.s + '%,' + st.l + '%)';
 }
 function anaDefendStop() {
   if (G.ana.kind !== 'defend') return;
@@ -19179,9 +19089,7 @@ function anaDefend(renew) {
       if (Math.abs(d) > 1e-9) return d;
       return evalNum(b.evalTxt) - evalNum(a.evalTxt);
     });
-    /* No UI-side cap: the candidate set is exactly what the engine returned under
-       INFO CAUTION_FACTOR (3 = square3_line4: 7x7 box + 4 cells along each of 8 dirs).
-       Slicing here would silently drop engine candidates and break the YixinBoard range. */
+    
     cells.forEach(function (c, i) { c.rank = i + 1; });
     renderDefendMarks(cells);
 
@@ -19193,7 +19101,7 @@ function anaDefend(renew) {
       els.st_speed.textContent = fmtSpeed(res.speed || 0);
       els.st_nodes.textContent = fmtNodes(res.nodes || 0);
       els.st_time.textContent = ((now - t0) / 1000).toFixed(1) + ' s';
-      /* Scan scores are from the side-to-move's viewpoint, not the opponent's after inserting a PASS */
+      
       if (cells[0] && cells[0].evalTxt) dashEvalSet(cells[0].evalTxt, curColor());
       els.st_best.textContent = cells[0] ? coordName(cells[0].x, cells[0].y) : '-';
     }
@@ -19228,19 +19136,19 @@ function anaDefend(renew) {
 function renderDefendMarks(cells) {
   G.ana.defCells = cells;
   G.ana.marks = [];
-  var maxPct = cells.length ? cells[0].pct : 0;   /* cells already sorted by descending win rate */
+  var maxPct = cells.length ? cells[0].pct : 0;   
   G.ana.rows = cells.map(function (c, i) {
     return { i: i, badge: String(i + 1),
              coord: coordName(c.x, c.y), eval: (c.evalTxt || '–'),
              pct: c.pct, wr: c.wr,
              line: c.line, side: curColor() };
   });
-  /* Scan squares and routes share a source: route count = square count (varies with candidate count), updated in place as the scan progresses */
+  
   rtSetScan(cells, curColor());
 }
 
-/* Scan-square colour ramp: the same continuous ramp as the web calculator site/calc/app.js, but cyan nudged slightly toward green. Non-best: pink (disadvantage) -> orange -> yellow-green (balanced) -> green (advantage, max 140 degrees); only the unique rank-1 best point uses a greenish cyan at 168 degrees, so there is never a second cyan square. 2026-11-05: disadvantage red was too harsh - the worst end is changed to a 'lighter, more transparent, low-saturation' pink (hue 345 / sat 46 / lightness 72, alpha 0.40), returning to the original yellow-green toward balance. */
-var SCAN_TILE_SIDE = 0.92 * 0.8;   /* 0.736 x grid gap: scaled to 0.8 of the original 0.92 */
+
+var SCAN_TILE_SIDE = 0.92 * 0.8;   
 function scanTileP(c) {
   if (c && typeof c.wr === 'number') return Math.max(0, Math.min(1, c.wr));
   if (c && typeof c.pct === 'number') return Math.max(0, Math.min(1, c.pct / 100));
@@ -19248,17 +19156,17 @@ function scanTileP(c) {
 }
 function scanTileColor(p, dark) {
   if (p <= 0.5) {
-    var t = Math.max(0, Math.min(1, p / 0.5));   /* 0 = worst -> 1 = balanced */
+    var t = Math.max(0, Math.min(1, p / 0.5));   
     return {
-      h: (345 + 95 * t) % 360,                   /* Pink -> orange -> yellow-green (hue shifted toward pink) */
-      s: 46 + 42 * t,                            /* Low saturation at the pink end */
-      l: (dark ? 58 : 72) - 14 * t,              /* Brighter at the pink end */
-      a: 0.40 + 0.46 * t                         /* More transparent at the pink end (0.40), back to 0.86 at the balanced end */
+      h: (345 + 95 * t) % 360,                   
+      s: 46 + 42 * t,                            
+      l: (dark ? 58 : 72) - 14 * t,              
+      a: 0.40 + 0.46 * t                         
     };
   }
   var dev = Math.min(1, Math.abs(p - 0.5) * 2);
   return {
-    h: p <= 0.68 ? 80 + ((p - 0.5) / 0.18) * 60 : 140,   /* Green: at most 140 degrees, cyan reserved for the unique best point */
+    h: p <= 0.68 ? 80 + ((p - 0.5) / 0.18) * 60 : 140,   
     s: 36 + 52 * dev,
     l: dark ? 44 : 58,
     a: 0.86
@@ -19274,10 +19182,7 @@ function tileFontFit(ctx, txt, maxW, want, min) {
   return fs;
 }
 
-function defendAlpha(col, a) {
-  return String(col).replace(/^hsl\((.*)\)$/, 'hsla($1,' + a.toFixed(2) + ')');
-}
-/* Scan squares (web-calculator look): solid colour squares + continuous ramp; upper 3/5 shows win rate (72.4%), lower 2/5 shows score (+318 / M5), font auto-shrinks to stay inside the square. */
+
 function drawDefendMarks(ctx, cells, pad, gap) {
   var side = Math.max(10, gap * SCAN_TILE_SIDE);
   var half = side / 2;
@@ -19292,7 +19197,7 @@ function drawDefendMarks(ctx, cells, pad, gap) {
     var hue = best ? 168 : col.h;
     var sat = best ? 74 : col.s;
     var l = best ? (dark ? 44 : 58) : col.l;
-    /* More solid fill (user: squares must be more visible): best 0.96 / advantage 0.86 / disadvantage pink 0.40; the disadvantage end is more transparent than the advantage end, so pink squares are never the most eye-catching element. */
+    
     var alpha = best ? 0.96 : col.a;
     var fill = 'hsla(' + hue.toFixed(1) + ',' + sat.toFixed(1) + '%,' + l.toFixed(1) + '%,' + alpha.toFixed(2) + ')';
     var stroke = 'hsl(' + hue.toFixed(1) + ',' + Math.max(sat, 45).toFixed(1) + '%,' + (dark ? 30 : 36) + '%)';
@@ -19301,11 +19206,11 @@ function drawDefendMarks(ctx, cells, pad, gap) {
     ctx.lineWidth = Math.max(1, gap * 0.028);
     ctx.strokeStyle = stroke; ctx.stroke();
 
-    /* Dark themes have a dark background: use light text + dark stroke uniformly; light themes pick dark/light text by square lightness. */
+    
     var inkWhite = dark || l < 52;
     var ink = inkWhite ? '#f5fbff' : '#0b1a14';
     var halo = inkWhite ? 'rgba(10,20,32,.62)' : 'rgba(255,255,255,.82)';
-    /* Upper 3/5: win rate (one decimal); lower 2/5: score (raw EVAL, M = forced win) */
+    
     var top = (Math.round(p * 1000) / 10).toFixed(1) + '%';
     var bot = (c.evalTxt && c.evalTxt !== '') ? String(c.evalTxt) : '–';
     var topY = py - side * 0.2;
@@ -19379,7 +19284,7 @@ function liveAnaUI() {
   }
   anaCalcUI();
 }
-/* User: when switching calculation modes, stop the previous feature and erase its marks - do not stack two analyses on one board. keep: 'live' | 'scan' | 'bal' | 'fwd'; empty means stop all. */
+
 function anaSolo(keep) {
   if (keep !== 'live' && LIVE_AN.on) {
     LIVE_AN.on = false;
@@ -19418,8 +19323,8 @@ function liveAnaToggle() {
   LIVE_AN.on = !LIVE_AN.on;
   liveAnaUI();
   if (LIVE_AN.on) {
-    anaSolo('live');        /* First stop scan / balance and erase their marks */
-    LIVE_AN.on = true;      /* anaSolo does not touch live, but confirm once more for safety */
+    anaSolo('live');        
+    LIVE_AN.on = true;      
     liveAnaUI();
     aiStandDown();
     bgThinkStop();
@@ -19435,7 +19340,7 @@ function liveAnaToggle() {
   }
 }
 
-/* Analysis points N = N distinct marks on the board + N routes on the right (1:1). Same convention as applyCandidates in the web app.js: gather by engine rank, dedupe by (x,y), skip placeholder stones; when this frame cannot fill N (very early frame / narrow candidate range), fill with points still on the board from the previous frame, never letting the same intersection appear twice or ranks have gaps. */
+
 function liveAnaPick(cs, n, prev) {
   var cap = Math.max(1, Math.min(8, Math.round(n || anaIp())));
   var seen = {}, out = [];
@@ -19452,14 +19357,14 @@ function liveAnaPick(cs, n, prev) {
   return out;
 }
 function liveAnaStrength(c) {
-  /* Ranks must match the **displayed score** at the row head (user requirement #1 >= #2 ...): key on the engine EVAL value (mate converted to 9900 + moves); fall back to win rate only when EVAL is missing. Do not sort by win rate instead - win rate is rounded to ten-thousandths and can occasionally invert by 1-4 points against the processed score. */
+  
   var v = evalNum(c && c.raw);
   if (!isNaN(v)) return v;
   if (c && typeof c.wr === 'number') return c.wr * 1000;
   return -1e9;
 }
 function liveAnaApply(res) {
-  /* After stopping / switching to scan, in-flight ticks from the previous round must not come back and write marks and routes. Otherwise analysis circles and a '#1 +M55' set suddenly appear next to scan squares, stacking two analyses on one board. */
+  
   if (!LIVE_AN.on || G.ana.kind === 'defend') return;
   var cs = ((res && res.candidates) || []).filter(function (c) {
     return c && c.x >= 0 && c.y >= 0 && !(G.board[c.y] && G.board[c.y][c.x]);
@@ -19469,16 +19374,14 @@ function liveAnaApply(res) {
              wrKnown: !!c.wrKnown,
              depth: c.depth || 0, rank: i, line: c.line || [] };
   });
-  /* Ranks and scores must be monotonic (#1 >= #2 ...): the host has already sorted by sortRootMoves, this is a second safety net so candidate tables from any source never put a lower score first. */
+  
   cs.sort(function (a, b) { return liveAnaStrength(b) - liveAnaStrength(a); });
   LIVE_AN.items = cs;
   LIVE_AN.picked = liveAnaPick(cs, anaIp(), LIVE_AN.picked);
   setPvLine((LIVE_AN.picked[0] && LIVE_AN.picked[0].line) || [], liveAnaSide());
-  /* Marks and routes use the same table - the old implementation used picked (trimmed by the win-rate-difference rule) for marks and items for routes, so with 'N points' the board had only 2 circles while the right side showed 3 routes. */
+  
   rtSet(LIVE_AN.picked, liveAnaSide());
-  // On the engine's final frame also write eval / best point back to the dashboard (the old code never wrote these two cells,
-  // so after analysis started, Eval stayed stuck on the previous AI move's score).
-  if (cs[0] && els.st_best) els.st_best.textContent = coordName(cs[0].x, cs[0].y);
+      if (cs[0] && els.st_best) els.st_best.textContent = coordName(cs[0].x, cs[0].y);
   if (cs[0]) dashEvalSet(cs[0].raw, liveAnaSide());
   if (LIVE_AN.picked.some(function (c) { return /^[+-]?M\d+$/i.test(String(c.ev)); }))
     LIVE_AN.mate = true;
@@ -19503,12 +19406,11 @@ function liveAnaRows() {
   renderAna(T('liveAnaRun').replace('{d}', String(LIVE_AN.depth || 0)), true);
 }
 
-/* ==== Routes: lay one PV line per candidate (modelled on gomocalc's bestline table) ==== Each row = rank / depth / win rate+score / the whole PV coordinate chain. Hovering a coordinate previews that line up to that move (translucent stones on the board); clicking once pins the preview (click again to cancel) so a search refresh does not wipe it. */
+
 var RT_DATA = { rows: [], pin: null, key: "" };
 function rtKeyOf(rows) {
   return rows.map(function (r) {
-    /* structure only (point + whole line): depth / score changes go through
-       rtPatchText so the DOM is never rebuilt mid-hover */
+    
     return r.coord[0] + "," + r.coord[1] + "/" +
       r.line.map(function (q) { return q[0] + "," + q[1]; }).join(" ");
   }).join("|");
@@ -19530,7 +19432,7 @@ function rtSet(cands, side) {
       side: side || curColor(),
     };
   });
-  /* When only a number (depth/score) changes, do not rebuild the DOM - otherwise live analysis re-lays out every 300 ms, wiping the preview at the moment of hover and jumping the scrollbar back to the top. */
+  
   var key = rtKeyOf(rows);
   var same = (key === RT_DATA.key) && els.rtList && els.rtList.querySelector('.rt-row');
   RT_DATA.rows = rows; RT_DATA.key = key; RT_DATA.mode = 'live';
@@ -19538,7 +19440,7 @@ function rtSet(cands, side) {
   if (same) { rtPatchText(); rtSelPaint(); }
   else rtRender();
 }
-/* Uniform route-row convention (zh/en from the same source, never mix 'depth / eval / score' in copy): #1 +389 d25 win 53.9% H8 I9 G7 ... - Score = engine eval (rt-s) - Depth = completed full round (rt-d, d prefix) - Win rate = viewpoint of that row's first move (rt-w, with a 'Win / win' label) */
+
 function rtWinTxt(r) {
   if (r.wr == null || isNaN(+r.wr)) return '';
   var pct = Math.round((+r.wr) * 1000) / 10;
@@ -19547,7 +19449,7 @@ function rtWinTxt(r) {
 function escA(s) {
   return escHtml(s == null ? '' : s).replace(/"/g, '&quot;');
 }
-/* Scores always carry a sign: prefix + for positive (raw numbers from scan analysis like 573 -> +573), keep +M53 / -M53 for mates */
+
 function rtEvTxt(ev) {
   var s = (ev == null) ? '' : String(ev).trim();
   if (!s) return '–';
@@ -19582,14 +19484,12 @@ function rtPatchText() {
     }
   }
 }
-/* Empty state: placeholder hint + convention note (score/depth/win rate) all centred inside the routes box; once any route appears (Analyze / scan / balance) the whole block is removed, routes start at the top, and no explanatory text remains outside the box. */
+
 function rtEmptyHtml() {
   return '<div class="rt-empty"><div class="rt-empty-msg">' + escHtml(T('rtEmpty')) +
     '</div><div class="rt-empty-lg">' + escHtml(T('rtLegend')) + '</div></div>';
 }
-/* Scan route list: one row per engine candidate, no cap (the engine's caution range
-   already bounds the set). Frames reorder candidates, but rows are reused by coordinate
-   and updated in place, so there is no full rebuild and no scroll jump. */
+
 function rtScanLineKey(r) {
   return r.line.map(function (q) { return q[0] + ',' + q[1]; }).join(' ');
 }
@@ -19682,7 +19582,7 @@ function rtSetScan(cells, side) {
     var k = r.coord[0] + ',' + r.coord[1];
     var el = existing[k] || rtMakeScanRow(r, ri);
     rtFillScanRow(el, r, ri, !existing[k]);
-    box.appendChild(el);          /* Reorder by engine rank (reusing nodes) */
+    box.appendChild(el);          
     live[k] = 1;
   });
   [].forEach.call(box.querySelectorAll('.rt-row'), function (el) {
@@ -19694,7 +19594,7 @@ function rtSetScan(cells, side) {
   rtSelPaint();
 }
 
-/* 2026-11-05 (user): balance points also lay related routes - two-point balance -> 2 routes, one point -> 1, row format identical to other routes (#1 score d win rate coordinate chain), mapped 1:1 to the balance marks on the board. Kept after stopping the balance search; wiped with rtClear on switching analysis / placing a stone / Clear Calculations. */
+
 function rtSetBal(rows) {
   rows = rows || [];
   if (!rows.length) { if (RT_DATA.mode === 'bal') rtClear(); return; }
@@ -19716,7 +19616,7 @@ function rtRender() {
   }
   var html = "";
   RT_DATA.rows.forEach(function (r, ri) {
-    /* Each row = a 'header' (rank / score / depth / win rate) + a route code box in the same style as the engine log. Uniform format: #1 +389 d25 win 53.9% H8 I9 G7 ... The rank always equals the array index; when an old point exits, the whole row is rebuilt as rtKeyOf changes, so no duplicate or empty rows. */
+    
     html += '<div class="rt-row" data-r="' + ri + '">' +
       rtHdrHtml(ri, r) +
       '<div class="rt-line pv-box">' + r.line.map(function (q, i) {
@@ -19758,7 +19658,7 @@ function rtApplyPin() {
     side: r.side,
   };
 }
-/* Double-clicking any move in a route = play that line up to that move (gomocalc's double-click behaviour): first stop the running analysis / scan, then place each move for real; review / routes refresh along with it. */
+
 function rtCommit(ri, i) {
   var r = RT_DATA.rows[ri];
   if (!r || !r.line || i < 0 || i >= r.line.length) return;
@@ -19804,7 +19704,7 @@ function rtBind(box) {
     rtSelPaint();
     paint();
   });
-  /* Double-click: play this route up to move i (gomocalc's 'double-click a route to set the position') */
+  
   box.addEventListener("dblclick", function (e) {
     var t = e.target && e.target.closest ? e.target.closest(".rt-mv") : null;
     if (!t) return;
@@ -19812,12 +19712,12 @@ function rtBind(box) {
     rtCommit(+t.getAttribute("data-r"), +t.getAttribute("data-i"));
   });
 }
-/* ==== Route box scroll isolation ==== While the pointer is inside the Routes box, the wheel scrolls only inside it; even at the top/bottom boundary the outer card does not move. Only after accumulating 5 more wheel notches in the same direction (trackpads map to equivalent scroll amount) is that hand's scrolling handed to the outer scrollable container and the counter cleared; reverse direction likewise. When the box content is too short to scroll, the outer container is not intercepted. Gesture timeout 320 ms: inertial trackpad scrolling delivers wheel events continuously, so after handoff the outer scroll continues smoothly. */
+
 function rtWheelUnits(e) {
   var dy = e.deltaY || 0;
-  if (e.deltaMode === 1) return dy / 3;      /* Row: one notch ~= 3 rows */
-  if (e.deltaMode === 2) return dy;          /* Page: one page ~= one notch */
-  return dy / 100;                           /* Chromium mouse one click = 100 px */
+  if (e.deltaMode === 1) return dy / 3;      
+  if (e.deltaMode === 2) return dy;          
+  return dy / 100;                           
 }
 function rtWheelDeltaPx(e, units) {
   if (e.deltaMode === 0) return e.deltaY || 0;
@@ -19845,7 +19745,7 @@ function rtWheelIsolate() {
     if (!units) return;
     var dir = units > 0 ? 1 : -1;
     var maxTop = list.scrollHeight - list.clientHeight;
-    /* Content too short to scroll: do not intercept at all, pass to outer (matching 'do not intercept outer') */
+    
     if (maxTop <= 1) { ctx.dir = 0; ctx.acc = 0; ctx.hand = false; return; }
     var now = Date.now();
     var atBottom = list.scrollTop >= maxTop - 1;
@@ -19853,13 +19753,13 @@ function rtWheelIsolate() {
     var boundary = (dir > 0 && atBottom) || (dir < 0 && atTop);
     var px = rtWheelDeltaPx(e, units);
     if (!boundary) {
-      /* Box scrollable: intercept the native scroll chain, move only inside, so one event does not pass leftover delta to the outer */
+      
       e.preventDefault();
       list.scrollTop += px;
       ctx.dir = 0; ctx.acc = 0; ctx.hand = false; ctx.t = now;
       return;
     }
-    /* At boundary: if direction changed, restart; inertial continuation within the same gesture (<320 ms) passes straight through */
+    
     if (dir !== ctx.dir) { ctx.dir = dir; ctx.acc = 0; ctx.hand = false; }
     if (ctx.hand && now - ctx.t < 320) {
       e.preventDefault();
@@ -19872,12 +19772,12 @@ function rtWheelIsolate() {
     ctx.t = now;
     var add = Math.abs(units);
     if (ctx.acc + add < 5) {
-      /* Fewer than 5 notches: only record, outer never moves */
+      
       ctx.acc += add;
       e.preventDefault();
       return;
     }
-    /* 5 notches accumulated: hand off to outer, reset the counter */
+    
     ctx.acc = 0;
     ctx.hand = true;
     e.preventDefault();
@@ -19887,9 +19787,7 @@ function rtWheelIsolate() {
 }
 function liveAnaStart() {
   if (!LIVE_AN.on) return;
-  // While the AI thinks (G.busy) the engine is exclusively owned by that ask, analysis starts later;
-  // otherwise they compete and the AI's search is repeatedly interrupted, getting shallower each time.
-  if (G.busy) { liveAnaScheduleRetry(220); return; }
+      if (G.busy) { liveAnaScheduleRetry(220); return; }
   if (!liveAnaWanted()) return;
   var gen = ++LIVE_AN.gen;
   liveAnaStopJob();
@@ -19914,10 +19812,7 @@ function liveAnaStart() {
   }, function (res) {
     ended = true;
     if (gen !== LIVE_AN.gen) return;
-    // 'After evaluation, placing a stone made evaluation fail again' (user report): the host now runs live in
-    // unlimited-time analysis mode, normally ending only on stop / a move preemption; but if the engine still finishes on its own
-    // (old weights / abnormal ack), also draw this frame's terminal result so the dashboard is not left blank.
-    try {
+                try {
       if (res && res.candidates && res.candidates.length &&
           G.moves.length === mvN && LIVE_AN.key === liveAnaKeyNow()) liveAnaApply(res);
     } catch (eLE0) {}
@@ -19970,9 +19865,7 @@ function liveAnaTouch(restartMs) {
 }
 
 function liveAnaBoardChanged() {
-  // Position changed = all previous round's live stats / eval score are invalid. The old code only restarted the job without deleting the lane,
-  // so until the new job's first tick (a deep iteration may be silent for tens of seconds) the UI stayed on the previous move's numbers.
-  if (LIVE_AN.on || LIVE_AN.frozen) {
+      if (LIVE_AN.on || LIVE_AN.frozen) {
     LIVE_AN.t0 = 0; LIVE_AN.key = '';
     LIVE_AN.cid = liveAnaCidNow();
     liveDashReset();
@@ -19998,11 +19891,7 @@ function bgThinkYield() {
 function bgThinkHintSync() {
   var h = els.t_bgThinkHint;
   if (!h) return;
-  // Screenshot: the hint became 'A calculation is running, auto-paused · A calculation is running, auto-paused':
-  // the old logic treated the DOM's current text as the base - if hint had already been rewritten to the tag on first sync,
-  // a later applyLang() removed data-base, and the next beat treated the tag as the base,
-  // so the tag was concatenated twice. The base must always come from the i18n original, never be inferred from the DOM.
-  var base = T('bgThinkHint') || '';
+          var base = T('bgThinkHint') || '';
   if (h.getAttribute('data-base') !== base) h.setAttribute('data-base', base);
   var why = bgThinkBusyBy();
   var tag = '';
@@ -20052,12 +19941,6 @@ function bgThinkKick(ms) {
   BG_AN.key = key;
   bgThinkSchedule(ms == null ? 200 : ms);
 }
-// ★★ 2026-12-06 (user request: pre-search the opponent's reply between moves in the trainer): while a human thinks the engine used to be idle
-// (or spinning on the same root in pondering). Here it searches the next position outright:
-// our move just played plus the opponent's most likely reply (the second point of the last PV).
-// If the opponent really plays that, the real search starts with the whole subtree already there, so its starting depth goes from d-1 to d (measured +1 to +2 plies);
-// a different reply is not a loss either -- the most common branches stay warm in the table, and it is the same table, never cleared.
-// It only takes the idle gap: any real request supersedes it (analyze() calls bgThinkStop first).
 var BG_PONDER_MIN_MS = 800;
 function bgPredictedReply() {
   var st = G.lastStat;
@@ -20073,8 +19956,7 @@ function bgPredictedReply() {
 function bgThinkStart() {
   if (!bgThinkWanted()) return;
   var key = bgThinkKeyNow();
-  if (BG_AN.done === key) return;        // This position has already been pre-searched; do not spin on it again
-  var rep = bgPredictedReply();
+  if (BG_AN.done === key) return;          var rep = bgPredictedReply();
   if (!rep) return;
   var budget = aiTurnBudget();
   if (budget < BG_PONDER_MIN_MS) return;
@@ -20089,8 +19971,7 @@ function bgThinkStart() {
           { board: b2, exclusive: true, noPonder: true })
     .catch(function () {})
     .then(function () {
-      // The result is only a by-product: what matters is the transposition table. If the position has already changed, do nothing.
-      if (BG_AN.ponder === id && BG_AN.key === mine) BG_AN.handle = null;
+            if (BG_AN.ponder === id && BG_AN.key === mine) BG_AN.handle = null;
     });
 }
 
@@ -20131,8 +20012,6 @@ function sideByCount() {
   return bn > wn ? 2 : 1;
 }
 
-function streamWindowMs() { return Math.round(Math.max(4000, (S.turnMs || 2000) * 4.5)); }
-function streamGapMs() { return 120; }
 
 var VCX_BUDGET = 600000;
 
@@ -20399,11 +20278,6 @@ function vcxFused4(pats) {
   return VCX_P4_NONE;
 }
 
-// Renju forbidden-move test (Black only): '' legal, 'overline' overline, '44' double four, '33' double three.
-// (x,y) must be empty; the rest of b is the current position. Rules per RIF Renju 9.2/9.3:
-// - five first: a move that also makes five is not a double three or double four (an overline is not a five);
-// - double three = two or more open threes, each of which can become an open four with one legal move (forbidden points excluded recursively).
-// Review uses this to tell whether a Black move is forbidden and award White the win, instead of giving an illegal position to the engine.
 function renjuForbidKind(b, x, y) {
   var VCXDIR = [[1, 0], [0, 1], [1, 1], [1, -1]];
   b[y][x] = 1;
@@ -21190,8 +21064,7 @@ async function fwdRun() {
       msg.textContent = T('fwdRunning').replace('{k}', String(step + 1));
     }
     var r = null, c = null;
-    // Black is caught dead: stop asking Rapfi for a Black reply (the position crashes the engine)
-    if (!quick.length && cc === 1 && renjuForcedLoss(b, 1)) break;
+        if (!quick.length && cc === 1 && renjuForcedLoss(b, 1)) break;
     if (!quick.length) {
 
       var firstDeep = (step === 0);
@@ -21337,18 +21210,6 @@ function fwdCommit() {
 
 }
 
-function anaStop() {
-  G.ana.gen++;
-  anaLiveStop();
-  if (G.ana.defTimer) { clearTimeout(G.ana.defTimer); G.ana.defTimer = null; }
-  G.ana.defWinUntil = 0; G.ana.defRefining = false;
-  G.ana.busy = false; G.ana.kind = '';
-
-  if (G.ana.deferTmr) { clearTimeout(G.ana.deferTmr); G.ana.deferTmr = null; }
-  anaMark(null);
-  renderAna(T('anStopped'));
-  paint();
-}
 
 async function anaNbest() {
   if (!anaGuard(0)) return;
@@ -21391,22 +21252,6 @@ var BAL_OPEN_TJ = [
   [[7, 7], [7, 8], [8, 6]],
   [[7, 7], [7, 8], [9, 5]],
 ];
-function balClosestToZero(cands, nearC, nearR) {
-  if (!cands || !cands.length) return null;
-  var scope = cands;
-  if (nearR > 0 && nearC >= 0) {
-    var near = cands.filter(function (c) {
-      return Math.max(Math.abs(c.x - nearC), Math.abs(c.y - nearC)) <= nearR;
-    });
-    if (near.length) scope = near;
-  }
-  var best = null, bv = Infinity;
-  scope.forEach(function (c) {
-    var v = evalNum(c.eval);
-    if (!isNaN(v) && Math.abs(v) < bv) { bv = Math.abs(v); best = c; }
-  });
-  return best || scope[0];
-}
 
 function balLegalAt(board, x, y, side) {
   if (!board[y] || board[y][x]) return false;
@@ -21492,18 +21337,6 @@ function balDoneMsg(n, names, ev) {
   return base + T('anBalEval').replace('{v}', String(Math.abs(Math.round(+ev))));
 }
 
-function balOpenHintTxt() {
-  if (G.moves.length > 3) return '';
-  var pool = T('anBalOpenHints');
-  if (!pool || !pool.length || typeof pool === 'string') return '';
-  var left = pool.slice();
-  var n = Math.min(left.length, 1 + Math.floor(Math.random() * 2));
-  var out = [];
-  for (var i = 0; i < n && left.length; i++) {
-    out.push(left.splice(Math.floor(Math.random() * left.length), 1)[0]);
-  }
-  return '\n　※ ' + out.join('\n　※ ');
-}
 
 // ---- balance points: one uninterrupted balance search, picks live on the board ----------------
 // Rapfi's YXBALANCETWO is a search, not a "compute N times" API: with a long INFO TIMEOUT_TURN it
@@ -21516,7 +21349,7 @@ var BAL = { on: false, job: null, acc: [], cur: [], need: 2, depth: 0, t0: 0,
             logT: 0, logD: -1, fails: 0, stageT: 0, lastPaint: 0, watch: 0,
             lastEv: null, lastWr: null, lastEvRaw: '', curLine: null };
 
-/* 2026-11-05 (user): point count is no longer a separate big button / drop-down but the right half of the same segmented control as Balance: clicking cycles 1 point -> 2 points -> 1 point, the label shows the current value (1 pt / 2 pt), disabled while the balance search runs. Convention matches the old version: an empty board still gets the official 3-move balance opening, regardless of the point count. */
+
 var BAL_POINT_N = (function () {
   try { var v = parseInt(localStorage.getItem('gb_bal_point_n') || '2', 10); return (v === 1) ? 1 : 2; }
   catch (e) { return 2; }
@@ -21642,17 +21475,16 @@ function balOnTick(res, gen, bv) {
   if (G.moves.length !== bv) { balLiveStop(); return; }
   var d = (res && res.depth) || 0;
   if (d > BAL.depth) { BAL.depth = d; BAL.stageT = Date.now(); }
-  /* A balance pick's score is the 'evaluation after playing this one / these two moves' (closer to 0 = more balanced, see gomocalc), so the whole group of marks shares one live score; the ring shows it plus the win rate converted from it. */
+  
   var c0b = (res && res.candidates && res.candidates[0]) || null;
   if (c0b) {
-    /* 2026-11-05 (user): mapRes normalises eval to a **string** ('+18' / '-M3'); the old code only accepted typeof === 'number', so it never assigned and the ring showed only 50%. Now numbers are parsed by evalNum (same convention as routes / dashboard) and the raw text is kept for the M mate format. */
+    
     if (typeof c0b.eval === 'string' && c0b.eval) BAL.lastEvRaw = c0b.eval;
     var evn = evalNum(c0b.eval);
     if (!isNaN(evn)) BAL.lastEv = evn;
-    // Only overwrite when the engine actually gave WINRATE; mapRes's 0.5 fallback is not a real win rate
-    if (c0b.wrKnown && typeof c0b.winrate === 'number') BAL.lastWr = c0b.winrate;
+        if (c0b.wrKnown && typeof c0b.winrate === 'number') BAL.lastWr = c0b.winrate;
   }
-  /* Routes use the engine's full BESTLINE (first move + opponent's balance reply + subsequent PV); balance routes and board marks share a source, see balSetMarks -> rtSetBal. */
+  
   if (c0b && c0b.line && c0b.line.length)
     BAL.curLine = c0b.line.map(function (q) { return [q[0] | 0, q[1] | 0]; });
   var pr = balPairOf(res);
@@ -21802,7 +21634,7 @@ function balToggle() {
       paint();
       return;
     }
-    /* 2026-11-11 (user): clicking again = stop only, **do not auto-place**. Marks stay for Black and White separately; when the user plays to a marked spot that mark disappears immediately while the other stays, all matched clears both; undo restores the corresponding mark (visibility computed live from the board, no subtraction counters). */
+    
     balSetMarks(picks);
     G.ana.kind = 'bal';                // static marks stay alive across ordinary moves
     paint();
@@ -21811,9 +21643,7 @@ function balToggle() {
     return;
   }
   if (!anaGuard(0)) return;
-  // The balance search takes the main engine exclusively: stop review / batch jobs first, so the first version is not displaced by the next game,
-  // leaving a bare move-number marker with no win rate or score.
-  if (BATCH.running && !BATCH.pause) batchPauseForManual();
+      if (BATCH.running && !BATCH.pause) batchPauseForManual();
   if (RVA_JOB) { try { rvaJobStopAll(); } catch (eJB) {} }
   else { try { rvaJobCancelQueueOnly(); } catch (eJQ) {} }
   anaSolo('bal');
@@ -21821,8 +21651,7 @@ function balToggle() {
   BAL.on = true; BAL.acc = []; BAL.cur = []; BAL.depth = 0; BAL.curLine = null;
   BAL.lastEv = null; BAL.lastWr = null; BAL.lastEvRaw = '';
   BAL.t0 = Date.now(); BAL.logT = 0; BAL.logD = -1; BAL.fails = 0; BAL.lastPaint = 0;
-  // 2026-11-04 (user): Balance gives only 1 point / 2 points (empty board still gets the official opening's 3 moves)
-  BAL.need = !G.moves.length ? 3 : Math.max(1, Math.min(2, balPN()));
+    BAL.need = !G.moves.length ? 3 : Math.max(1, Math.min(2, balPN()));
   var gen = ++G.ana.gen;
   if (els.btn_an_baln) els.btn_an_baln.disabled = true;
   G.ana.busy = true; G.ana.kind = 'bal';
@@ -21838,7 +21667,7 @@ function balToggle() {
 function balSetMarks(arr) {
   var WHITE_DISC = 'rgba(70,190,255,.95)';
   G.ana.balBase = G.moves.length;   // these marks belong to THIS board state
-  /* Each balance pick is a ring: index on top, win rate in the upper half and the engine score in the lower half - the same reading order as the web calculator. 2026-11-05 (user): the paired points each show **their own pair's** values (web applyBalance convention): even point = current mover's viewpoint, odd point = opponent's (win rate 1-wr, score negated); scores keep the engine's raw text and mates keep M format (+M3 / -M3). */
+  
   var raw = (typeof BAL.lastEvRaw === 'string' && BAL.lastEvRaw) ? BAL.lastEvRaw : '';
   var baseEv = (typeof BAL.lastEv === 'number') ? BAL.lastEv : null;
   var baseWr = (typeof BAL.lastWr === 'number') ? BAL.lastWr : null;
@@ -21870,7 +21699,7 @@ function balSetMarks(arr) {
     return { i: i, badge: m.seq, coord: coordName(m.x, m.y), eval: '', pv: '', tier: -1,
              col: m.color === 'b' ? null : WHITE_DISC };
   });
-  /* 2026-11-05 (user): balance points also lay related routes - mapped 1:1 to the marks above (2 points -> 2 routes, 1 point -> 1). The first point carries the whole line returned by the paired search (first move + opponent's balance reply), the rest carry only their own coordinate; score / win rate use the same convention as the marks (viewpoint of that row's first move), so numbers on both sides match point by point. */
+  
   var rrows = arr.map(function (m, i) {
     var line = (i === 0 && line0) ? line0.slice() : [[m.x, m.y]];
     return {
@@ -21922,7 +21751,7 @@ function wireAnalysis() {
 
   balUI();
   balPNLabel();
-  /* Point-count right half: clicking cycles 1 pt -> 2 pts -> 1 pt (no separate big button); disabled during search by balUI */
+  
   if (els.btn_an_baln) els.btn_an_baln.onclick = function () {
     if (BAL && BAL.on) return;
     var n = (BAL_POINT_N === 1) ? 2 : 1;
@@ -22053,8 +21882,7 @@ function buildSelects() {
   renderSysInfo();
   var maxT = Math.max(1, host.threadsMax || 1);
   //     t=10 2879K nps / d22  ·  t=12 3567K / d29  ·  t=14~16 4.0M+ / d30
-  // 10 s: T4 depth 23 / 0.73M vs T14 depth 22 / 2.36M
-  var physC = Math.max(0, host.physCores | 0);
+    var physC = Math.max(0, host.physCores | 0);
   var lowCores = (physC > 1) ? (S.cores < physC) : (S.cores >= 10 && S.cores <= 12);
   if (lowCores && maxT > S.cores && !migFlag('threadsTopo4')) {
     var _oldCores = S.cores;
@@ -22086,10 +21914,7 @@ function buildSelects() {
     els.coresHint.textContent = T('coresHint')
       .replace('{n}', String(host.cpu || 0)).replace('{m}', String(maxT));
 
-  // Measured 2026-11-05: with 8 threads + mix9svq, 512 MB hash is actually the most accurate - same position, same 30 s:
-  // 512 MB completed depth 31 (wrapped up at 28.1 s), 1024/1536 MB only reached 24-28 ply with more nodes.
-  // So default to 512 MB and one-time migrate the legacy leftover 'auto-upgrade to 1024' and larger values.
-  var memMB = host.memMB | 0;
+        var memMB = host.memMB | 0;
   var maxH = 4096;
   var hs = [128, 256, 512, 1024, 1536, 2048, 2560, 3072, 3584, 4096];
 
@@ -22101,8 +21926,7 @@ function buildSelects() {
     var byRes = Math.max(0, memMB - 2048);
     capMB = Math.min(maxH, byPct, byRes);
   }
-  // Older builds forced 1024 down to 512 and values below 2048 up to 2048; here only the 'old default' is rolled back once.
-  if (!migFlag('hashTuned512') && S.hashMB > 512 && S.hashMB <= capMB) {
+    if (!migFlag('hashTuned512') && S.hashMB > 512 && S.hashMB <= capMB) {
     S.hashMB = 512;
     enginePrefSet(S.cores, S.hashMB);
     save();
@@ -22170,9 +21994,7 @@ function buildSelects() {
     selSyncCustom(els.sel_maxDepth, mdNow, function (x) { return String(x); });
   }
   if (els.inp_maxDepth) els.inp_maxDepth.value = mdNow ? String(mdNow) : '';
-  // Finalised 2026-10-30 (user): 16 / 64 / 128 / 256 / 512 / 768 / 1024 M, 0 = unlimited;
-  // the input box accepts 0.1~4096.0 M, default unlimited.
-  var MN_OPTS = [0, 16000000, 64000000, 128000000, 256000000, 512000000, 768000000, 1024000000];
+      var MN_OPTS = [0, 16000000, 64000000, 128000000, 256000000, 512000000, 768000000, 1024000000];
   var mnNow = S.maxNodes;
   if (!(mnNow === 0 || (mnNow >= 100000 && mnNow <= 4096000000))) mnNow = 0;
   S.maxNodes = mnNow;
@@ -22214,29 +22036,24 @@ function boot() {
 
   // Move numbers are the default now, so switch existing profiles on once.
   if (!migFlag('showNumOn')) { S.showNum = true; try { save(); } catch (eSN) {} }
-  // First launch should show only the Engine Dashboard card by default (user decision):
-  // an older config forced the setup / analysis cards open; converge once here to show only the engine dashboard.
-  if (!migFlag('cardsEngineOnly')) {
+      if (!migFlag('cardsEngineOnly')) {
     try {
       var cv0 = cardVis();
       cv0.engine = 1; cv0.setup = 0; cv0.analysis = 0;
       save();
     } catch (eCV) {}
   }
-  // 2026-11-04 (user): Coach View was removed entirely in 4.51 (button removed from the card), S.coach is always false
-  // - even if an old config had it on, the square heat layer is never drawn on the board again.
-  S.coach = false;
+      S.coach = false;
 
   if (!G.board) G.board = newBoard();
   enginePrefEnsure();    // seed the engine key from legacy saves (one-time)
   enginePrefApplyToS();  // threads/hash: the engine key is the source of truth
   prefsApplyToS();       // remaining global prefs as fallback
   try { applyFontVars(); } catch (eFontBoot) {}
+  syncAppHeaderVar();
   initPanels();
   applyLayout();
-  // ★ 2026-12-07 (user): the trainer's fourth card, history and batch -- initialise the same batch panel,
-  // but mark it as the trainer version: drop the batch analysis, the trainer history, the state chips and the analysis menu items.
-  if (!RVA_MODE && rvaEl('rvaBatchP')) {
+      if (!RVA_MODE && rvaEl('rvaBatchP')) {
     try { BATCH.trainerCard = true; rvaBatchInit(); batchRender(); } catch (eHist) {}
   }
   try { applyFontPrefs(); layoutBoard(); } catch (eFontBoot2) {}
@@ -22293,6 +22110,14 @@ function boot() {
       }
       addRecord(rec);
       renderDrawer();
+                  if (!RVA_MODE && HOST) {
+        try {
+          var rsg = sgfOfMoves(G.moves, S.rule, 'Meter Gomoku');
+          tellHost({ type: 'saveSgf', map: true, quiet: true, onlyMap: true,
+                     name: 'Trainer-' + batchNowName() + '.sgf', data: rsg, rule: (+S.rule || 0) });
+          setTimeout(function () { try { batchSyncTrainerHist(); } catch (eTH) {} }, 260);
+        } catch (eRSG) {}
+      }
     }
 
     var restartSpam = noteRestartSpam();
@@ -22337,10 +22162,8 @@ function boot() {
       els.shiftPop.hidden = true;
     }
   });
-  footPopsWatch();   // Pop-up open/close -> other in-row keys hide + re-layout the key row
-
-  // Review key: directly launch the companion Review Analysis program (separate exe / separate engine process)
-  els.btn_review.onclick = function () { tellHost({ type: 'openReviewApp' }); };
+  footPopsWatch();   
+    els.btn_review.onclick = function () { tellHost({ type: 'openReviewApp' }); };
 
   function linkVisMutex() {  }
   if (els.btn_link) els.btn_link.onclick = function () { tellHost({ type: 'openLink' }); };
@@ -22669,11 +22492,7 @@ function boot() {
     else { bgThinkStop(); bgThinkHaltEngine(); }
   };
 
-  // Dynamic Time in the main window's Game Setup did not respond (user report):
-  // the Settings window wired #btn_dynTime in wireSetSetup, the main window wired only btn_bgThink -
-  // the same switch was 'dead' in the main window (clicking did not change S.dynTime). Add the main-window binding here;
-  // save() broadcasts mainSync and the Settings window follows automatically.
-  if (els.btn_dynTime) els.btn_dynTime.onclick = function () {
+          if (els.btn_dynTime) els.btn_dynTime.onclick = function () {
     S.dynTime = (S.dynTime === false);
     save();
     syncSetSetup();
@@ -22689,6 +22508,7 @@ function boot() {
   els.sel_rule.value = String(S.rule);
   if (els.chk_coach) els.chk_coach.checked = !!S.coach;
   els.chk_num.checked = !!S.showNum;
+  if (els.chk_stoneSound) els.chk_stoneSound.checked = S.stoneSound !== 'off';
   if (els.chk_log) els.chk_log.checked = S.logOn !== false;
   if (els.chk_code) els.chk_code.checked = S.codeOn !== false;
   if (els.chk_coord) els.chk_coord.checked = S.coordOn !== false;
@@ -22711,9 +22531,7 @@ function boot() {
   syncSideUI();
   restoreGame();
 
-  // Shortcuts: Ctrl+C / Ctrl+V copy/paste a position; N clear board; A/Left back 1; D/Right forward 1;
-  // W/Up forward 5; S/Down back 5; Q rotate CCW 90; E rotate CW 90; Z move numbers; X coordinates; C analysis data; Space start/pause analysis
-  document.addEventListener('keydown', function (e) {
+      document.addEventListener('keydown', function (e) {
     if (RVA_MODE || RVC_MODE) return;
     var tg = e.target;
     if (tg && /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
@@ -22798,8 +22616,7 @@ function boot() {
       tellHostDefer = true;
       try { onHostMsg(ev); } finally { tellHostDefer = false; }
     });
-    // At startup read back the host's atomically-written micro-state; apply it only if newer than localStorage.
-    try { tellHost({ type: 'stateLoad' }); } catch (eSL) {}
+        try { tellHost({ type: 'stateLoad' }); } catch (eSL) {}
   } else {
     buildSelects();
   }
@@ -22809,20 +22626,16 @@ function boot() {
 
     // the settings window pushed a patch through the host relay
     if (m.type === 'setSync') { try { setPatchApply(m.patch || null); } catch (eSS) {} return; }
-    // Host-read micro-state (the atomically written copy). Apply only if newer than the page's current state,
-    // otherwise stones the user placed after boot would be overwritten by an old snapshot.
-    if (m.type === 'stateLoaded') {
+            if (m.type === 'stateLoaded') {
       try { if (window.__gbApplyState) window.__gbApplyState(m.data); } catch (eSt) {}
       return;
     }
     if (m.type === 'openFile') {
-      // Dropped on the exe icon or started with a file path: the host reads the file and hands it to the page
-      var ofCode = codeFromFileText(m.name || '', m.text || '');
+            var ofCode = codeFromFileText(m.name || '', m.text || '');
       if (ofCode) applyCodeText(ofCode); else setStat(null, T('posImportBad'));
       return;
     }
-    // Thread benchmark results also go to the main window: if the Settings window is closed midway, the result still lands and applies
-    if (m.type === 'engineOut' || m.type === 'engineAck' || m.type === 'engineAsk') {
+        if (m.type === 'engineOut' || m.type === 'engineAck' || m.type === 'engineAsk') {
       try { LocalAI.relay(m); } catch (e) {}
       return;
     }
@@ -22912,8 +22725,7 @@ function boot() {
       if (!clipTxt.trim()) {
         setStat(null, T('clipEmpty'));
       } else if (!clipMoves || !clipMoves.length) {
-        // Invalid position code: do not change the board, only show a hint in the engine dashboard's log box
-        setStat(null, T('codePasteBad'));
+                setStat(null, T('codePasteBad'));
       } else {
         applyCodeText(clipTxt);
         setStat(null, T('codePasted').replace('{n}', clipMoves.length));
@@ -22986,19 +22798,14 @@ function boot() {
     if (spt) setPatchApply(spt, false, true);   // appearance comes from the stored snapshot
   } catch (eSP) {}
 
-  // No multiple logos / blank fill on startup (user request):
-  // Host mode: the page loads behind a native splash. As soon as boot finishes remove the #boot mask so the first frame is the final UI;
-  // once the page's first frame is really composited send painted, and only then does the host start removing the native overlay - so the screen shows
-  // only two states, 'one branded splash -> complete UI', with no second logo or theme-colour blank.
-  bootDone();
+          bootDone();
   if (HOST) {
     window.__gbReadySent = true;
     window.chrome.webview.postMessage({ type: 'ready', theme: themeKey(), bg: pageBgHex(), lang: S.lang });
     var _gbPainted = function () {
       try { window.chrome.webview.postMessage({ type: 'painted' }); } catch (eP2) {}
     };
-    // Double rAF: before the first rAF the first frame is not committed, before the second it has been drawn => report painted then.
-    if (window.requestAnimationFrame)
+        if (window.requestAnimationFrame)
       requestAnimationFrame(function () { requestAnimationFrame(function () { setTimeout(_gbPainted, 0); }); });
     else setTimeout(_gbPainted, 120);
   }
@@ -23013,9 +22820,7 @@ function boot() {
 function bootDone() {
   var b = document.getElementById('boot');
   if (!b) return;
-  // Host mode: the page is already hidden behind a native splash, so remove the boot mask directly (no 260 ms fade),
-  // making it impossible to see a second logo when the host shows the WebView.
-  if (HOST) { if (b.parentNode) b.parentNode.removeChild(b); return; }
+      if (HOST) { if (b.parentNode) b.parentNode.removeChild(b); return; }
   b.classList.add('off');
   setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 260);
 }
@@ -23030,20 +22835,6 @@ function maybeAi() {
   if (isAiColor(curColor())) aiMove();
 }
 
-function maybeAiForce() {
-  if (RV_MODE || S.mode !== 'pve' || S.paused || G.review || G.over) return;
-  if (G.sideSettle) return;
-  var nb = 0, nw = 0;
-  (G.moves || []).forEach(function (mv) {
-    if (!mv || mv.length < 3) return;
-    if (mv[2] === 1) ++nb; else if (mv[2] === 2) ++nw;
-  });
-  var turn = (nb <= nw) ? 1 : 2;
-  var bakB = S.aiB, bakW = S.aiW;
-  if (turn === 1) S.aiB = true; else S.aiW = true;
-  aiMove();
-  S.aiB = bakB; S.aiW = bakW;
-}
 
 function linkBoardFp(bd) {
   var s = '';
@@ -23051,13 +22842,6 @@ function linkBoardFp(bd) {
   return s;
 }
 
-function linkSideToMove(bd) {
-  var bn = 0, wn = 0;
-  for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
-    if (bd[y][x] === 1) bn++; else if (bd[y][x] === 2) wn++;
-  }
-  return (bn <= wn) ? 1 : 2;
-}
 
 function linkSay(stZh, stEn, bestCoord) {
   try { tellHost({ type: 'linkStats', st: lkL(stZh, stEn), best: bestCoord || '' }); } catch (e) {}
@@ -23074,11 +22858,6 @@ function linkDropCell(bd, x, y, force) {
 }
 
 var AD_WAITING = false, AD_RETRY_USED = false, AD_REAL_USED = false, AD_FAIL = 0, AD_TIMER = null;
-function adConfirmDrop() {
-  if (AD_TIMER) { clearTimeout(AD_TIMER); AD_TIMER = null; }
-  if (!AD_WAITING) return;
-  AD_WAITING = false; AD_RETRY_USED = false; AD_REAL_USED = false; AD_FAIL = 0;
-}
 function adFireAt(x, y, fp, force, real) {
   AD_WAITING = true;
   AD_RETRY_USED = !!force;
@@ -23194,33 +22973,22 @@ function scheduleEngineRetry() {
 }
 
 // ---- global font preferences ----------------------------------------------------------------
-// Maximising should not enlarge fonts and sections; added a Font page in Settings (user request):
-// the old fitFont() computed 12-20 px from window size, enlarging the whole UI 1.5x on maximise. The root font size is now fixed,
-// decided only by the Font Size three tiers; the board still scales to available area, cards / fonts no longer grow with the window.
 var FONT_LEVEL_PX = { small: 12.5, normal: 13.5, large: 14.8 };
 var FONT_NUM_SCALE = { small: 0.38, normal: 0.43, large: 0.50 };
 var FONT_UI_DEFAULT = '"Source Han Sans SC","Source Han Sans CN","Noto Sans SC","思源黑体","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif';
 var FONT_NUM_DEFAULT = '"Source Han Serif SC","Noto Serif SC","Noto Serif CJK SC","思源宋体","SimSun",serif';
-// Weight / italic / stone style (realistic = radial-gradient highlight, flat = the system's original solid-colour stones)
 var FONT_WEIGHTS = [300, 400, 500, 700, 900];
 var FONT_WEIGHT_DEFAULT = 400;
-var FONT_NUM_WEIGHT_DEFAULT = 700;   // Consistent with the 5-tier slider: legacy 600 normalises to Bold 700
-var STONE_STYLE_DEFAULT = 'real';
-// Stone 'Flat' selection had no effect (user report):
-// the normalisation whitelist missed 'flat', so a saved flat fell back to 'real' as an illegal value,
-// making Flat always render as realistic. All three legal values must be funnelled through this one place.
+var FONT_NUM_WEIGHT_DEFAULT = 700;   var STONE_STYLE_DEFAULT = 'real';
 function stoneStyleOf(v) {
   return (v === 'flat' || v === 'jade' || v === 'real') ? v : STONE_STYLE_DEFAULT;
 }
 
 function fontWeightNum(v, dflt) {
   var n = Math.round(+v);
-  // 600 was the legacy stone default; the slider has only 5 tiers (300/400/500/700/900), so the old value maps to 700.
-  if (n === 600) return 700;
+    if (n === 600) return 700;
   return (FONT_WEIGHTS.indexOf(n) >= 0) ? n : dflt;
 }
-// Strip wrapping quotes from font names before saving: old builds stored "Source Han Serif SC" (with quotes) directly,
-// which does not match bare names in the new list -> duplicate rows / wrong selected row.
 function cleanFontName(v) {
   return String(v || '').replace(/[\\"']/g, '').trim();
 }
@@ -23255,17 +23023,11 @@ function fontRootPx() {
   var f = fontCfg();
   return FONT_LEVEL_PX[f.size] || FONT_LEVEL_PX.normal;
 }
-// Only change root font size / CSS variables / stone draw params, do not trigger board and curve repaint: each window calls it during boot,
-// then applyFontPrefs() does one full redraw once DOM and canvas are ready.
 function applyFontVars() {
   var f = fontCfg();
   document.documentElement.style.fontSize = (FONT_LEVEL_PX[f.size] || FONT_LEVEL_PX.normal) + 'px';
   var uiFam = fontFamilyCss(f.ui, FONT_UI_DEFAULT);
-  // Hint text did not use the selected font (user report):
-  // the old code spliced 'inherit' into the font family list as if it were a family, giving 'User font', inherit - not a valid
-  // font-family, so the whole declaration was discarded by the browser and hints stayed on the default font. The fallback must be a
-  // real font list (using the UI font as fallback), not a CSS keyword.
-  var logFam = f.log ? fontFamilyCss(f.log, FONT_UI_DEFAULT) : uiFam;
+          var logFam = f.log ? fontFamilyCss(f.log, FONT_UI_DEFAULT) : uiFam;
   var bs = document.body.style;
   bs.setProperty('--font', uiFam);
   bs.setProperty('--fontweight', String(f.uiWeight));
@@ -23279,8 +23041,17 @@ function applyFontVars() {
   NUM_ITALIC = !!f.numItalic;
   STONE_STYLE = stoneStyleOf(f.stone);
 }
+function syncAppHeaderVar() {
+  try {
+    var h = document.getElementById('hdr');
+    if (!h) return;
+    var r = h.getBoundingClientRect();
+    if (r.height > 0) document.documentElement.style.setProperty('--appHdrH', r.height + 'px');
+  } catch (eH) {}
+}
 function fitFont() {
   document.documentElement.style.fontSize = fontRootPx() + 'px';
+  syncAppHeaderVar();
   try { applyFontVars(); } catch (eFF) {}
 }
 function applyFontPrefs() {
@@ -23313,7 +23084,6 @@ function loadRuleGlobal() {
 
 // cores/hashMB no longer take part in the two-save cross copy: they are owned by the dedicated
 // engine key, and copying them between the two S objects was the propagation path.
-function GLOBAL_LOOK_KEYS() { return ['lang', 'theme', 'cssVars', 'customBase', 'rule']; }
 
 var MIG_KEY = 'gbcalc.mig.v1';
 function migFlag(name) {
@@ -23373,12 +23143,6 @@ function save() {
 }
 
 var LINK_CFG_LAST = null;
-// Opening the link window no longer changes the main window (user request):
-// the old implementation re-read an archive, force-switched to pve, reset AI sides, re-laid out cards and repainted the whole page,
-// changing the main window's board / mode / card positions. Now only maintain linkOn state and a small marker in the title:
-// - do not reload S, switch mode, re-lay out cards, or repaint;
-// - the main window's current position, analysis tasks and settings stay as they are;
-// - only sync the rule to the linked window (whose own parameters start from the main window's current settings).
 function setLinkMode(on) {
   if (!!G.linkOn === !!on) return;
 
@@ -23485,9 +23249,10 @@ var GB_BOOT = SET_MODE ? bootSet
   : (LINK_MODE ? bootLink : (VIS_MODE ? bootVis
     : (RVA_MODE ? bootReviewAnalyze : (RVC_MODE ? bootRvc : (RV_MODE ? bootReview : boot)))));
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', GB_BOOT);
+  document.addEventListener('DOMContentLoaded', function () { GB_BOOT(); if (!SET_MODE) sfxWarmSoon(); });
 } else {
   GB_BOOT();
+  if (!SET_MODE) sfxWarmSoon();
 }
 
 // Cross-window state: the settings WebView writes gbcalc.setwin.v1, this page applies it. The

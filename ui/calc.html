@@ -212,7 +212,8 @@
           <button id="btn_shift" class="btn ico" title="局面步进（整体平移一格）">✥</button>
         </span>
       </div>
-      <!-- The three pop-ups live inside the button row (not a separate line): the board size does not change when opened; other in-row keys are hidden by the #boardFoot.pop-* rules, giving horizontal space to the pop-up. -->
+      <!-- 三个弹窗放在按钮行内（不是另起一行）：打开时棋盘尺寸不变，行内其它按键由
+           #boardFoot.pop-* 规则隐藏，把横向空间让给弹窗。 -->
       <div id="mirrorPop" hidden>
         <span class="sp-ttl" id="t_mirrorTtl">翻转棋子布局</span>
         <span class="sp-btns">
@@ -253,7 +254,6 @@
       <div class="bf-side bf-r">
 
         <button id="btn_aiside" class="btn bfkey">AI 执子</button>
-        <button id="btn_nums" class="btn bfkey numOn" aria-pressed="true">序号：开</button>
 
       </div>
     </div>
@@ -494,12 +494,8 @@
         </div>
 
         <div class="row"><label id="t_stoneSound">棋子音效</label>
-          <select id="sel_stoneSound">
-            <option value="off">关闭</option>
-            <option value="place">落子</option>
-            <option value="both">落子 + 撤回</option>
-          </select>
-          <span class="hint" id="t_stoneSoundHint">落子一声清脆；撤回是棋子放回棋碗的那种混响</span>
+          <input id="chk_stoneSound" class="chk-dot" type="checkbox" checked>
+          <span class="hint" id="t_stoneSoundHint">落子清脆敲击声，撤回摩擦声；不选则静音</span>
         </div>
           </div>
         </div>
@@ -528,7 +524,7 @@
           <button id="btn_fwd_clear" class="btn" data-i18n="fwdClear" title="清除计算 / 平衡点 / 扫描分析 / 前瞻 · VCF · VCT 留在棋盘上的所有标记（不动局面）">清除计算</button>
         </div>
 
-        <!-- Routes: one line per candidate, each is the engine's full PV (referencing gomocalc's bestline table) -->
+        <!-- 分析路线：几条候选就几条线，行内是引擎的整条 PV（参考 gomocalc 的 bestline 表） -->
         <div class="routes-box" id="routesBox">
           <div class="rt-head">
             <span class="rt-ttl" data-i18n="rtTitle">分析路线</span>
@@ -625,7 +621,9 @@
       </div>
     </section>
 
-    <!-- ★ 2026-12-07 (user): the trainer's fourth card, history and batch -- the same panel as the review app, but without batch analysis, the trainer history, the state chips or the right-click re-analyse / report items; it only imports, picks a game and copies it out. -->
+    <!-- ★ 2026-12-07（用户）：训练器第 4 张卡片「历史与批量」——
+         与复盘器的「历史与批量」同一套面板，但没有批量分析 / 训练器历史 / 状态徽标 /
+         右键的「重新分析 · 分析报告」，只做「导入、挑一局、拷出去」。 -->
     <section class="card" data-id="hist" hidden>
       <div class="card-h">
         <span class="ttl" id="t_hist">历史与批量</span>
@@ -696,7 +694,8 @@
       <button id="cp_close" class="btn">关闭</button>
     </div>
     <div class="modal-body cp-body">
-      <!-- Theme page fully rewritten (user request): the Theme page = 20 themes (light / dark + 18 colour sets), with one 'Custom' below; clicking it swaps the whole block to a palette, which is absent when closed. -->
+      <!-- ★ 2026-10-31（用户：彻底重写主题）主题页 = 20 套主题（浅色 / 深色 + 18 套色系），
+           下面一枚「自定义」；点开它，整块内容换成调色板，未点开时不出现色板。 -->
       <div class="cp-view cp-themes-view" id="cpThemesView">
         <div class="cp-custbar" id="cpCustBar">
           <button id="cp_custom" type="button" class="btn cp-custom">自定义</button>
