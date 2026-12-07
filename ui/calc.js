@@ -263,6 +263,7 @@ var I18N = {
     aboutKeysList: [
       ['Ctrl + C', '复制当前局面代码'],
       ['Ctrl + V', '粘贴局面代码（校验后落盘）'],
+      ['Ctrl + Z', '撤销上一步操作：落子 / 导入 / 删除 / 新建组 / 清盘 / 旋转 / 显示开关等'],
       ['N', '清空棋盘，开新局'],
       ['A / ←', '后退 1 手'],
       ['D / →', '前进 1 手'],
@@ -297,6 +298,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     numOn: '序号：开', numOff: '序号：关',
     codePasteBad: '粘贴失败：不是有效的局面代码，棋盘未改变',
     codePasted: '已粘贴局面代码：{n} 手',
+    undoDone: '已撤销上一步操作', undoNone: '没有可撤销的操作',
     codeCopied: '已复制整盘局面代码：{n} 手',
     codeCopyEmpty: '棋盘上还没有棋子，无法复制局面代码',
     pinFixTtl: '固定这张卡片：设置里开其它卡片时它不再被收起',
@@ -868,6 +870,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     aboutKeysList: [
       ['Ctrl + C', 'Copy the current position code'],
       ['Ctrl + V', 'Paste a position code (validated first)'],
+      ['Ctrl + Z', 'Undo the last action: move / import / delete / new group / clear / rotate / display toggle'],
       ['N', 'Clear the board / start a new game'],
       ['A / ←', 'Step back 1 move'],
       ['D / →', 'Advance 1 move'],
@@ -901,6 +904,7 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     numOn: 'Numbers: On', numOff: 'Numbers: Off',
     codePasteBad: 'Paste failed: invalid position code, board unchanged',
     codePasted: 'Position code pasted: {n} moves',
+    undoDone: 'Last action undone', undoNone: 'Nothing to undo',
     codeCopied: 'Whole position code copied: {n} moves',
     codeCopyEmpty: 'The board is empty - nothing to copy',
     pinFixTtl: 'Pin this card: it stays when other cards are opened from Settings',
@@ -7261,7 +7265,8 @@ var RVA_I18N = {
     bpJson: '导出JSON', bpJsonSel: '导出选中JSON', bpJsonGroup: '导出整组JSON', bpJsonDone: '已导出 JSON：{name}',
     bpGrpNew: '新建组', bpGrpEdit: '修改分组', bpGrpCheck: '完成分组', bpGrpCancel: '取消',
     bpGrpName: '分组名称', bpGrpAddRow: '添加导入栏', bpGrpImport: '导入', bpGrpSel: '选中整组',
-    bpGrpDel: '删除整组（含局面）', bpGrpDissolve: '解散分组（保留局面）', bpGrpFold: '折叠/展开组',
+    bpGrpDel: '删除整组（含局面）', bpGrpDelNone: '请先点选一个组', bpGrpCur: '当前组：{name}',
+    bpGrpDissolve: '解散分组（保留局面）', bpGrpFold: '折叠/展开组',
     bpGrpDissolved: '已解散分组：{name}', bpGrpRemoved: '已删除分组：{name}', bpGrpHintR: '右键组名可操作',
     bpGrpCsv: '导出整组CSV', bpGrpHint: '点击此框后，新建一局会保存进该分组；右键组名可操作',
     bpPen: '编辑', bpPenOn: '编辑状态「{name}」：可双击改名、导入局面', bpPenOff: '退出编辑状态',
@@ -7413,7 +7418,8 @@ var RVA_I18N = {
     bpJson: 'Export JSON', bpJsonSel: 'Export selected JSON', bpJsonGroup: 'Export group JSON', bpJsonDone: 'Exported JSON: {name}',
     bpGrpNew: 'New group', bpGrpEdit: 'Edit group', bpGrpCheck: 'Finish group', bpGrpCancel: 'Cancel',
     bpGrpName: 'Group name', bpGrpAddRow: 'Add import row', bpGrpImport: 'Import', bpGrpSel: 'Select group',
-    bpGrpDel: 'Delete group (with items)', bpGrpDissolve: 'Ungroup (keep items)', bpGrpFold: 'Collapse / expand group',
+    bpGrpDel: 'Delete group (with items)', bpGrpDelNone: 'Select a group first', bpGrpCur: 'Current group: {name}',
+    bpGrpDissolve: 'Ungroup (keep items)', bpGrpFold: 'Collapse / expand group',
     bpGrpDissolved: 'Group dissolved: {name}', bpGrpRemoved: 'Group deleted: {name}', bpGrpHintR: 'Right-click the name for options',
     bpGrpCsv: 'Export group CSV', bpGrpHint: 'With this box selected, New game saves into the group; right-click the name for more',
     bpPen: 'Edit', bpPenOn: 'Editing "{name}": double-click to rename, import positions', bpPenOff: 'Exit edit mode',
@@ -8964,7 +8970,8 @@ function batchSave() {
     localStorage.setItem(BATCH_KEY, JSON.stringify(arr));
         try {
       localStorage.setItem(BATCH_GRP_KEY, JSON.stringify({
-        groups: (BATCH.groups || []).slice(0, 200), pen: BATCH.penGrp || '', penOn: !!BATCH.penOn
+        groups: (BATCH.groups || []).slice(0, 200), pen: BATCH.penGrp || '', penOn: !!BATCH.penOn,
+        cur: BATCH.curGrp || ''
       }));
     } catch (eg) {}
   } catch (e) {}
@@ -8997,6 +9004,8 @@ function batchLoadPref() {
       }
       if (g && typeof g.pen === 'string') BATCH.penGrp = g.pen;
       if (g && typeof g.penOn === 'boolean') BATCH.penOn = g.penOn && !!g.pen;
+            if (g && typeof g.cur === 'string') BATCH.curGrp = g.cur;
+      else if (BATCH.penGrp) BATCH.curGrp = BATCH.penGrp;
     } catch (eg2) {}
         BATCH.items.forEach(function (it) {
       if (it._grp) return;         if (it._file && it._group && BATCH.groups.indexOf(it._file) < 0) BATCH.groups.push(it._file);
@@ -9401,8 +9410,7 @@ function batchApplyLang() {
   tx('bpExpAll', 'bpExportAll');
   tx('bpJsonBtn', 'bpJson');
   tx('bpSelAll', 'bpSelAll');
-  tx('bpClear', 'bpClear');
-  var nb = rvaEl('bpNewGrp');
+  try { batchGroupMark(); } catch (eG) {}     var nb = rvaEl('bpNewGrp');
   if (nb) { nb.title = rvaT('bpGrpNew'); nb.setAttribute('aria-label', rvaT('bpGrpNew')); }
   var pb = rvaEl('bpPenBtn');
   if (pb) pb.title = BATCH.penOn ? (rvaT('bpPenOff') + ' · ' + BATCH.penGrp) : rvaT('bpPen');
@@ -9758,7 +9766,8 @@ function batchRender() {
   order.forEach(function (g) {
     var open = BATCH.fileOpen[g] !== 0;
     var penOn = !!(BATCH.penOn && BATCH.penGrp === g);
-        html += '<div class="bp-grpbox' + (penOn ? ' pen' : '') + '" data-boxgrp="' + batchEsc(g) +
+    var curOn = !penOn && BATCH.curGrp === g;
+        html += '<div class="bp-grpbox' + (penOn ? ' pen' : (curOn ? ' cur' : '')) + '" data-boxgrp="' + batchEsc(g) +
       '" data-dropgrp="' + batchEsc(g) + '">' + batchGroupHead(g, g, open, 'grp');
     if (open) {
       html += '<div class="bp-grpbody" data-dropgrp="' + batchEsc(g) + '">' +
@@ -9773,6 +9782,7 @@ function batchRender() {
   batchPaintSel();
   batchStartBtn();
   try { batchPenBtnUI(); } catch (eP) {}
+  try { batchGroupMark(); } catch (eG) {}
 }
 function batchHistSrc(it) {
   if (!it) return 'code';
@@ -9921,6 +9931,7 @@ function batchRenderHist() {
   list.innerHTML = html;
   list.scrollTop = stick;
   batchPaintSel();
+  try { batchGroupMark(); } catch (eG) {}
 }
 function batchGroupItems(key, kind) {
   var out = [];
@@ -9942,8 +9953,28 @@ function batchGroupItems(key, kind) {
   if (kind !== 'file') return out;
   return BATCH.items.filter(function (it) { return batchVisibleItem(it) && (it._file || '') === key; });
 }
+function batchGroupMark() {
+  var list = rvaEl('bpList');
+  if (list && !BATCH.hist) {
+    [].forEach.call(list.querySelectorAll('.bp-grpbox'), function (box) {
+      box.classList.toggle('cur', box.getAttribute('data-boxgrp') === BATCH.curGrp && !!BATCH.curGrp);
+    });
+  }
+  var del = rvaEl('bpGrpDel');
+  if (del) {
+    var cur = BATCH.curGrp || '';
+    var known = !!cur && ((BATCH.groups || []).indexOf(cur) >= 0 ||
+      BATCH.items.some(function (it) { return (it._grp || (it._group ? it._file : '') || '') === cur; }));
+    del.disabled = !known || !!BATCH.hist;
+    del.title = known ? (rvaT('bpGrpDel') + '：' + cur) : rvaT('bpGrpDelNone');
+    del.setAttribute('aria-label', del.title);
+  }
+  var clr = rvaEl('bpClear');
+  if (clr) { clr.title = rvaT('bpClear'); clr.setAttribute('aria-label', rvaT('bpClear')); }
+}
 function batchGroupSelect(key, kind) {
   var arr = batchGroupItems(key, kind);
+    if (!BATCH.hist && kind === 'grp' && key) BATCH.curGrp = key;
   if (BATCH.hist) {
     BATCH.histSel = {};
     arr.forEach(function (it) { BATCH.histSel[it.date + '/' + it.name] = 1; });
@@ -9952,6 +9983,8 @@ function batchGroupSelect(key, kind) {
     arr.forEach(function (it) { BATCH.sel[it.id] = 1; });
   }
   batchPaintSel();
+  batchGroupMark();
+  if (!BATCH.hist) batchSave();
 }
 function batchGroupMenu(ev, key, kind) {
   var arr = batchGroupItems(key, kind);
@@ -9987,22 +10020,33 @@ function batchGroupMenu(ev, key, kind) {
       batchMsg(rvaT('bpGrpDissolved', { name: key }));
       return;
     }
-    if (act === 'del') {
-      batchGroupForget(key);
-      if (arr.length) {
-        batchGroupSelect(key, kind);
-        if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected();
-      } else {
-        batchSave(); batchRender(); batchStartBtn();
-        batchMsg(rvaT('bpGrpRemoved', { name: key }));
-      }
-    }
+    if (act === 'del') batchGroupDelete(key, kind);
   });
+}
+function batchGroupDelete(key, kind) {
+  if (BATCH.hist && BATCH.trainerOnly) return;
+  if (!key) { batchMsg(rvaT('bpGrpDelNone')); return; }
+  var arr = batchGroupItems(key, kind);
+  batchGroupForget(key);
+  if (arr.length) {
+    batchGroupSelect(key, kind);
+    BATCH.curGrp = '';       if (BATCH.hist) batchHistDeleteSel(); else batchDeleteSelected();
+    batchGroupMark();
+  } else {
+    batchSave(); if (BATCH.hist) batchRenderHist(); else batchRender();
+    batchStartBtn(); batchMsg(rvaT('bpGrpRemoved', { name: key }));
+  }
+}
+function batchGroupDeleteCur() {
+  var g = BATCH.curGrp || BATCH.penGrp;
+  if (BATCH.hist || !g || (BATCH.groups || []).indexOf(g) < 0) { batchMsg(rvaT('bpGrpDelNone')); return; }
+  batchGroupDelete(g, 'grp');
 }
 function batchGroupForget(key) {
   BATCH.groups = (BATCH.groups || []).filter(function (g) { return g !== key; });
   delete BATCH.fileOpen[key];
   if (BATCH.penOn && BATCH.penGrp === key) { BATCH.penOn = false; BATCH.penGrp = ''; }
+  if (BATCH.curGrp === key) BATCH.curGrp = '';
 }
 function batchDragIds() {
   var ids = BATCH.dragIds || [];
@@ -11466,7 +11510,12 @@ function rvaBatchInit() {
       '</span>' +
       '<span class="bp-foot-r">' +
         '<button type="button" class="bp-btn bp-blue" id="bpSelAll"></button>' +
-        '<button type="button" class="bp-btn bp-blue" id="bpClear"></button></span></div>' +
+                '<button type="button" class="bp-btn bp-blue bp-sym" id="bpGrpDel">' +
+          '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 4.4h10.4M6 4.4V2.8h4v1.6' +
+          'M4.3 4.4l.6 8.8h6.2l.6-8.8M6.5 7v3.6M9.5 7v3.6"/></svg></button>' +
+        '<button type="button" class="bp-btn bp-blue bp-sym" id="bpClear">' +
+          '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 13.3 2.7 9.8a1 1 0 0 1 0-1.4l5.1-5.1a1 1 0 0 1 1.4 0l4 4a1 1 0 0 1 0 1.4L8.7 13.3H6.2Z' +
+          'M5 9.5 10.5 15H14"/></svg></button></span></div>' +
     '<input type="file" id="bpFileInput" multiple accept=".txt,.tsv,.csv,.json,.sgf,text/plain,text/csv,application/json" style="display:none">' +
     '<div class="bp-menu" id="bpMenu"></div>';
   var codeIn = rvaEl('bpCodeIn');
@@ -11555,6 +11604,15 @@ function rvaBatchInit() {
         gmap[gk] = (gmap[gk] === 0) ? 1 : 0;
                 if (BATCH.hist || gkind === 'date') batchRenderHist(); else batchRender();
         return;
+      }
+      if (!BATCH.hist) {
+                var gbox = e.target.closest ? e.target.closest('.bp-grpbox') : null;
+        if (gbox && !e.target.closest('.bp-item')) {
+          e.preventDefault();
+          batchGroupSelect(gbox.getAttribute('data-boxgrp'), 'grp');
+          batchMsg(rvaT('bpGrpCur', { name: BATCH.curGrp }));
+          return;
+        }
       }
       var el = e.target.closest('.bp-item');
       if (!el) return;
@@ -11776,6 +11834,7 @@ function rvaBatchInit() {
     onId('bpPenBtn', batchPenToggleTop);
   onId('bpNewGrp', batchGroupNew);
   onId('bpClear', batchClear);
+  onId('bpGrpDel', batchGroupDeleteCur);
   onId('bpIndep', function () { rvaIndepToggle(); });
   onId('bpTrainerHist', function () {
         BATCH.trainerOnly = !BATCH.trainerOnly;
@@ -23309,6 +23368,164 @@ window.addEventListener('wheel', function (e) { if (e.ctrlKey) e.preventDefault(
 window.addEventListener('keydown', function (e) {
   if (e.ctrlKey && (e.key === '+' || e.key === '-' || e.key === '=' || e.key === '0')) e.preventDefault();
 }, false);
+
+var GB_UNDO = { stack: [], arm: null, timer: 0, slow: 0, mute: false, limit: 80 };
+function gbUndoEditable(t) {
+  return !!(t && (/^(INPUT|TEXTAREA|SELECT)$/.test(String(t.tagName || '').toUpperCase()) || t.isContentEditable));
+}
+function gbUndoSnap() {
+  var st = {
+    moves: (G.moves || []).map(function (m) { return [m.x, m.y, m.c]; }),
+    redo: (G.redo || []).map(function (ch) {
+      return (ch || []).map(function (m) { return [m.x, m.y, m.c]; });
+    }),
+    rule: S.rule,
+    review: G.review ? { kind: G.review.kind, k: G.review.k } : null,
+    batch: {
+      hist: !!BATCH.hist, trainerOnly: !!BATCH.trainerOnly,
+      items: BATCH.items.map(function (it) {
+        var o = {};
+        Object.keys(it).forEach(function (k) { if (k !== '_mv') o[k] = it[k]; });
+        return o;
+      }),
+      groups: (BATCH.groups || []).slice(),
+      fileOpen: Object.assign({}, BATCH.fileOpen),
+      penOn: !!BATCH.penOn, penGrp: BATCH.penGrp || '', curGrp: BATCH.curGrp || '',
+      sel: Object.assign({}, BATCH.sel),
+      histItems: (BATCH.histItems || []).map(function (h) { return Object.assign({}, h); }),
+      histSel: Object.assign({}, BATCH.histSel)
+    },
+    disp: {
+      showNum: S.showNum, coordOn: S.coordOn, anaData: S.anaData, rvNum: S.rvNum,
+      stoneSound: S.stoneSound, theme: S.theme, lang: S.lang
+    }
+  };
+    var key = JSON.stringify({
+    mv: st.moves, rd: st.redo, rule: st.rule, rv: st.review,
+    hist: st.batch.hist, tr: st.batch.trainerOnly,
+    items: st.batch.items.map(function (x) {
+      return [x.id, x.name, x.code, x.rule, x._grp, x._group, x._file, x._histFile, x.created];
+    }),
+    groups: st.batch.groups, fileOpen: st.batch.fileOpen,
+    penOn: st.batch.penOn, penGrp: st.batch.penGrp, curGrp: st.batch.curGrp, sel: st.batch.sel,
+    histItems: st.batch.histItems.map(function (h) { return [h.date, h.name]; }),
+    histSel: st.batch.histSel, disp: st.disp
+  });
+  return { state: st, key: key };
+}
+function gbUndoFlush() {
+  if (GB_UNDO.mute || !GB_UNDO.arm) return;
+  clearTimeout(GB_UNDO.timer); clearTimeout(GB_UNDO.slow);
+  var a = GB_UNDO.arm; GB_UNDO.arm = null;
+  var now = gbUndoSnap();
+  if (now.key === a.key) return;
+  var top = GB_UNDO.stack[GB_UNDO.stack.length - 1];
+  if (top && top.key === a.key) return;
+  GB_UNDO.stack.push({ key: a.key, state: a.state, at: Date.now() });
+  if (GB_UNDO.stack.length > GB_UNDO.limit) GB_UNDO.stack.shift();
+}
+function gbUndoArm(e) {
+  if (GB_UNDO.mute || LINK_MODE) return;
+  var t = e.target;
+  if (gbUndoEditable(t) && e.type !== 'change') return;    if (e.type === 'keydown') {
+    var k = String(e.key || '').toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === 'z') return;
+    if (k === 'shift' || k === 'control' || k === 'alt' || k === 'meta') return;
+  }
+  gbUndoFlush();
+  GB_UNDO.arm = gbUndoSnap();
+  GB_UNDO.timer = setTimeout(gbUndoFlush, 180);
+  GB_UNDO.slow = setTimeout(gbUndoFlush, 1100);
+}
+function gbUndoBoard(st) {
+  G.moves = st.moves.map(function (m) { return { x: +m[0], y: +m[1], c: +m[2] }; });
+  G.redo = st.redo.map(function (ch) {
+    return ch.map(function (m) { return { x: +m[0], y: +m[1], c: +m[2] }; });
+  });
+  G.board = newBoard();
+  G.moves.forEach(function (m) { if (!G.board[m.y] || !G.board[m.y][m.x]) G.board[m.y][m.x] = m.c; });
+  G.over = false; G.curve = []; G.heat = []; G.nums = []; G.navMark = null;
+  recomputeOver(); anaReset(); liveAnaBoardChanged(); persistGame(); paint(); refreshUI();
+}
+function gbUndoBatchMode(on) {
+  var q = function (id) { return rvaEl(id); };
+  var src = q('rvaBatchP') && q('rvaBatchP').querySelector('.bp-src');
+  if (src) src.classList.toggle('hist', !!on);
+  var ttl = q('bpTtl'), acts = q('bpActs'), norm = q('bpNormActs'), histB = q('bpHistBtn');
+  var foot = q('bpFoot'), dateBar = q('bpDateBar');
+  if (ttl) ttl.textContent = on ? rvaT('bpHistory') : rvaT('bpImport');
+  if (acts) acts.hidden = !on;
+  if (norm) norm.hidden = !!on;
+  if (histB) histB.textContent = on ? rvaT('bpBack') : rvaT('bpHistory');
+  if (dateBar) dateBar.hidden = !on;
+  if (foot) foot.hidden = !!on;
+  var nb = q('bpNewGrp'), pb = q('bpPenBtn');
+  if (nb) nb.hidden = !!on;
+  if (pb) pb.hidden = !!on;
+}
+function gbUndoBatch(b) {
+  BATCH.items = b.items.map(function (o) {
+    var it = {};
+    Object.keys(o).forEach(function (k) { it[k] = o[k]; });
+    it._mv = [];
+    try { it._mv = parseCode(it.code) || []; } catch (eP) {}
+    return it;
+  });
+  BATCH.groups = b.groups.slice();
+  BATCH.fileOpen = Object.assign({}, b.fileOpen);
+  BATCH.penOn = !!b.penOn; BATCH.penGrp = b.penGrp || ''; BATCH.curGrp = b.curGrp || '';
+  BATCH.sel = Object.assign({}, b.sel);
+  BATCH.histItems = b.histItems.map(function (x) { return Object.assign({}, x); });
+  BATCH.histSel = Object.assign({}, b.histSel);
+  BATCH.trainerOnly = !!b.trainerOnly;
+  BATCH.hist = !!b.hist;
+  gbUndoBatchMode(BATCH.hist);
+  batchSave();
+  if (BATCH.hist) batchRenderHist(); else batchRender();
+  batchStartBtn();
+}
+function gbUndoDisp(d) {
+  S.showNum = !!d.showNum;
+  S.coordOn = d.coordOn !== false;
+  S.anaData = d.anaData !== false;
+  S.rvNum = !!d.rvNum;
+  S.stoneSound = d.stoneSound === 'off' ? 'off' : 'place';
+  if (d.theme) S.theme = d.theme;
+  if (d.lang && I18N[d.lang]) S.lang = d.lang;
+  if (els.chk_coord) els.chk_coord.checked = S.coordOn !== false;
+  var cs = rvaEl('chk_stoneSound'); if (cs) cs.checked = S.stoneSound !== 'off';
+  try { save(); } catch (eS) {}
+  try { sfxApplySelect(); applyTheme(); applyLang(); syncRvNumBtn(); paint(); } catch (eA) {}
+}
+function gbUndoNow() {
+  gbUndoFlush();
+  var e = GB_UNDO.stack.pop();
+  if (!e) { try { toast(T('undoNone')); } catch (eN) {} return; }
+  GB_UNDO.mute = true;
+  try {
+    var st = e.state;
+    if (!VIS_MODE && !LINK_MODE) gbUndoBoard(st);
+    gbUndoBatch(st.batch);
+    gbUndoDisp(st.disp);
+    if (st.review && G.review && st.review.k != null && typeof rvGoTo === 'function') rvGoTo(st.review.k);
+  } finally { GB_UNDO.mute = false; }
+  try { toast(T('undoDone')); } catch (eD) {}
+}
+function gbUndoInit() {
+  window.addEventListener('keydown', function (e) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (String(e.key || '').toLowerCase() !== 'z') return;
+    if (gbUndoEditable(e.target)) return;
+    if (VIS_MODE && VIS.edit) return;       if (!GB_UNDO.stack.length) gbUndoFlush();
+        if (!GB_UNDO.stack.length) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    gbUndoNow();
+  }, true);
+  ['pointerdown', 'keydown', 'change', 'drop', 'contextmenu'].forEach(function (type) {
+    window.addEventListener(type, gbUndoArm, true);
+  });
+}
+try { gbUndoInit(); } catch (eU) {}
 
 fitFont();
 

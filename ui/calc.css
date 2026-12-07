@@ -2289,9 +2289,12 @@ body.rva-dragging *{cursor:grabbing !important}
 
 .bp-grpbox{border:1px solid var(--border); border-radius:9px; padding:.06rem .18rem .18rem;
   margin:.14rem .06rem .28rem; background:rgba(63,179,240,.045)}
+
+.bp-grpbox.cur{background:rgba(63,179,240,.115); border-color:rgba(63,179,240,.72)}
 .bp-grpbox.pen{background:rgba(63,179,240,.20); border-color:#3fb3f0;
   box-shadow:inset 0 0 0 1px rgba(63,179,240,.30)}
 [data-theme="dark"] .bp-grpbox{background:rgba(63,179,240,.075)}
+[data-theme="dark"] .bp-grpbox.cur{background:rgba(63,179,240,.155); border-color:rgba(63,179,240,.72)}
 [data-theme="dark"] .bp-grpbox.pen{background:rgba(63,179,240,.24)}
 .bp-grpbody{min-height:1rem; border-radius:6px}
 
@@ -2406,14 +2409,19 @@ body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.17rem .
 .bp-datesep{display:block; margin:.32rem 0 .26rem; color:#3fb3f0; font-size:.76rem; font-weight:600}
 .bp-datesep:after{content:""; display:block; height:1px; background:#3fb3f0; margin-top:.1rem}
 
-.bp-foot{display:flex; flex-wrap:wrap; gap:.3rem; flex:0 0 auto; align-items:center; justify-content:space-between}
+.bp-foot{display:flex; flex-wrap:nowrap; gap:.18rem; flex:0 0 auto; align-items:center; justify-content:space-between; min-width:0}
 
-.bp-foot-r{display:flex; gap:.3rem; margin-left:auto; min-width:0}
-.bp-foot-mid{display:flex; gap:.3rem; flex-wrap:wrap; min-width:0}
+.bp-foot-r{display:flex; gap:.16rem; margin-left:auto; min-width:0; flex-wrap:nowrap}
+.bp-foot-mid{display:flex; gap:.2rem; flex-wrap:nowrap; min-width:0}
 .bp-foot #bpTrainerHist.on{color:#3fb3f0; border-color:#3fb3f0; font-weight:700}
 .bp-foot #bpTrainerHist[hidden]{display:none !important}
 .bp-foot #bpExpAll{margin-right:auto}
-.bp-foot .bp-btn{flex:0 0 auto; white-space:nowrap}
+.bp-foot .bp-btn{flex:0 0 auto; white-space:nowrap; padding:.1rem .28rem; font-size:.72rem}
+.bp-foot .bp-sym{width:1.5rem; min-width:1.5rem; height:1.5rem; padding:0;
+  display:inline-flex; align-items:center; justify-content:center}
+.bp-foot .bp-sym svg{width:.92rem; height:.92rem; fill:none; stroke:currentColor;
+  stroke-width:1.3; stroke-linecap:round; stroke-linejoin:round}
+.bp-foot .bp-sym:disabled{opacity:.42; cursor:default}
 .bp-foot[hidden]{display:none}
 .fileDrop{outline:2px dashed #3fb3f0; outline-offset:-5px; border-radius:.3rem}
 .bp-msg{font-size:.75rem; color:var(--sub); min-height:1.05rem; flex:0 0 auto}
