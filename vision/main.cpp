@@ -35,6 +35,15 @@ constexpr int DEFAULT_SCAN_PORT = 8971;
 HANDLE gMutex = nullptr;
 std::atomic<bool> gStopping{false};
 
+// ★ 默认 false ⇒ 本进程不 bind 任何 TCP。
+//   判定顺序（可解释、可覆盖）：
+//     ① 显式 GB_VISION_HTTP 环境变量说了算（0/false/no ⇒ 关；1/true/yes ⇒ 开）；
+//     ② 没设环境变量时，**带显式单角色旗标（--scan / --recognize）视为老产品契约**
+//        —— 桌面版助手的宿主用 WinHTTP 打 :8971、书签版网页直接打 :8970，
+//        它们就是这么起的，所以要保留 HTTP；
+//     ③ 不带角色（= --both / 无参数，**连线版与独立版就是这么起的**）⇒ 纯管道、零 TCP。
+//   这样「识别进程去掉 http」和「其他的软件不要动」同时成立：我们这一版运行时
+//   一个 TCP 端口都不开，两个老产品一行都不用改。
 bool HttpEnabledByEnv(bool explicitSingleRole) {
     char v[16] = {0};
     if (GetEnvironmentVariableA("GB_VISION_HTTP", v, sizeof(v)) && v[0]) {
@@ -87,12 +96,14 @@ HttpResponse modelUnavailable() {
     return jsonResponse(j);
 }
 
+// 端口号用于管道名（\\.\pipe\GomokuVision.<role>.<port>）；仅在 opt-in 时才 bind TCP。
 int recognizePort() {
     const char* e = getenv("GB_RECOG_PORT");
     if (e && *e) return atoi(e);
     return DEFAULT_RECOGNIZE_PORT;
 }
 
+// ★ 下面两个 handler **只在 GB_VISION_HTTP=1 时才被挂到 TCP 上**（老产品专用）。
 HttpResponse handleRecognize(const HttpRequest& req) {
     gb::TouchTraffic();
 
@@ -202,6 +213,7 @@ int main(int argc, char** argv) {
         else if (a == "--cpuid") cpuidDump = true;
         else if (a == "--scan-image" && i + 1 < argc) scanImage = argv[++i];
         else if (a == "--recognize-image" && i + 1 < argc) recognizeImage = argv[++i];
+        // ★ 2026-10-19：离线/兜底 CLI 也要能走同步读子（识图按 5 项阈值识别）。
         else if (a == "--algo" && i + 1 < argc) algoSync = argv[++i];
         else if (a == "--recog" && i + 1 < argc) recogCsv = argv[++i];
         else if (a == "--help" || a == "-h") {
@@ -285,6 +297,7 @@ int main(int argc, char** argv) {
             std::string body = "{\"image\":\"" + base64Encode(raw) + "\",\"size\":15";
             if (nosnap) body += ",\"nosnap\":true";
             if (algoSync == "sync") {
+                // ★ 2026-10-19：与宿主/管道同一口径 —— 5 项阈值（顺序：灰度,黑偏差,白偏差,黑占比,白占比）
                 int g = 50, bo = 96, wo = 96, bp = 33, wp = 33;
                 if (!recogCsv.empty())
                     sscanf(recogCsv.c_str(), "%d,%d,%d,%d,%d", &g, &bo, &wo, &bp, &wp);
@@ -332,6 +345,8 @@ int main(int argc, char** argv) {
     const bool wantHttp = HttpEnabledByEnv(explicitSingleRole);
     bool anyOk = false;
 
+    // (1) TCP 通道：**只有老产品（显式单角色旗标）或 GB_VISION_HTTP=1 才有**。
+    //     连线版 / 独立版是**无参数**起的 ⇒ 永远走不到这里。
     if (wantHttp) {
         for (int port : ports) {
             std::string err;
@@ -348,6 +363,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    // (2) 主通道：命名管道（+ 共享内存传图）。**默认唯一通道**。
     for (int port : ports) {
         std::string perr;
         const char* prole = (port == scanPort()) ? "scan" : "recognize";

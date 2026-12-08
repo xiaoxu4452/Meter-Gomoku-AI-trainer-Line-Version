@@ -2075,27 +2075,44 @@ function dbDrawBoardText(ctx, pad, gap) {
   if (!list.length) return;
   ctx.save();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  var maxW = gap * 0.94;
   list.forEach(function (mk) {
     if (!mk || !(mk.x >= 0) || !(mk.x < N) || !(mk.y >= 0) || !(mk.y < N)) return;
-    if (G.board[mk.y] && G.board[mk.y][mk.x]) return;      var txt = dbClipText(mk.t);
+    if (G.board[mk.y] && G.board[mk.y][mk.x]) return;
+    var txt = dbClipText(mk.t);
     if (!txt) return;
-    var len = Array.from(txt).length;
-    // Digits / win-rate marks (% * ? + - .) are read at a glance: give them the larger share
-    // of the cell; Chinese labels keep the length-based shrink (2+ chars wrap).
+    // Numbers carrying % * ? + - must stay readable; Chinese labels wrap at two glyphs.
     var numeric = /^[0-9*?+\-.%]+$/.test(txt);
-    var fs = Math.min(gap * (numeric ? 0.46 : 0.42), gap * 0.62 / Math.max(1, len));
-    fs = Math.max(7, Math.min(fs, numeric ? 18 : 18));
+    var chars = Array.from(txt);
+    var lines = (!numeric && chars.length > 2)
+      ? chars.reduce(function (acc, c) {
+          if (acc.length && acc[acc.length - 1].length < 2) acc[acc.length - 1] += c;
+          else acc.push(c);
+          return acc;
+        }, [])
+      : [txt];
+    var maxW = gap * (numeric ? 0.86 : 0.72);
+    var fs = Math.min(numeric ? 17 : 18, gap * (numeric ? 0.44 : 0.46));
+    fs = Math.max(numeric ? 8 : 6, fs);
     ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
-    while (ctx.measureText(txt).width > maxW && fs > 6) {
+    while (Math.max.apply(null, lines.map(function (ln) { return ctx.measureText(ln).width; })) > maxW && fs > 6) {
       fs -= 0.5; ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
     }
+    // Centred on the intersection: no hint dot, no offset text.
     var px = pad + mk.x * gap, py = pad + mk.y * gap;
+    var ink = '#0a6f74';
+    var pct = txt.match(/(\d+(?:\.\d+)?)%/);
+    if (pct) {
+      var pv = +pct[1];
+      ink = pv >= 60 ? '#6366f1' : (pv >= 30 ? '#38bdf8' : '#bae6fd');
+    }
     ctx.lineWidth = Math.max(1.6, fs * 0.22);
     ctx.strokeStyle = 'rgba(255,255,255,.96)';
-    ctx.strokeText(txt, px, py);
-    ctx.fillStyle = '#0a6f74';
-    ctx.fillText(txt, px, py);
+    ctx.fillStyle = ink;
+    lines.forEach(function (ln, i) {
+      var ly = py + (i - (lines.length - 1) / 2) * fs * 1.05;
+      ctx.strokeText(ln, px, ly);
+      ctx.fillText(ln, px, ly);
+    });
   });
   ctx.restore();
 }
@@ -6070,7 +6087,34 @@ function visUpdateCode() {
   visLayout();
 }
 
+// 视觉引擎现在会输出每颗棋子的手数：r.moves = [{x,y,c,n,conf}...]。
+// 有完整序号时直接按 n 复盘（真正还原对弈顺序）；否则退回黑白交替合成。
+function visMovesFromResult(r) {
+  var raw = (r && r.moves) || [];
+  if (!raw.length) return null;
+  var ms = [], seen = {};
+  for (var i = 0; i < raw.length; i++) {
+    var m = raw[i] || {};
+    var x = Number(m.x), y = Number(m.y), c = Number(m.c), n = Number(m.n);
+    if (!isFinite(x) || !isFinite(y) || !isFinite(c) || !isFinite(n)) return null;
+    x = Math.round(x); y = Math.round(y); c = Math.round(c); n = Math.round(n);
+    if (x < 0 || x > 14 || y < 0 || y > 14 || (c !== 1 && c !== 2)) return null;
+    if (n >= 1) {
+      if (seen[n]) return null;
+      seen[n] = 1;
+    }
+    ms.push({ x: x, y: y, c: c, n: n });
+  }
+  if (ms.length !== (r.black || []).length + (r.white || []).length) return null;
+  var allN = true;
+  for (var k = 0; k < ms.length; k++) if (ms[k].n < 1) { allN = false; break; }
+  if (allN) ms.sort(function (a, b) { return a.n - b.n; });
+  return ms.map(function (m) { return [m.x, m.y, m.c]; });
+}
+
 function visShowResult(r) {
+  var mv = visMovesFromResult(r);
+  if (mv && mv.length) { visShowMoves(mv); return; }
   visShowMoves(visSynthMoves((r && r.black) || [], (r && r.white) || []));
 }
 
@@ -22980,15 +23024,8 @@ function boot() {
     els.btn_aiside.onclick = function (e) {
       e.stopPropagation();
       if (els.aiSidePop) {
-        var willOpen = els.aiSidePop.hidden;
+        // 打开「AI 执子」只是展开面板，不代替用户选边：绝不自动打开 AI 执黑。
         els.aiSidePop.hidden = !els.aiSidePop.hidden;
-
-        if (willOpen && !S.aiB && !S.aiW && !linkSessionOn()) {
-          setAiSides(true, false);
-          if (aiVsAi()) S.paused = false;
-          syncSideUI(); save(); refreshUI(); refreshCoach();
-          if (!openActive()) maybeAi();
-        }
         syncAiSidePop();
         els.btn_aiside.classList.toggle('on', !els.aiSidePop.hidden);
       }
