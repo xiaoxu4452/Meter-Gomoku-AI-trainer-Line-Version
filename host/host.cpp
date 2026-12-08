@@ -43,7 +43,8 @@
 #include <deque>
 #include <intrin.h>   
 #include <immintrin.h> 
-#include <mutex>      
+#include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -633,6 +634,152 @@ static std::wstring PickOpenTxtPath(HWND owner) {
   ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
   if (!GetOpenFileNameW(&ofn)) return L"";
   return std::wstring(buf);
+}
+
+static std::wstring PickDbPath(HWND owner, bool forSave, const std::wstring& suggested) {
+  wchar_t buf[MAX_PATH] = {0};
+  wcsncpy(buf, suggested.c_str(), MAX_PATH - 1);
+  OPENFILENAMEW ofn = {};
+  ofn.lStructSize = sizeof(ofn);
+  ofn.hwndOwner = owner ? owner : g_hwnd;
+  ofn.lpstrFilter = L"棋谱库 (*.db)\0*.db\0所有文件 (*.*)\0*.*\0";
+  ofn.lpstrFile = buf;
+  ofn.nMaxFile = MAX_PATH;
+  ofn.lpstrDefExt = L"db";
+  ofn.lpstrTitle = forSave ? L"保存棋谱 / Save database" : L"打开棋谱 / Open database";
+  ofn.Flags = (forSave ? (OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST)
+                       : OFN_FILEMUSTEXIST) |
+              OFN_EXPLORER | OFN_NOCHANGEDIR;
+  BOOL ok = forSave ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
+  return ok ? std::wstring(buf) : L"";
+}
+
+static bool RunDbEngine(const std::string& script, const std::string& token, std::string& msg,
+                        DWORD timeoutMs = 30000) {
+  std::wstring dir = Join(eng::host::EngineDir(), L"rapfi-native");
+  std::string variant = eng::GetCaps().variant;
+  if (variant.empty()) variant = "avx512vnni";
+  std::wstring exe = Join(dir, L"RapfiEngine-" + Utf8ToWide(variant) + L".exe");
+  if (!FileExists(exe)) exe = Join(dir, L"RapfiEngine-sse.exe");
+
+  SECURITY_ATTRIBUTES sa = {};
+  sa.nLength = sizeof(sa); sa.bInheritHandle = TRUE;
+  HANDLE inR = nullptr, inW = nullptr, outR = nullptr, outW = nullptr;
+  if (!CreatePipe(&inR, &inW, &sa, 0)) return false;
+  if (!CreatePipe(&outR, &outW, &sa, 0)) { CloseHandle(inR); CloseHandle(inW); return false; }
+  SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0);
+  SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW si = {};
+  si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES;
+  si.hStdInput = inR; si.hStdOutput = outW; si.hStdError = outW;
+  PROCESS_INFORMATION pi = {};
+  std::wstring cmd = L"\"" + exe + L"\"";
+  std::vector<wchar_t> cbuf(cmd.begin(), cmd.end()); cbuf.push_back(0);
+  bool started = CreateProcessW(nullptr, cbuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                                nullptr, dir.c_str(), &si, &pi) != FALSE;
+  CloseHandle(inR);
+  if (!started) {
+    CloseHandle(inW); CloseHandle(outR); CloseHandle(outW);
+    return false;
+  }
+  CloseHandle(pi.hThread);
+  HANDLE job = g_job;
+  if (job) AssignProcessToJobObject(job, pi.hProcess);
+  DWORD written = 0;
+  WriteFile(inW, script.data(), (DWORD)script.size(), &written, nullptr);
+  CloseHandle(inW);
+
+  std::string pending;
+  char rb[8192];
+  bool found = false;
+  ULONGLONG t0 = GetTickCount64();
+  while (GetTickCount64() - t0 < timeoutMs) {
+    DWORD avail = 0;
+    if (!PeekNamedPipe(outR, nullptr, 0, nullptr, &avail, nullptr) || avail == 0) {
+      DWORD code = WaitForSingleObject(pi.hProcess, 30);
+      if (code == WAIT_OBJECT_0) {
+        // drain the remainder before giving up
+        while (PeekNamedPipe(outR, nullptr, 0, nullptr, &avail, nullptr) && avail > 0) {
+          DWORD n = 0; avail = avail > (DWORD)sizeof(rb) ? (DWORD)sizeof(rb) : avail;
+          if (!ReadFile(outR, rb, avail, &n, nullptr) || !n) break;
+          pending.append(rb, n);
+        }
+        break;
+      }
+      continue;
+    }
+    DWORD n = 0; DWORD want = avail > (DWORD)sizeof(rb) ? (DWORD)sizeof(rb) : avail;
+    if (!ReadFile(outR, rb, want, &n, nullptr) || !n) break;
+    pending.append(rb, n);
+    size_t pos;
+    while ((pos = pending.find('\n')) != std::string::npos) {
+      std::string line = pending.substr(0, pos);
+      pending.erase(0, pos + 1);
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (!msg.empty()) msg += "\n";
+      msg += line;
+      if (line.find(token) != std::string::npos) found = true;
+    }
+    if (found) break;
+  }
+  TerminateProcess(pi.hProcess, 0);
+  CloseHandle(pi.hProcess);
+  CloseHandle(outR); CloseHandle(outW);
+  return found;
+}
+
+static void DbOpFromPage(const std::string& s) {
+  std::string action = JsonStrAfter(s, "\"action\":");
+  std::string path = JsonStrAfterDecoded(s, "\"path\":");
+  std::string name = JsonStrAfterDecoded(s, "\"name\":");
+  std::string coord = JsonStrAfterDecoded(s, "\"coord\":");
+  int rule = JsonIntAfter(s, "\"rule\":");
+  if (rule < 0 || rule > 2) rule = 0;
+
+    std::thread([action, path, name, coord, rule]() {
+    std::string script = "START 15\nINFO DATABASE_READONLY 0\nINFO RULE " +
+                         std::to_string(rule) + "\n";
+    std::string token = "DATABASE SAVE DONE";
+    int n = 0;
+    if (action == "open") {
+      script = "START 15\nINFO DATABASE_READONLY 1\nINFO RULE " + std::to_string(rule) +
+               "\nYXSETDATABASE " + path + "\n";
+      token = "Loaded Yixin database";
+    } else if (action == "new") {
+      DeleteFileW(Utf8ToWide(path).c_str());         script += "YXSETDATABASE " + path + "\nYXSAVEDATABASE\n";
+    } else {
+      std::vector<std::string> pts;
+      std::istringstream iss(coord);
+      std::string one;
+      while (iss >> one) if (!one.empty()) pts.push_back(one);
+      n = (int)pts.size();
+      if (!n) {
+        PostToPage("{\"type\":\"dbResult\",\"action\":\"save\",\"ok\":false,\"msg\":\"empty\"}");
+        return;
+      }
+      std::string prefix;
+      for (int i = 0; i < n; ++i) {
+        prefix += (i ? " " : "") + pts[i];
+        script += "YXEDITTEXTDATABASE \"" + name + "\" " + prefix + " DONE\n";
+      }
+      script += "YXSAVEDATABASE\n";
+    }
+    std::string out;
+    bool ok = RunDbEngine(script, token, out, action == "open" ? 120000 : 30000);
+    if (ok && action == "open") {
+      size_t p = out.find("Loaded Yixin database (");
+      if (p != std::string::npos) {
+        p += std::string("Loaded Yixin database (").size();
+        n = std::atoi(out.c_str() + p);
+      }
+    }
+    PostToPage(std::string("{\"type\":\"dbResult\",\"action\":") + JsonQuote(action) +
+               ",\"ok\":" + (ok ? "true" : "false") +
+               ",\"path\":" + JsonQuote(path) +
+               ",\"name\":" + JsonQuote(name) +
+               ",\"n\":" + std::to_string(n) +
+               ",\"msg\":" + JsonQuote(ok ? "" : out.substr(0, 240)) + "}");
+  }).detach();
 }
 
 static bool TestFlag(const char* name) {
@@ -3979,6 +4126,7 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
             if (s.find("\"engine\"") != std::string::npos && s.find("\"op\":") != std::string::npos) {
       std::string op = JsonStrAfter(s, "\"op\":");
       int id = JsonIntAfter(s, "\"id\":");
+      if (op == "db") { DbOpFromPage(s); return S_OK; }
       eng::HandleOp(op, id, s, false);
                   if (op == "config") PostToPage(SysInfoJson());
       return S_OK;
@@ -4282,6 +4430,23 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     }
     if (s.find("\"batchHistDelete\"") != std::string::npos) {
       BatchHistoryDelete(s);
+      return S_OK;
+    }
+        if (s.find("\"dbPick\"") != std::string::npos) {
+      std::string action = JsonStrAfter(s, "\"action\":");
+      std::string name = JsonStrAfterDecoded(s, "\"name\":");
+      std::string coord = JsonStrAfterDecoded(s, "\"coord\":");
+      int rule = JsonIntAfter(s, "\"rule\":");
+      std::wstring suggest = action == "open" ? L""
+          : Utf8ToWide(name) + L".db";
+      std::wstring picked = PickDbPath(g_hwnd, action != "open", suggest);
+      PostToPage(std::string("{\"type\":\"dbPicked\",\"ok\":") +
+                 (picked.empty() ? "false" : "true") +
+                 ",\"action\":" + JsonQuote(action) +
+                 ",\"path\":" + JsonQuote(WideToUtf8(picked)) +
+                 ",\"name\":" + JsonQuote(name) +
+                 ",\"coord\":" + JsonQuote(coord) +
+                 ",\"rule\":" + std::to_string(rule) + "}");
       return S_OK;
     }
     return S_OK;

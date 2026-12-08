@@ -398,6 +398,10 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     posSaved: '局面已保存为 SGF 棋谱', posSaveFail: '局面保存失败',
     posEmpty: '当前没有可保存的着法', posMapped: '已映射到训练器历史：{name}',
     posImport: '导入局面代码/SGF', posImportBad: '文件里没有可用局面（SGF 需 15×15）',
+    dbTtl: '棋谱库', dbSave: '保存棋谱', dbNew: '新建棋谱', dbOpen: '打开棋谱',
+    dbEmpty: '棋盘上还没有可保存的着法', dbSaved: '棋谱已保存：{n} 手 · {name}',
+    dbCreated: '已新建棋谱：{name}', dbOpened: '已打开棋谱：{n} 条记录 · {name}',
+    dbFailed: '棋谱操作失败：{msg}', dbBusy: '棋谱库正在处理，请稍候',
     pause: '暂停', resume: '继续', assistHint: '点击：AI 辅助计算一次并落子一着',
     reciteHint: '背诵复盘：凭记忆把下一手落在棋盘上，错了会用粉红圈标出。',
     miss: '背错', turnBlack: '轮到黑棋', turnWhite: '轮到白棋',
@@ -1003,6 +1007,10 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     posSaved: 'Position saved as SGF', posSaveFail: 'Save failed',
     posEmpty: 'There are no moves to save', posMapped: 'Copied to trainer history: {name}',
     posImport: 'Import position code / SGF', posImportBad: 'No usable position in the file (SGF must be 15×15)',
+    dbTtl: 'Database', dbSave: 'Save game', dbNew: 'New database', dbOpen: 'Open database',
+    dbEmpty: 'No moves on the board to save', dbSaved: 'Game saved: {n} moves · {name}',
+    dbCreated: 'Database created: {name}', dbOpened: 'Database opened: {n} records · {name}',
+    dbFailed: 'Database operation failed: {msg}', dbBusy: 'Database busy — please wait',
     pause: 'Pause', resume: 'Resume', assistHint: 'Click: AI computes and plays one move for you',
     reciteHint: 'Recite mode: place the next move from memory; mistakes get a pink ring.',
     miss: 'Missed', turnBlack: 'Black to move', turnWhite: 'White to move',
@@ -1427,6 +1435,7 @@ function grab() {
    'btn_ten','btn_balcall','yamaDecl','taraSwap','btn_tara_yes','btn_tara_no',
    'openBar','openHint','boardFoot','swapPop','t_swapTtl','btn_swap_first','btn_swap_second',
    't_code','inp_code','btn_copy','btn_paste','btn_import_code','inp_code_file','btn_load',
+   't_dbTtl','btn_dbSave','btn_dbNew','btn_dbOpen',
    'btn_review','rvBar','rvGroup','btn_recite','btn_replay','rvMiss',
    'btn_rv_prev','btn_rv_next','btn_rv_exit','rvPos','btn_redo_rv','btn_save_rv','btn_rv_hist',
    'btn_rv_play','rvSpeed',
@@ -16655,6 +16664,12 @@ function applyLang() {
     els.btn_import_code.title = d.posImport;
     els.btn_import_code.setAttribute('aria-label', d.posImport);
   }
+  if (els.t_dbTtl) els.t_dbTtl.textContent = d.dbTtl;
+  ['btn_dbSave', 'btn_dbNew', 'btn_dbOpen'].forEach(function (id) {
+    var b = els[id]; if (!b) return;
+    var txt = d[id === 'btn_dbSave' ? 'dbSave' : (id === 'btn_dbNew' ? 'dbNew' : 'dbOpen')];
+    b.textContent = txt; b.title = txt; b.setAttribute('aria-label', txt);
+  });
   if (els.btn_vis_codecopy) els.btn_vis_codecopy.textContent = d.copy;
   els.btn_recite.textContent = d.recite;
   els.btn_replay.textContent = d.replay;
@@ -22424,6 +22439,26 @@ function boot() {
     this.value = '';
     if (f) applyCodeFile(f);
   };
+      function dbGameName() {
+    var d = new Date();
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return 'Meter ' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' +
+           p(d.getHours()) + p(d.getMinutes());
+  }
+  function dbCoord() {
+    return (G.moves || []).map(function (m) {
+      var x = (m && m.x != null) ? m.x : (m && m[0]);
+      var y = (m && m.y != null) ? m.y : (m && m[1]);
+      return (x == null || y == null) ? '' : (x + ',' + y);
+    }).filter(Boolean).join(' ');
+  }
+  function dbPick(action) {
+    tellHost({ type: 'dbPick', action: action, name: dbGameName(), coord: dbCoord(),
+               rule: ((+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0) });
+  }
+  if (els.btn_dbSave) els.btn_dbSave.onclick = function () { dbPick('save'); };
+  if (els.btn_dbNew) els.btn_dbNew.onclick = function () { dbPick('new'); };
+  if (els.btn_dbOpen) els.btn_dbOpen.onclick = function () { dbPick('open'); };
   // No separate Load button any more: paste loads straight away, and Enter loads a typed code.
   if (els.inp_code && !els.inp_code.__codeEnter) {
     els.inp_code.__codeEnter = 1;
@@ -22831,6 +22866,21 @@ function boot() {
       if (ofCode) applyCodeText(ofCode); else setStat(null, T('posImportBad'));
       return;
     }
+        if (m.type === 'dbPicked') {
+      if (!m.ok) return;
+      tellHost({ engine: 1, op: 'db', id: Date.now() & 0x7fffffff,
+        q: { action: m.action, path: m.path, name: m.name, coord: m.coord, rule: m.rule } });
+      setStat(null, T('dbBusy'));
+      return;
+    }
+    if (m.type === 'dbResult') {
+      var nm = m.name || '';
+      if (!m.ok) setStat(null, T('dbFailed').replace('{msg}', m.msg || 'error'));
+      else if (m.action === 'open') setStat(null, T('dbOpened').replace('{n}', String(m.n || 0)).replace('{name}', nm));
+      else if (m.action === 'new') setStat(null, T('dbCreated').replace('{name}', nm));
+      else setStat(null, T('dbSaved').replace('{n}', String(m.n || 0)).replace('{name}', nm));
+      return;
+    }
         if (m.type === 'engineOut' || m.type === 'engineAck' || m.type === 'engineAsk') {
       try { LocalAI.relay(m); } catch (e) {}
       return;
@@ -22953,6 +23003,7 @@ function boot() {
       testAiBoth();
     }
   }
+    try { window.__gbDbMsg = function (m) { onHostMsg({ data: m }); }; } catch (eDBH) {}
 
   function testAiBoth() {
     var rep = function (tag) {

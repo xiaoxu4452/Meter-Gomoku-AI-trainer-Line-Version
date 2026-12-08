@@ -447,7 +447,11 @@ body.rv #boardWrap{padding:0; border:0; background:transparent}
   padding:.3rem .6rem; border-radius:8px; font-size:.9rem;
   background:var(--missbox-bg); color:var(--missbox-ink); border:1px solid var(--missbox-bd);
 }
-#codeRow{margin-top:.5rem !important; padding-top:.5rem; border-top:1px dashed var(--border)}
+#dbRow{margin-top:.42rem !important; margin-bottom:.1rem !important; gap:.3rem; flex-wrap:nowrap}
+#dbRow .db-label{flex:0 0 auto; color:var(--sub); font-size:.8rem; font-weight:600; white-space:nowrap}
+#dbRow .btn{flex:1 1 0; min-width:0; padding:.14rem .2rem; font-size:.72rem;
+  line-height:1.25; white-space:nowrap; border-radius:6px}
+#codeRow{margin-top:.22rem !important; padding-top:.42rem; border-top:1px dashed var(--border)}
 #codeRow>label{flex:0 0 auto !important}
 #codeRow #inp_code{min-height:3.2em; max-height:12em}
 
