@@ -1582,43 +1582,19 @@ function footLeaves(foot) {  var out = [];
   });
   return out;
 }
+/* 4.56: the JS-forced two-row layout is gone. It inserted a .bf-brk marker and
+   latched with hysteresis, so a narrow window stuck on two rows and never came
+   back even after widening — and re-laying-out on every popup toggle made the
+   board jitter. The footer now uses native CSS flex-wrap: it naturally returns
+   to one row as soon as there is room, and absolute popups never affect it.
+   Keep this function as a no-op cleanup so any stale marker from an older build
+   is removed on the next layout pass. */
 function layoutFootRows(force) {
   var foot = document.getElementById('boardFoot');
   if (!foot) return;
-  var w = foot.clientWidth, need = footNeedWidth(foot);
-  var sig = w + '|' + Math.round(need) + '|' +
-            ['btn_live', 'btn_aiside'].map(function (id) {
-              var e = document.getElementById(id);
-              return e ? (footIsHidden(e) ? 0 : 1) : 0;
-            }).join('');
-  if (!force && sig === _footSig) return;
-  _footSig = sig;
-
   var brk = foot.querySelector('.bf-brk');
   if (brk && brk.parentNode) brk.parentNode.removeChild(brk);
-  var wasTwo = foot.classList.contains('bf-two');
-  foot.classList.remove('bf-two');
-
-  // Hysteresis: only undo an existing two-row layout when it fits with margin;
-  // this stops a boundary-width window from flipping between one and two rows.
-  if (need <= w + (wasTwo ? -6 : 2)) return;
-
-  var items = footLeaves(foot);
-  if (items.length < 3) return;
-  var widths = items.map(function (e) { return e.getBoundingClientRect().width; });
-  var total = widths.reduce(function (a, b) { return a + b; }, 0);
-  var acc = 0, best = 0, bestDiff = Infinity;
-  for (var k = 1; k < items.length; ++k) {
-    acc += widths[k - 1];
-    var d = Math.abs(acc - (total - acc));
-    if (d < bestDiff) { bestDiff = d; best = k; }
-  }
-  if (best < 1) return;
-  foot.classList.add('bf-two');
-  var b = document.createElement('i');
-  b.className = 'bf-brk';
-  var anchor = items[best];
-  anchor.parentNode.insertBefore(b, anchor);
+  if (foot.classList.contains('bf-two')) foot.classList.remove('bf-two');
 }
 var _footObs = null;
 function closeAiSidePop() {
@@ -5805,7 +5781,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.55';
+var APP_VERSION = '4.56';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -7862,7 +7838,7 @@ function rvaApplyLang() {
   var mr = rvaEl('rvaMvRight'); if (mr) mr.title = rvaT('mvRightT');
   var det = rvaEl('rvaDetach');
   if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
-  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.55）'; } catch (e1) {}
+  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.56）'; } catch (e1) {}
   rvaSyncPin();
   var htitle = rvaEl('rvaHistTitle');
   if (htitle) htitle.textContent = rvaT('histTitle');
@@ -15351,7 +15327,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.55';
+  document.title = 'Chart · Meter Gomoku 4.56';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -15382,7 +15358,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.55';
+  document.title = 'Chart · Meter Gomoku 4.56';
 
     document.body.innerHTML =
     '<div class="rvc-only"><div class="rvc-head">' +
@@ -22870,6 +22846,18 @@ function boot() {
     try { paint(); } catch (eP) {}
   }
   if (els.btn_dbAnnot) els.btn_dbAnnot.onclick = dbAnnotToggle;
+
+  // 4.56: Ctrl/Cmd+D toggles database mark (annotation) mode. Only on the main
+  // board, never while typing into an input/textarea, to avoid stealing text.
+  document.addEventListener('keydown', function (eD) {
+    if (!(eD.ctrlKey || eD.metaKey) || eD.altKey) return;
+    if (String(eD.key || '').toLowerCase() !== 'd') return;
+    if (RVA_MODE || LINK_MODE || VIS_MODE || SET_MODE) return;
+    var tg = eD.target;
+    if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
+    eD.preventDefault();
+    dbAnnotToggle();
+  });
 
   function dbAnnotCloseInput() {
     var ip = DB_BOOK.annotInp;

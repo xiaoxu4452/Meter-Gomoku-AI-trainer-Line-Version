@@ -8,8 +8,8 @@
 
 #ifdef GB_REVIEW_APP
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION    4,55,0,0
- PRODUCTVERSION 4,55,0,0
+ FILEVERSION    4,56,0,0
+ PRODUCTVERSION 4,56,0,0
  FILEFLAGSMASK  0x3fL
  FILEFLAGS      0x0L
  FILEOS         0x40004L
@@ -22,14 +22,14 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Meter"
             VALUE "FileDescription",  "Review and analyze"
-            VALUE "FileVersion",      "4.55.0.0"
+            VALUE "FileVersion",      "4.56.0.0"
             VALUE "InternalName",     "Review and analyze"
             VALUE "LegalCopyright",   "Meter"
             VALUE "LegalTrademarks",  "Meter Gomoku Review"
             VALUE "OriginalFilename", "Review and analyze.exe"
             VALUE "ProductName",      "Meter Gomoku Review"
-            VALUE "ProductVersion",   "4.55.0.0"
-            VALUE "Comments",         "Meter Gomoku Review 4.55 - per-move engine review"
+            VALUE "ProductVersion",   "4.56.0.0"
+            VALUE "Comments",         "Meter Gomoku Review 4.56 - per-move engine review"
         END
     END
     BLOCK "VarFileInfo"
@@ -39,8 +39,8 @@ BEGIN
 END
 #else
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION    4,55,0,0
- PRODUCTVERSION 4,55,0,0
+ FILEVERSION    4,56,0,0
+ PRODUCTVERSION 4,56,0,0
  FILEFLAGSMASK  0x3fL
  FILEFLAGS      0x0L
  FILEOS         0x40004L
@@ -53,14 +53,14 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Meter"
             VALUE "FileDescription",  "Desktop Gomoku Trainer"
-            VALUE "FileVersion",      "4.55.0.0"
+            VALUE "FileVersion",      "4.56.0.0"
             VALUE "InternalName",     "Desktop GomokuTrainer"
             VALUE "LegalCopyright",   "Meter"
             VALUE "LegalTrademarks",  "Meter Gomoku"
             VALUE "OriginalFilename", "Desktop GomokuTrainer.exe"
             VALUE "ProductName",      "Meter Gomoku Trainer"
-            VALUE "ProductVersion",   "4.55.0.0"
-            VALUE "Comments",         "Meter Gomoku 4.55 - trainer and AI board"
+            VALUE "ProductVersion",   "4.56.0.0"
+            VALUE "Comments",         "Meter Gomoku 4.56 - trainer and AI board"
         END
     END
     BLOCK "VarFileInfo"

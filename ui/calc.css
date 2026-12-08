@@ -453,11 +453,15 @@ body.rv #boardWrap{padding:0; border:0; background:transparent}
   background:var(--missbox-bg); color:var(--missbox-ink); border:1px solid var(--missbox-bd);
 }
 
+/* 4.56: sky-blue dashed frame, title + Mark keys on the RIGHT side. */
 #dbRow{margin-top:.42rem !important; margin-bottom:.1rem !important;
-  display:grid !important; grid-template-columns:auto minmax(0,1fr);
-  align-items:center; column-gap:.42rem; row-gap:.3rem; flex-wrap:nowrap}
+  display:grid !important; grid-template-columns:minmax(0,1fr) auto;
+  align-items:center; column-gap:.42rem; row-gap:.3rem; flex-wrap:nowrap;
+  border:1.5px dashed rgba(63,179,240,.72); border-radius:.55rem;
+  padding:.34rem .42rem; box-sizing:border-box}
+#dbRow .db-grid{order:0}
 #dbRow .db-side{flex:0 0 auto; display:flex; flex-direction:column; align-items:stretch;
-  justify-content:center; gap:.22rem; min-width:3.2rem}
+  justify-content:center; gap:.22rem; min-width:3.2rem; order:1}
 #dbRow .db-label{flex:0 0 auto; color:var(--sub); font-size:.8rem; font-weight:600; white-space:nowrap}
 
 #dbRow .btn.db-annot{min-width:0; width:100%; min-height:24px; padding:.14rem .22rem;

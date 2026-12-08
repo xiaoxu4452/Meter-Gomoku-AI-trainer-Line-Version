@@ -123,10 +123,10 @@ static void CreateSetWindow();
 
 #define GB_BRAND_NAME L"Meter Gomoku"
 #define GB_BRAND_ACCENT L"Meter"
-#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.55）"
+#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.56）"
 
 static const wchar_t* kRvcCls = L"GbCalcReviewChart";
-static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.55";
+static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.56";
 static HWND      g_rvcHwnd = nullptr;
 static ICoreWebView2* g_rvcWebview = nullptr;
 static ICoreWebView2Controller* g_rvcController = nullptr;
@@ -347,10 +347,30 @@ static void LogMsg(const std::string& s) {
   fclose(f);
 }
 
+// 工作线程可能在主窗关闭/重建 WebView 的同时投递消息。先原子取走并 AddRef，
+// 用完再 Release，避免 g_webview 被别的线程 Release 后出现 use-after-free。
+static ICoreWebView2* WebviewAcquire() {
+  ICoreWebView2* p = reinterpret_cast<ICoreWebView2*>(
+      InterlockedCompareExchangePointer(reinterpret_cast<PVOID*>(&g_webview), nullptr, nullptr));
+  if (p) p->AddRef();
+  return p;
+}
+static void WebviewReleaseCurrent() {
+  ICoreWebView2* p = reinterpret_cast<ICoreWebView2*>(
+      InterlockedExchangePointer(reinterpret_cast<PVOID*>(&g_webview), nullptr));
+  if (p) p->Release();
+}
+
 static void PostToPage(const std::string& json) {
-  if (!g_webview) { g_pending = json; return; }
+  ICoreWebView2* wv = WebviewAcquire();
+  if (!wv) {
+    std::lock_guard<std::mutex> lk(g_outboxMtx);
+    g_pending = json;
+    return;
+  }
   std::wstring w = Utf8ToWide(json);
-  g_webview->PostWebMessageAsJson(w.c_str());
+  wv->PostWebMessageAsJson(w.c_str());
+  wv->Release();
 }
 
 static const UINT_PTR kMainTimerOutbox = 6;
@@ -653,16 +673,26 @@ static std::wstring PickOpenTxtPath(HWND owner) {
   return std::wstring(buf);
 }
 
-static std::wstring PickDbPath(HWND owner, bool forSave, const std::wstring& suggested) {
+static std::wstring PickDbPath(HWND owner, bool forSave, const std::wstring& suggested,
+                               const std::string& action = "") {
   wchar_t buf[MAX_PATH] = {0};
   wcsncpy(buf, suggested.c_str(), MAX_PATH - 1);
   OPENFILENAMEW ofn = {};
   ofn.lStructSize = sizeof(ofn);
   ofn.hwndOwner = owner ? owner : g_hwnd;
-  ofn.lpstrFilter = L"棋谱库 (*.db)\0*.db\0所有文件 (*.*)\0*.*\0";
+  const wchar_t* filter = L"棋谱库 (*.db)\0*.db\0所有文件 (*.*)\0*.*\0";
+  const wchar_t* defExt = L"db";
+  if (action == "importLib" || action == "exportLib") {
+    filter = L"弈心库 (*.lib)\0*.lib\0所有文件 (*.*)\0*.*\0";
+    defExt = L"lib";
+  } else if (action == "exportTxt" || action == "exportTxtAll") {
+    filter = L"文本 (*.txt)\0*.txt\0所有文件 (*.*)\0*.*\0";
+    defExt = L"txt";
+  }
+  ofn.lpstrFilter = filter;
   ofn.lpstrFile = buf;
   ofn.nMaxFile = MAX_PATH;
-  ofn.lpstrDefExt = L"db";
+  ofn.lpstrDefExt = defExt;
   ofn.lpstrTitle = forSave ? L"保存棋谱 / Save database" : L"打开棋谱 / Open database";
   ofn.Flags = (forSave ? (OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST)
                        : OFN_FILEMUSTEXIST) |
@@ -674,6 +704,10 @@ static std::wstring PickDbPath(HWND owner, bool forSave, const std::wstring& sug
 struct DbJob {
   std::string action, path, name, coord;
   std::string mark, label;     int rule = 0;
+  // YixinBoard 全套 DB 操作：TVD 写值 / 批量删除类型 / 导出路径。
+  int mask = 1, value = 0, depth = 0;
+  std::string delType, outPath;
+  bool recursive = false;  // YXDELETEDATABASEALL <type>RECURSIVE ...
   int gen = 0;   // page-side database session; echoed back so stale marks can be dropped
 };
 
@@ -735,6 +769,16 @@ struct DbProc {
     std::string pending;
     char rb[8192];
     bool found = false;
+    auto consume = [&]() {
+      size_t pos;
+      while ((pos = pending.find('\n')) != std::string::npos) {
+        std::string line = pending.substr(0, pos);
+        pending.erase(0, pos + 1);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (lines.size() < 4 * 1024 * 1024) { lines += line; lines += '\n'; }
+        if (line.find(token) != std::string::npos) found = true;
+      }
+    };
     ULONGLONG t0 = GetTickCount64();
     while (GetTickCount64() - t0 < timeoutMs) {
       DWORD avail = 0;
@@ -745,8 +789,10 @@ struct DbProc {
             if (!ReadFile(outR, rb, avail, &n, nullptr) || !n) break;
             pending.append(rb, n);
           }
+          consume();  // 子进程可能写完 token 立刻退出，尾包也要判定成功
           break;
         }
+        Sleep(2);   // 让出 CPU：空转等 120s 会把整个主线程拖慢
         continue;
       }
       DWORD n = 0, want = avail > (DWORD)sizeof(rb) ? (DWORD)sizeof(rb) : avail;
@@ -774,6 +820,49 @@ static std::wstring DbAsciiTempPath() {
   static std::atomic<int> seq{0};
     return base + L"gbcalc-db-" + std::to_wstring(GetCurrentProcessId()) +
          L"-" + std::to_wstring(GetTickCount64()) + L"-" + std::to_wstring(++seq) + L".db";
+}
+
+/* YixinBoard 把打开的库同时交给搜索引擎（Rapfi setDatabase 会 attach 到 Engine）。
+   我们给主引擎一份稳定的 ASCII 镜像：中文真路径不能直发，且查询 worker 的临时库
+   每次重载都会换名字，主引擎必须一直指着同一份文件。 */
+static std::wstring DbEngineBookPath() {
+  wchar_t buf[MAX_PATH] = {0};
+  DWORD n = GetTempPathW(MAX_PATH, buf);
+  std::wstring base = (n && n < MAX_PATH) ? std::wstring(buf) : std::wstring(L"C:\\Windows\\Temp\\");
+  for (wchar_t c : base) if (c > 127) { base = L"C:\\Windows\\Temp\\"; break; }
+  return base + L"gbcalc-engine-book-" + std::to_wstring(GetCurrentProcessId()) + L".db";
+}
+
+/* 与 Rapfi YXDBStorage::flush() 的 num_backups_on_save=2 同款轮转：
+   _bak2 <- _bak1 <- 当前文件，然后当前文件才被新库替换。 */
+static void DbRotateBackups(const std::wstring& target) {
+  if (!FileExists(target)) return;
+  size_t slash = target.find_last_of(L"\\/");
+  size_t dot = target.find_last_of(L'.');
+  bool hasExt = (dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash));
+  std::wstring stem = hasExt ? target.substr(0, dot) : target;
+  std::wstring ext = hasExt ? target.substr(dot) : std::wstring();
+  for (int i = 2; i >= 1; --i) {
+    std::wstring from = (i == 1) ? target : (stem + L"_bak" + std::to_wstring(i - 1) + ext);
+    std::wstring to = stem + L"_bak" + std::to_wstring(i) + ext;
+    DeleteFileW(to.c_str());
+    MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+  }
+}
+
+static void DbPublishEngineBook(const std::wstring& target, int rule) {
+  std::wstring mirror = DbEngineBookPath();
+  DeleteFileW(mirror.c_str());
+  if (!CopyFileW(target.c_str(), mirror.c_str(), FALSE)) {
+    LogMsg("[db] engine book mirror failed err=" + std::to_string(GetLastError()));
+    return;
+  }
+  eng::BookAttach(WideToUtf8(mirror), rule, true);
+}
+
+static void DbDetachEngineBook() {
+  eng::BookAttach("", 0, true);
+  DeleteFileW(DbEngineBookPath().c_str());
 }
 
 static void DbPostResult(const DbJob& j, bool ok, int n, const std::string& msg) {
@@ -932,6 +1021,7 @@ static void DbWorkerLoop() {
     std::wstring target = Utf8ToWide(j.path);
 
     if (j.action == "clear") {
+      DbDetachEngineBook();
       proc.close();
       PostToPageSoon("{\"type\":\"dbCleared\",\"gen\":" + std::to_string(j.gen) + "}");
       continue;
@@ -942,6 +1032,141 @@ static void DbWorkerLoop() {
       bool ok = proc.send("YXQUERYDATABASEALL " + j.coord + " DONE\n") &&
                 proc.wait("DATABASE DONE", 8000, out);
       DbPostMarks(j, ok ? out : "");
+      continue;
+    }
+
+    // YixinBoard: yxquerydatabaseone / yxquerydatabasetext。回包走 dbInfo，
+    // 由页面把局面值或注释显示在状态行，不挂到棋盘标注层。
+    if (j.action == "queryOne" || j.action == "queryText" || j.action == "queryAllText") {
+      if (!proc.alive() || proc.target != target || proc.rule != j.rule) {
+        int c = 0; std::string e;
+        if (!DbLoad(proc, target, j.rule, true, c, e)) { DbPostResult(j, false, 0, e); continue; }
+      }
+      bool one = (j.action == "queryOne");
+      // YXQUERYDATABASEALLT = queryDatabaseAll + queryDatabaseText(getPosition=false)，
+      // 先吐局面标注再给一条 DATABASE TEXT "<全库文本>"，所以 token 仍是 DATABASE TEXT。
+      const char* cmdName = (j.action == "queryAllText") ? "YXQUERYDATABASEALLT "
+                            : (one ? "YXQUERYDATABASEONE " : "YXQUERYDATABASETEXT ");
+      std::string out;
+      bool ok = proc.send(std::string(cmdName) + j.coord + " DONE\n") &&
+                proc.wait(one ? "DATABASE ONE" : "DATABASE TEXT",
+                          (j.action == "queryAllText") ? 20000 : 8000, out);
+      if (!ok) { DbPostResult(j, false, 0, "query failed"); continue; }
+      std::string key = one ? "MESSAGE DATABASE ONE " : "MESSAGE DATABASE TEXT ";
+      size_t p = out.find(key);
+      std::string rest = (p == std::string::npos) ? std::string() : out.substr(p + key.size());
+      while (!rest.empty() && rest[0] == ' ') rest.erase(rest.begin());
+      if (!one) {
+        while (rest.size() >= 2 && rest.front() == '"' && rest.back() == '"')
+          rest = rest.substr(1, rest.size() - 2);
+        bool hi = false;
+        for (unsigned char c : rest) if (c >= 0x80) { hi = true; break; }
+        if (hi) rest = AnsiToUtf8(rest);
+      }
+      PostToPageSoon("{\"type\":\"dbInfo\",\"gen\":" + std::to_string(j.gen) +
+                     ",\"kind\":" + JsonQuote(j.action) +
+                     ",\"text\":" + JsonQuote(rest) + "}");
+      continue;
+    }
+
+    // YixinBoard: yxedittvddatabase / yxedittextdatabase / yxdeletedatabaseone|all。
+    // 写完必须落盘真路径、轮转备份、再让主引擎重新挂库。
+    if (j.action == "editComment" || j.action == "editTVD" ||
+        j.action == "deleteOne" || j.action == "deleteAll") {
+      int cnt = 0; std::string e;
+      bool have = proc.alive() && proc.target == target && proc.rule == j.rule &&
+                  proc.writable && !proc.tmp.empty();
+      if (!have && !DbLoad(proc, target, j.rule, false, cnt, e)) {
+        DbPostResult(j, false, 0, e); continue;
+      }
+      std::string script;
+      std::string pos = j.coord.empty() ? std::string() : (j.coord + " ");
+      if (j.action == "editComment") {
+        script = "YXEDITTEXTDATABASE \"" + Utf8ToAnsi(j.label) + "\" " + pos + "DONE\n";
+      } else if (j.action == "editTVD") {
+        std::string lab = j.label.empty() ? std::string("W") : j.label;
+        script = "YXEDITTVDDATABASE " + std::to_string(j.mask > 0 ? j.mask : 1) + " " +
+                 lab + " " + std::to_string(j.value) + " " + std::to_string(j.depth) +
+                 "\n" + pos + "DONE\n";
+      } else if (j.action == "deleteOne") {
+        script = "YXDELETEDATABASEONE " + pos + "DONE\n";
+      } else {
+        // Rapfi: YXDELETEDATABASEALL <type>[RECURSIVE] <pos>DONE
+        // RECURSIVE 让不匹配记录的后续分支也不再遍历（NoDeleteRecursive）。
+        std::string typ = j.delType;
+        if (j.recursive && !typ.empty()) typ += "RECURSIVE";
+        script = "YXDELETEDATABASEALL " +
+                 (typ.empty() ? std::string() : (typ + " ")) + pos + "DONE\n";
+      }
+      script += "YXSAVEDATABASE\n";
+      std::string out;
+      bool ok = proc.send(script) && proc.wait("DATABASE SAVE DONE", 30000, out);
+      if (ok) { DbRotateBackups(target);
+        ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE; }
+      if (!ok) { DbPostResult(j, false, 0, out.empty() ? "db edit failed" : out.substr(0, 200));
+                 proc.close(); continue; }
+      proc.tmp.clear();
+      DbLoad(proc, target, j.rule, true, cnt, e);
+      DbPublishEngineBook(target, j.rule);
+      DbPostResult(j, true, 0, "");
+      continue;
+    }
+
+    // YixinBoard: yxdbtotxt / yxdbtolib / yxdbtsplit。引擎只认窄字符路径，
+    // 先写 ASCII 临时文件再 CopyFileW 回用户选中的真路径。
+    if (j.action == "exportTxt" || j.action == "exportTxtAll" ||
+        j.action == "exportLib" || j.action == "split") {
+      if (!proc.alive() || proc.target != target || proc.rule != j.rule) {
+        int c = 0; std::string e;
+        if (!DbLoad(proc, target, j.rule, true, c, e)) { DbPostResult(j, false, 0, e); continue; }
+      }
+      std::wstring outPath = Utf8ToWide(j.outPath.empty() ? j.path : j.outPath);
+      std::wstring tmp = DbAsciiTempPath();
+      std::string cmd, token;
+      if (j.action == "exportTxt") { cmd = "YXDBTOTXT "; token = "Wrote "; }
+      else if (j.action == "exportTxtAll") { cmd = "YXDBTOTXTALL "; token = "Wrote "; }
+      else if (j.action == "exportLib") { cmd = "YXDBTOLIB "; token = "Exported "; }
+      else { cmd = "YXDBSPLIT "; token = "Write "; }
+      std::string out;
+      bool ok = proc.send(cmd + WideToUtf8(tmp) + "\n") &&
+                proc.wait(token.c_str(), 120000, out);
+      if (ok) ok = CopyFileW(tmp.c_str(), outPath.c_str(), FALSE) != FALSE;
+      DeleteFileW(tmp.c_str());
+      DbPostResult(j, ok, 0, ok ? "" : (out.empty() ? "export failed" : out.substr(0, 200)));
+      continue;
+    }
+
+    // YixinBoard: yxlibtodb / yxdbmerge。导入后必须落盘 + 轮转备份 + 主引擎重挂。
+    if (j.action == "importLib" || j.action == "merge") {
+      int cnt = 0; std::string e;
+      bool have = proc.alive() && proc.target == target && proc.rule == j.rule &&
+                  proc.writable && !proc.tmp.empty();
+      if (!have && !DbLoad(proc, target, j.rule, false, cnt, e)) {
+        DbPostResult(j, false, 0, e); continue;
+      }
+      std::wstring src = Utf8ToWide(j.outPath.empty() ? j.path : j.outPath);
+      std::wstring tmp = DbAsciiTempPath();
+      if (!CopyFileW(src.c_str(), tmp.c_str(), FALSE)) {
+        DbPostResult(j, false, 0, "lib copy failed"); continue;
+      }
+      bool imp = (j.action == "importLib");
+      std::string out;
+      bool ok = proc.send(std::string(imp ? "YXLIBTODB " : "YXDBMERGE ") +
+                          WideToUtf8(tmp) + "\n") &&
+                proc.wait(imp ? "Imported " : "Merged ", 120000, out);
+      DeleteFileW(tmp.c_str());
+      if (ok) ok = proc.send("YXSAVEDATABASE\n") &&
+                   proc.wait("DATABASE SAVE DONE", 30000, out);
+      if (ok) { DbRotateBackups(target);
+        ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
+                         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE; }
+      if (!ok) { DbPostResult(j, false, 0, out.empty() ? "import failed" : out.substr(0, 200));
+                 proc.close(); continue; }
+      proc.tmp.clear();
+      DbLoad(proc, target, j.rule, true, cnt, e);
+      DbPublishEngineBook(target, j.rule);
+      DbPostResult(j, true, 0, "");
       continue;
     }
 
@@ -957,13 +1182,15 @@ static void DbWorkerLoop() {
                            pos + "DONE\nYXSAVEDATABASE\n";
       std::string out;
       bool ok = proc.send(script) && proc.wait("DATABASE SAVE DONE", 30000, out);
-      if (ok) ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
+      if (ok) DbRotateBackups(target); if (ok) ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
       if (!ok) { DbPostResult(j, false, 0, out.empty() ? "annot failed" : out.substr(0, 200));
                  proc.close(); continue; }
       proc.tmp.clear();
       int cnt = 0; std::string e;
-      DbLoad(proc, target, j.rule, true, cnt, e);         DbPostResult(j, true, 0, "");
+      DbLoad(proc, target, j.rule, true, cnt, e);
+      DbPublishEngineBook(target, j.rule);
+      DbPostResult(j, true, 0, "");
       continue;
     }
 
@@ -986,6 +1213,8 @@ static void DbWorkerLoop() {
           count = n2; j.rule = realRule;
         }
       }
+      // 与 YixinBoard 的 setDatabase 对齐：主搜索引擎也挂上这本库，查库着法参与搜索。
+      DbPublishEngineBook(target, j.rule);
       DbPostResult(j, true, count, "");
       continue;
     }
@@ -995,11 +1224,12 @@ static void DbWorkerLoop() {
       if (!DbLoad(proc, target, j.rule, false, count, err)) { DbPostResult(j, false, 0, err); continue; }
       std::string out;
       bool ok = proc.send("YXSAVEDATABASE\n") && proc.wait("DATABASE SAVE DONE", 30000, out);
-      if (ok) ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
+      if (ok) DbRotateBackups(target); if (ok) ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
       if (!ok) { DbPostResult(j, false, 0, "save failed"); proc.close(); continue; }
       proc.tmp.clear();
             DbLoad(proc, target, j.rule, true, count, err);
+      DbPublishEngineBook(target, j.rule);
       DbPostResult(j, true, 0, "");
       continue;
     }
@@ -1023,11 +1253,12 @@ static void DbWorkerLoop() {
     script += "YXSAVEDATABASE\n";
     std::string out;
     bool ok = proc.send(script) && proc.wait("DATABASE SAVE DONE", 30000, out);
-    if (ok) ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
+    if (ok) DbRotateBackups(target); if (ok) ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
                              MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
     if (!ok) { DbPostResult(j, false, 0, out.empty() ? "save failed" : out.substr(0, 200)); continue; }
     proc.tmp.clear();
     proc.send("INFO DATABASE_READONLY 1\n");
+    DbPublishEngineBook(target, j.rule);
     DbPostResult(j, true, n, "");
   }
 }
@@ -1050,6 +1281,12 @@ static void DbOpFromPage(const std::string& s) {
   j.coord = JsonStrAfterDecoded(s, "\"coord\":");
   j.mark = JsonStrAfterDecoded(s, "\"mark\":");
   j.label = JsonStrAfterDecoded(s, "\"label\":");
+  j.mask = JsonIntAfter(s, "\"mask\":");   if (j.mask <= 0) j.mask = 1;
+  j.value = JsonIntAfter(s, "\"value\":");
+  j.depth = JsonIntAfter(s, "\"depth\":");
+  j.delType = JsonStrAfterDecoded(s, "\"delType\":");
+  j.outPath = JsonStrAfterDecoded(s, "\"outPath\":");
+  j.recursive = s.find("\"recursive\":true") != std::string::npos;
   j.rule = JsonIntAfter(s, "\"rule\":");
   if (j.rule < 0 || j.rule > 2) j.rule = 0;
   j.gen = JsonIntAfter(s, "\"gen\":");
@@ -4435,10 +4672,12 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     }
 
     if (s.find("\"ready\"") != std::string::npos) {
-      if (!g_pending.empty()) {
-        std::string p = g_pending; g_pending.clear();
-        PostToPage(p);
+      std::string p;
+      {
+        std::lock_guard<std::mutex> lk(g_outboxMtx);
+        p.swap(g_pending);
       }
+      if (!p.empty()) PostToPage(p);
       
       SaveUiPrefs(s);
       g_uiDark = (JsonStrAfterDecoded(s, JKey("theme").c_str()) != "light");
@@ -4723,9 +4962,12 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       std::string name = JsonStrAfterDecoded(s, "\"name\":");
       std::string coord = JsonStrAfterDecoded(s, "\"coord\":");
       int rule = JsonIntAfter(s, "\"rule\":");
-      std::wstring suggest = action == "open" ? L""
-          : Utf8ToWide(name) + L".db";
-      std::wstring picked = PickDbPath(g_hwnd, action != "open", suggest);
+      bool opening = (action == "open" || action == "importLib" || action == "merge");
+      std::wstring ext = L".db";
+      if (action == "exportTxt" || action == "exportTxtAll") ext = L".txt";
+      else if (action == "importLib" || action == "exportLib") ext = L".lib";
+      std::wstring suggest = opening ? L"" : (Utf8ToWide(name) + ext);
+      std::wstring picked = PickDbPath(g_hwnd, !opening, suggest, action);
       PostToPage(std::string("{\"type\":\"dbPicked\",\"ok\":") +
                  (picked.empty() ? "false" : "true") +
                  ",\"action\":" + JsonQuote(action) +
@@ -5429,7 +5671,7 @@ static void RecoverMainWebView() {
   lastRecover = now;
   if (kind == (int)COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
     LogMsg("[wv2] browser process exited -> rebuild environment/controller");
-    if (g_webview) { g_webview->Release(); g_webview = nullptr; }
+    WebviewReleaseCurrent();
     if (g_controller) { g_controller->Release(); g_controller = nullptr; }
     if (g_env) { g_env->Release(); g_env = nullptr; }
     HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
@@ -9353,7 +9595,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
           g_mainCtrlRebuilds++;
           LogMsg("[ui] 页面始终无 ready ⇒ 重建 WebView2 控制器（换渲染进程）#" +
                  std::to_string(g_mainCtrlRebuilds) + "/2");
-          if (g_webview) { g_webview->Release(); g_webview = nullptr; }
+          WebviewReleaseCurrent();
           if (g_controller) { g_controller->Release(); g_controller = nullptr; }
           g_mainReloads = 0;
           g_env->CreateCoreWebView2Controller(g_hwnd, new CtlHandler());
@@ -9766,10 +10008,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 #endif
   if (!argCodeFile.empty()) {
     std::string fm = OpenFileMsgFromPath(argCodeFile);
-    if (!fm.empty()) g_pending = fm;
+    if (!fm.empty()) { std::lock_guard<std::mutex> lk(g_outboxMtx); g_pending = fm; }
   } else if (!argPayload.empty()) {
     std::string msg = "{\"type\":\"external\",\"payload\":" + JsonQuote(argPayload) + "}";
-    g_pending = msg;
+    std::lock_guard<std::mutex> lk(g_outboxMtx); g_pending = msg;
   }
 
   MSG msg;
