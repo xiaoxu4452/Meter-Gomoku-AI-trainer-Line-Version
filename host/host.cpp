@@ -755,15 +755,18 @@ static std::wstring DbAsciiTempPath() {
   std::wstring base = (n && n < MAX_PATH) ? std::wstring(buf) : std::wstring(L"C:\\Windows\\Temp\\");
   for (wchar_t c : base) if (c > 127) { base = L"C:\\Windows\\Temp\\"; break; }
   static std::atomic<int> seq{0};
-  return base + L"gbcalc-db-" + std::to_wstring(GetCurrentProcessId()) +
-         L"-" + std::to_wstring(++seq) + L".db";
+    return base + L"gbcalc-db-" + std::to_wstring(GetCurrentProcessId()) +
+         L"-" + std::to_wstring(GetTickCount64()) + L"-" + std::to_wstring(++seq) + L".db";
 }
 
 static void DbPostResult(const DbJob& j, bool ok, int n, const std::string& msg) {
   std::wstring wp = Utf8ToWide(j.path);
   size_t slash = wp.find_last_of(L"\\/");
   std::wstring file = (slash == std::wstring::npos) ? wp : wp.substr(slash + 1);
-  PostToPage(std::string("{\"type\":\"dbResult\",\"action\":") + JsonQuote(j.action) +
+      LogMsg("[db] result action=" + j.action + " ok=" + (ok ? "1" : "0") +
+         " n=" + std::to_string(n) + " file=" + WideToUtf8(file) +
+         (msg.empty() ? "" : (" err=" + msg.substr(0, 160))));
+  PostToPageSoon(std::string("{\"type\":\"dbResult\",\"action\":") + JsonQuote(j.action) +
              ",\"ok\":" + (ok ? "true" : "false") +
              ",\"path\":" + JsonQuote(j.path) +
              ",\"file\":" + JsonQuote(WideToUtf8(file)) +
@@ -775,11 +778,23 @@ static void DbPostResult(const DbJob& j, bool ok, int n, const std::string& msg)
 static bool DbLoad(DbProc& proc, const std::wstring& target, int rule, bool readonly,
                    int& count, std::string& err) {
   proc.close();
+  LogMsg("[db] load begin rule=" + std::to_string(rule) + " ro=" + (readonly ? "1" : "0") +
+         " target=" + WideToUtf8(target));
   std::wstring tmp = DbAsciiTempPath();
   if (target.empty()) { err = "empty path"; return false; }
   if (!CopyFileW(target.c_str(), tmp.c_str(), FALSE)) {
-        if (GetLastError() != ERROR_FILE_NOT_FOUND) { err = "copy failed"; return false; }
-    DeleteFileW(tmp.c_str());
+    DWORD why = GetLastError();
+    if (why == ERROR_FILE_NOT_FOUND) {
+            DeleteFileW(tmp.c_str());
+    } else if (why == ERROR_FILE_EXISTS || why == ERROR_ALREADY_EXISTS) {
+      DeleteFileW(tmp.c_str());
+      if (!CopyFileW(target.c_str(), tmp.c_str(), FALSE)) {
+        err = "copy retry failed"; proc.close(); return false;
+      }
+    } else {
+      err = "copy failed:" + std::to_string(why);
+      proc.close(); return false;
+    }
   }
   if (!proc.spawn()) { err = "engine start failed"; DeleteFileW(tmp.c_str()); return false; }
   std::string script = "START 15\nINFO DATABASE_READONLY " + std::string(readonly ? "1" : "0") +
@@ -790,8 +805,10 @@ static bool DbLoad(DbProc& proc, const std::wstring& target, int rule, bool read
   const char* token = creating ? "Opening yixin database" : "Loaded Yixin database";
   if (!proc.send(script) || !proc.wait(token, 120000, out)) {
     err = out.empty() ? "database load timeout" : out.substr(0, 200);
+    LogMsg("[db] load failed: " + err.substr(0, 200));
     proc.close(); DeleteFileW(tmp.c_str()); return false;
   }
+  LogMsg("[db] load done out=" + out.substr(0, 200));
   count = 0;
   size_t p = out.find("Loaded Yixin database (");
   if (p != std::string::npos) {
@@ -835,7 +852,7 @@ static void DbPostMarks(const std::string& lines) {
             ",\"t\":" + JsonQuote(text) + "}";
   }
   json += "]}";
-  PostToPage(json);
+  PostToPageSoon(json);
 }
 
 static std::mutex g_dbQueueMtx;
@@ -855,7 +872,7 @@ static void DbWorkerLoop() {
 
     if (j.action == "clear") {
       proc.close();
-      PostToPage("{\"type\":\"dbCleared\"}");
+      PostToPageSoon("{\"type\":\"dbCleared\"}");
       continue;
     }
     if (j.action == "query") {
@@ -2877,11 +2894,12 @@ static std::wstring ReadClipboardText() {
   return out;
 }
 static bool g_clipWatchOn = false;
-static DWORD g_clipWatchSeq = 0;
+static int g_clipWatchTarget = 0;   static DWORD g_clipWatchSeq = 0;
 static std::wstring g_clipWatchLast;
-static void StartClipWatch() {
+static void StartClipWatch(int target) {
   if (!g_hwnd || !IsWindow(g_hwnd)) return;
   g_clipWatchOn = true;
+  g_clipWatchTarget = target;
   g_clipWatchSeq = GetClipboardSequenceNumber();
   g_clipWatchLast = ReadClipboardText();
   SetTimer(g_hwnd, kMainTimerClipWatch, 250, nullptr);
@@ -4568,7 +4586,15 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
         if (s.find("\"batchClipWatchOn\"") != std::string::npos) {
-      StartClipWatch();
+      StartClipWatch(1);
+      return S_OK;
+    }
+    if (s.find("\"codeClipWatchOn\"") != std::string::npos) {
+      StartClipWatch(2);
+      return S_OK;
+    }
+    if (s.find("\"codeClipWatchOff\"") != std::string::npos) {
+      if (g_clipWatchTarget == 2) StopClipWatch();
       return S_OK;
     }
     if (s.find("\"batchClipWatchOff\"") != std::string::npos) {
@@ -4848,7 +4874,13 @@ static void FireTestHooks() {
   g_testHooksFired = true;
   
   char tv[8] = {0};
-  
+
+    char dbp[MAX_PATH] = {0};
+  if (GetEnvironmentVariableA("GB_TEST_DB_OPEN", dbp, sizeof(dbp)) && dbp[0]) {
+    DbOpFromPage("{\"engine\":1,\"op\":\"db\",\"id\":1,\"q\":{\"action\":\"open\",\"path\":" +
+                 JsonQuote(dbp) + ",\"name\":\"test\",\"coord\":\"\",\"rule\":0}}");
+  }
+
   if (GetEnvironmentVariableA("GB_TEST_OPEN_REVIEW", tv, sizeof(tv)) && tv[0] == '1') {
     char dv[16] = {0};
     UINT delayMs = 0;
@@ -9148,7 +9180,9 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         std::wstring txt = ReadClipboardText();
         if (!txt.empty() && txt != g_clipWatchLast) {
           g_clipWatchLast = txt;
-          PostToPage("{\"type\":\"batchClip\",\"text\":" + JsonQuote(WideToUtf8(txt)) + ",\"auto\":true}");
+          std::string kind = (g_clipWatchTarget == 2) ? "clip" : "batchClip";
+          PostToPage("{\"type\":\"" + kind + "\",\"text\":" +
+                     JsonQuote(WideToUtf8(txt)) + ",\"auto\":true}");
         }
         return 0;
       }
@@ -9237,7 +9271,13 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         OutboxDrain(g_outboxPage, pg);
         OutboxDrain(g_outboxRv, rv);
         OutboxDrain(g_outboxLink, lk);
-        for (size_t i = 0; i < pg.size(); ++i) PostToPage(pg[i]);
+        for (size_t i = 0; i < pg.size(); ++i) {
+          if (pg[i].find("\"dbResult\"") != std::string::npos ||
+              pg[i].find("\"dbMarks\"") != std::string::npos) {
+            LogMsg("[db] outbox -> page: " + pg[i].substr(0, 180));
+          }
+          PostToPage(pg[i]);
+        }
         for (size_t i = 0; i < rv.size(); ++i) PostToRvPage(rv[i]);
         for (size_t i = 0; i < lk.size(); ++i) PostToLinkPage(lk[i]);
         return 0;

@@ -1959,7 +1959,7 @@ function fitStoneNum(ctx, txt, px, r, weight) {
   return fpx;
 }
 
-var DB_BOOK = {active:false, path:'', file:'', marks:[], key:'', timer:0, seq:0};
+var DB_BOOK = {active:false, path:'', file:'', marks:[], key:'', timer:0, seq:0, waitTimer:0};
 function dbCoordNow() {
   return (G.moves || []).map(function (m) {
     var x = (m && m.x != null) ? m.x : (m && m[0]);
@@ -9529,6 +9529,7 @@ function batchToggle(force) {
   if (!BATCH.open && BATCH.hist) batchHistShow(false);
   if (!BATCH.open) {
     try { batchCodeShow(false); } catch (eC) {}
+    if (HOST && S.codeOn !== false) { try { tellHost({ type: 'codeClipWatchOn' }); } catch (eW) {} }
     batchStartBtn();
     return;
   }
@@ -22524,6 +22525,11 @@ function boot() {
   }
   function dbCoord() { return dbCoordNow(); }
   function dbPick(action) {
+        if (DB_BOOK.waitTimer) { clearTimeout(DB_BOOK.waitTimer); DB_BOOK.waitTimer = 0; }
+    DB_BOOK.waitTimer = setTimeout(function () {
+      DB_BOOK.waitTimer = 0;
+      setStat(null, T('dbFailed').replace('{msg}', 'timeout'));
+    }, 25000);
     tellHost({ type: 'dbPick', action: action, name: dbGameName(), coord: dbCoord(),
                rule: dbRuleNow() });
   }
@@ -22542,9 +22548,36 @@ function boot() {
       ev.preventDefault();
       loadFromCode(els.inp_code.value);
     });
-    // Ctrl+V into the box shows the position immediately (the browser inserts after this event).
-    els.inp_code.addEventListener('paste', function () {
-      setTimeout(function () { applyCodeText(els.inp_code.value); }, 0);
+                els.inp_code.addEventListener('paste', function (ev) {
+      var txt = (ev.clipboardData && ev.clipboardData.getData('text')) || '';
+      if (txt && txt.trim()) {
+        ev.preventDefault();
+        applyCodeText(txt);
+      } else {
+        setTimeout(function () { applyCodeText(els.inp_code.value); }, 0);
+      }
+    });
+    els.inp_code.addEventListener('contextmenu', function (ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      var d = I18N[S.lang] || I18N.zh;
+      visShowMenu(ev, [
+        [d.copy, false, function () {
+          var code = buildCode();
+          if (!code) { setStat(null, T('codeCopyEmpty')); return; }
+          els.inp_code.value = code;
+          try { document.execCommand('copy'); } catch (eCp) {}
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).catch(function () {});
+          if (HOST) tellHost({ type: 'copy', text: code });
+          setStat(null, T('copied'));
+        }],
+        [d.paste, false, function () {
+          if (HOST) { tellHost({ type: 'paste' }); return; }
+          if (navigator.clipboard && navigator.clipboard.readText)
+            navigator.clipboard.readText().then(applyCodeText).catch(function () { els.inp_code.focus(); });
+          else els.inp_code.focus();
+        }],
+        [d.posImport, false, function () { if (els.btn_import_code) els.btn_import_code.click(); }]
+      ]);
     });
   }
 
@@ -22784,7 +22817,10 @@ function boot() {
   };
   els.chk_num.onchange = function () { S.showNum = !!els.chk_num.checked; save(); paint(); };
   if (els.chk_log) els.chk_log.onchange = function () { S.logOn = !!els.chk_log.checked; save(); applyShowOptions(); };
-  if (els.chk_code) els.chk_code.onchange = function () { S.codeOn = !!els.chk_code.checked; save(); applyShowOptions(); };
+  if (els.chk_code) els.chk_code.onchange = function () {
+    S.codeOn = !!els.chk_code.checked; save(); applyShowOptions();
+    if (HOST) { try { tellHost({ type: S.codeOn ? 'codeClipWatchOn' : 'codeClipWatchOff' }); } catch (eW) {} }
+  };
   if (els.chk_coord) els.chk_coord.onchange = function () { S.coordOn = !!els.chk_coord.checked; save(); paint(); };
 
   els.btn_bgThink.onclick = function () {
@@ -22817,6 +22853,9 @@ function boot() {
   if (els.chk_stoneSound) els.chk_stoneSound.checked = S.stoneSound !== 'off';
   if (els.chk_log) els.chk_log.checked = S.logOn !== false;
   if (els.chk_code) els.chk_code.checked = S.codeOn !== false;
+  if (HOST && S.codeOn !== false && !RVA_MODE && !RV_MODE) {
+    try { tellHost({ type: 'codeClipWatchOn' }); } catch (eW0) {}
+  }
   if (els.chk_coord) els.chk_coord.checked = S.coordOn !== false;
   if (els.btn_nums) els.btn_nums.onclick = function () {
     S.showNum = !S.showNum;
@@ -22949,6 +22988,7 @@ function boot() {
       return;
     }
     if (m.type === 'dbResult') {
+      if (DB_BOOK.waitTimer) { clearTimeout(DB_BOOK.waitTimer); DB_BOOK.waitTimer = 0; }
       var nm = m.name || '';
       if (!m.ok) {
         setStat(null, T('dbFailed').replace('{msg}', m.msg || 'error'));
@@ -23057,9 +23097,9 @@ function boot() {
       var clipMoves = null;
       try { clipMoves = parseCodeStrict(clipTxt); } catch (eCV) { clipMoves = null; }
       if (!clipTxt.trim()) {
-        setStat(null, T('clipEmpty'));
+        if (!m.auto) setStat(null, T('clipEmpty'));
       } else if (!clipMoves || !clipMoves.length) {
-                setStat(null, T('codePasteBad'));
+                if (!m.auto) setStat(null, T('codePasteBad'));
       } else {
         applyCodeText(clipTxt);
         setStat(null, T('codePasted').replace('{n}', clipMoves.length));
