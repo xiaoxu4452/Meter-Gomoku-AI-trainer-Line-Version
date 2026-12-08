@@ -1625,6 +1625,11 @@ function closeAiSidePop() {
   if (els.aiSidePop) els.aiSidePop.hidden = true;
   if (els.btn_aiside) els.btn_aiside.classList.remove('on');
 }
+// 弹窗互斥：移动棋谱弹窗与 AI 执子面板不同时停留，避免两个悬浮卡叠在棋盘上。
+function closeMovePops() {
+  if (els.mirrorPop) els.mirrorPop.hidden = true;
+  if (els.shiftPop) els.shiftPop.hidden = true;
+}
 function syncFootPops() {
   // The popups float above the button row (same idea as the review window) and are
   // position:absolute, so opening them must not re-measure or re-lay-out the footer.
@@ -22721,11 +22726,13 @@ function boot() {
 
   els.btn_shift.onclick = function (e) {
     e.stopPropagation();
+    closeAiSidePop();
     els.mirrorPop.hidden = true;
     els.shiftPop.hidden = !els.shiftPop.hidden;
   };
   els.btn_mirror.onclick = function (e) {
     e.stopPropagation();
+    closeAiSidePop();
     els.shiftPop.hidden = true;
     els.mirrorPop.hidden = !els.mirrorPop.hidden;
   };
@@ -23074,9 +23081,11 @@ function boot() {
       e.stopPropagation();
       if (els.aiSidePop) {
         // 打开「AI 执子」只是展开面板，不代替用户选边：绝不自动打开 AI 执黑。
-        els.aiSidePop.hidden = !els.aiSidePop.hidden;
+        var open = els.aiSidePop.hidden;
+        if (open) closeMovePops();
+        els.aiSidePop.hidden = !open;
         syncAiSidePop();
-        els.btn_aiside.classList.toggle('on', !els.aiSidePop.hidden);
+        els.btn_aiside.classList.toggle('on', open);
       }
     };
   }
