@@ -1540,16 +1540,24 @@ function footIsHidden(el) {
   var cs = getComputedStyle(el);
   return cs.display === 'none' || cs.visibility === 'hidden';
 }
+// Floating popups (AI side / shift / mirror) are position:absolute. They must never
+// be counted as footer flex items: doing so used to split the button row into two
+// lines and resize the board whenever one of them was opened (visible jitter).
+function footOutOfFlow(el) {
+  if (!el) return true;
+  var cs = getComputedStyle(el);
+  return cs.position === 'absolute' || cs.position === 'fixed';
+}
 function footNeedWidth(foot) {
   var cs = getComputedStyle(foot);
   var gap = parseFloat(cs.columnGap) || 0;
   var need = 0, n = 0;
   [].forEach.call(foot.children, function (c) {
-    if (c.classList.contains('bf-brk') || footIsHidden(c)) return;
+    if (c.classList.contains('bf-brk') || footIsHidden(c) || footOutOfFlow(c)) return;
     if (c.id === 'boardBtns' || c.classList.contains('bf-l') || c.classList.contains('bf-r')) {
       var g = parseFloat(getComputedStyle(c).columnGap) || 0, w = 0, m = 0;
       [].forEach.call(c.children, function (ch) {
-        if (footIsHidden(ch)) return;
+        if (footIsHidden(ch) || footOutOfFlow(ch)) return;
         w += ch.getBoundingClientRect().width;
         ++m;
       });
@@ -1563,10 +1571,10 @@ function footNeedWidth(foot) {
 }
 function footLeaves(foot) {  var out = [];
   [].forEach.call(foot.children, function (c) {
-    if (c.classList.contains('bf-brk') || footIsHidden(c)) return;
+    if (c.classList.contains('bf-brk') || footIsHidden(c) || footOutOfFlow(c)) return;
     if (c.id === 'boardBtns' || c.classList.contains('bf-l') || c.classList.contains('bf-r')) {
       [].forEach.call(c.children, function (g) {
-        if (!footIsHidden(g)) out.push(g);
+        if (!footIsHidden(g) && !footOutOfFlow(g)) out.push(g);
       });
     } else {
       out.push(c);
@@ -1577,7 +1585,8 @@ function footLeaves(foot) {  var out = [];
 function layoutFootRows(force) {
   var foot = document.getElementById('boardFoot');
   if (!foot) return;
-  var sig = foot.clientWidth + '|' + foot.className + '|' +
+  var w = foot.clientWidth, need = footNeedWidth(foot);
+  var sig = w + '|' + Math.round(need) + '|' +
             ['btn_live', 'btn_aiside'].map(function (id) {
               var e = document.getElementById(id);
               return e ? (footIsHidden(e) ? 0 : 1) : 0;
@@ -1587,10 +1596,12 @@ function layoutFootRows(force) {
 
   var brk = foot.querySelector('.bf-brk');
   if (brk && brk.parentNode) brk.parentNode.removeChild(brk);
+  var wasTwo = foot.classList.contains('bf-two');
   foot.classList.remove('bf-two');
 
-          var need = footNeedWidth(foot);
-  if (need <= foot.clientWidth + 2) return;
+  // Hysteresis: only undo an existing two-row layout when it fits with margin;
+  // this stops a boundary-width window from flipping between one and two rows.
+  if (need <= w + (wasTwo ? -6 : 2)) return;
 
   var items = footLeaves(foot);
   if (items.length < 3) return;
@@ -1615,8 +1626,9 @@ function closeAiSidePop() {
   if (els.btn_aiside) els.btn_aiside.classList.remove('on');
 }
 function syncFootPops() {
-  // The popups now float above the button row (same idea as the review window).
-  // Keep the button row untouched: no class swaps, no min-height reservation, no hidden buttons.
+  // The popups float above the button row (same idea as the review window) and are
+  // position:absolute, so opening them must not re-measure or re-lay-out the footer.
+  // A forced layoutFootRows() here made the board jump on every toggle.
   var foot = document.getElementById('boardFoot');
   if (!foot) return;
   foot.classList.remove('pop-ai', 'pop-shift', 'pop-mirror');
@@ -1625,7 +1637,6 @@ function syncFootPops() {
     var el = document.getElementById(id);
     if (el) el.style.minHeight = '';
   });
-  layoutFootRows(true);
 }
 function footPopsWatch() {
   if (_footObs || !window.MutationObserver) return;
