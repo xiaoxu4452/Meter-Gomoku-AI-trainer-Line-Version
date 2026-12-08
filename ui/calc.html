@@ -78,6 +78,7 @@
   <div class="brand">
     <span id="t_title">Meter Gomoku</span><span class="ver" id="t_ver"></span>
   </div>
+  <span class="db-name-tag" id="dbNameTag" hidden title="当前棋谱库"></span>
   <div class="hdr-actions">
 
     <button id="btn_link" class="btn">连线</button>
@@ -608,9 +609,12 @@
 
         <div class="row dbRow" id="dbRow">
           <span class="db-label" id="t_dbTtl">棋谱库</span>
-          <button type="button" class="btn" id="btn_dbSave" title="保存棋谱">保存棋谱</button>
-          <button type="button" class="btn" id="btn_dbNew" title="新建棋谱">新建棋谱</button>
-          <button type="button" class="btn" id="btn_dbOpen" title="打开棋谱">打开棋谱</button>
+          <div class="db-grid">
+            <button type="button" class="btn" id="btn_dbSave" title="保存棋谱">保存棋谱</button>
+            <button type="button" class="btn" id="btn_dbNew" title="新建棋谱">新建棋谱</button>
+            <button type="button" class="btn" id="btn_dbOpen" title="打开棋谱">打开棋谱</button>
+            <button type="button" class="btn" id="btn_dbClear" title="清除棋谱">清除棋谱</button>
+          </div>
         </div>
 
         <div class="row col codeRow" id="codeRow">

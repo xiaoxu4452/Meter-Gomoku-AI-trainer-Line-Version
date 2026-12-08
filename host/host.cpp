@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <condition_variable>
 #include <deque>
 #include <intrin.h>   
 #include <immintrin.h> 
@@ -654,132 +655,291 @@ static std::wstring PickDbPath(HWND owner, bool forSave, const std::wstring& sug
   return ok ? std::wstring(buf) : L"";
 }
 
-static bool RunDbEngine(const std::string& script, const std::string& token, std::string& msg,
-                        DWORD timeoutMs = 30000) {
-  std::wstring dir = Join(eng::host::EngineDir(), L"rapfi-native");
-  std::string variant = eng::GetCaps().variant;
-  if (variant.empty()) variant = "avx512vnni";
-  std::wstring exe = Join(dir, L"RapfiEngine-" + Utf8ToWide(variant) + L".exe");
-  if (!FileExists(exe)) exe = Join(dir, L"RapfiEngine-sse.exe");
+struct DbJob {
+  std::string action, path, name, coord;
+  int rule = 0;
+};
 
-  SECURITY_ATTRIBUTES sa = {};
-  sa.nLength = sizeof(sa); sa.bInheritHandle = TRUE;
-  HANDLE inR = nullptr, inW = nullptr, outR = nullptr, outW = nullptr;
-  if (!CreatePipe(&inR, &inW, &sa, 0)) return false;
-  if (!CreatePipe(&outR, &outW, &sa, 0)) { CloseHandle(inR); CloseHandle(inW); return false; }
-  SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0);
-  SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
-  STARTUPINFOW si = {};
-  si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES;
-  si.hStdInput = inR; si.hStdOutput = outW; si.hStdError = outW;
-  PROCESS_INFORMATION pi = {};
-  std::wstring cmd = L"\"" + exe + L"\"";
-  std::vector<wchar_t> cbuf(cmd.begin(), cmd.end()); cbuf.push_back(0);
-  bool started = CreateProcessW(nullptr, cbuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
-                                nullptr, dir.c_str(), &si, &pi) != FALSE;
-  CloseHandle(inR);
-  if (!started) {
-    CloseHandle(inW); CloseHandle(outR); CloseHandle(outW);
-    return false;
+struct DbProc {
+  HANDLE inW = nullptr, outR = nullptr, hProc = nullptr;
+  std::wstring tmp, target;
+  int rule = -1;
+  int count = 0;
+
+  bool alive() const { return hProc != nullptr; }
+  void close() {
+    if (hProc) { TerminateProcess(hProc, 0); CloseHandle(hProc); hProc = nullptr; }
+    if (inW) { CloseHandle(inW); inW = nullptr; }
+    if (outR) { CloseHandle(outR); outR = nullptr; }
+    if (!tmp.empty()) { DeleteFileW(tmp.c_str()); tmp.clear(); }
+    target.clear(); rule = -1; count = 0;
   }
-  CloseHandle(pi.hThread);
-  HANDLE job = g_job;
-  if (job) AssignProcessToJobObject(job, pi.hProcess);
-  DWORD written = 0;
-  WriteFile(inW, script.data(), (DWORD)script.size(), &written, nullptr);
-  CloseHandle(inW);
+  bool spawn() {
+    std::wstring dir = Join(eng::host::EngineDir(), L"rapfi-native");
+    std::string variant = eng::GetCaps().variant;
+    if (variant.empty()) variant = "avx512vnni";
+    std::wstring exe = Join(dir, L"RapfiEngine-" + Utf8ToWide(variant) + L".exe");
+    if (!FileExists(exe)) exe = Join(dir, L"RapfiEngine-sse.exe");
 
-  std::string pending;
-  char rb[8192];
-  bool found = false;
-  ULONGLONG t0 = GetTickCount64();
-  while (GetTickCount64() - t0 < timeoutMs) {
-    DWORD avail = 0;
-    if (!PeekNamedPipe(outR, nullptr, 0, nullptr, &avail, nullptr) || avail == 0) {
-      DWORD code = WaitForSingleObject(pi.hProcess, 30);
-      if (code == WAIT_OBJECT_0) {
-        // drain the remainder before giving up
-        while (PeekNamedPipe(outR, nullptr, 0, nullptr, &avail, nullptr) && avail > 0) {
-          DWORD n = 0; avail = avail > (DWORD)sizeof(rb) ? (DWORD)sizeof(rb) : avail;
-          if (!ReadFile(outR, rb, avail, &n, nullptr) || !n) break;
-          pending.append(rb, n);
+    SECURITY_ATTRIBUTES sa = {};
+    sa.nLength = sizeof(sa); sa.bInheritHandle = TRUE;
+    HANDLE inR = nullptr, outW = nullptr;
+    if (!CreatePipe(&inR, &inW, &sa, 0)) return false;
+    if (!CreatePipe(&outR, &outW, &sa, 0)) {
+      CloseHandle(inR); CloseHandle(inW); inW = nullptr; CloseHandle(outR); outR = nullptr;
+      return false;
+    }
+    SetHandleInformation(inW, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(outR, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = inR; si.hStdOutput = outW; si.hStdError = outW;
+    PROCESS_INFORMATION pi = {};
+    std::wstring cmd = L"\"" + exe + L"\"";
+    std::vector<wchar_t> cbuf(cmd.begin(), cmd.end()); cbuf.push_back(0);
+    bool started = CreateProcessW(nullptr, cbuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                                  nullptr, dir.c_str(), &si, &pi) != FALSE;
+    CloseHandle(inR); CloseHandle(outW);
+    if (!started) {
+      CloseHandle(inW); inW = nullptr; CloseHandle(outR); outR = nullptr;
+      return false;
+    }
+    CloseHandle(pi.hThread);
+    if (g_job) AssignProcessToJobObject(g_job, pi.hProcess);
+    hProc = pi.hProcess;
+    return true;
+  }
+  bool send(const std::string& script) {
+    if (!inW || script.empty()) return false;
+    DWORD written = 0;
+    return WriteFile(inW, script.data(), (DWORD)script.size(), &written, nullptr) != FALSE;
+  }
+    bool wait(const char* token, DWORD timeoutMs, std::string& lines) {
+    std::string pending;
+    char rb[8192];
+    bool found = false;
+    ULONGLONG t0 = GetTickCount64();
+    while (GetTickCount64() - t0 < timeoutMs) {
+      DWORD avail = 0;
+      if (!PeekNamedPipe(outR, nullptr, 0, nullptr, &avail, nullptr) || avail == 0) {
+        if (WaitForSingleObject(hProc, 30) == WAIT_OBJECT_0) {
+          while (PeekNamedPipe(outR, nullptr, 0, nullptr, &avail, nullptr) && avail > 0) {
+            DWORD n = 0; avail = avail > (DWORD)sizeof(rb) ? (DWORD)sizeof(rb) : avail;
+            if (!ReadFile(outR, rb, avail, &n, nullptr) || !n) break;
+            pending.append(rb, n);
+          }
+          break;
         }
-        break;
+        continue;
+      }
+      DWORD n = 0, want = avail > (DWORD)sizeof(rb) ? (DWORD)sizeof(rb) : avail;
+      if (!ReadFile(outR, rb, want, &n, nullptr) || !n) break;
+      pending.append(rb, n);
+      size_t pos;
+      while ((pos = pending.find('\n')) != std::string::npos) {
+        std::string line = pending.substr(0, pos);
+        pending.erase(0, pos + 1);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (lines.size() < 4 * 1024 * 1024) { lines += line; lines += '\n'; }
+        if (line.find(token) != std::string::npos) found = true;
+      }
+      if (found) break;
+    }
+    return found;
+  }
+};
+
+static std::wstring DbAsciiTempPath() {
+  wchar_t buf[MAX_PATH] = {0};
+  DWORD n = GetTempPathW(MAX_PATH, buf);
+  std::wstring base = (n && n < MAX_PATH) ? std::wstring(buf) : std::wstring(L"C:\\Windows\\Temp\\");
+  for (wchar_t c : base) if (c > 127) { base = L"C:\\Windows\\Temp\\"; break; }
+  static std::atomic<int> seq{0};
+  return base + L"gbcalc-db-" + std::to_wstring(GetCurrentProcessId()) +
+         L"-" + std::to_wstring(++seq) + L".db";
+}
+
+static void DbPostResult(const DbJob& j, bool ok, int n, const std::string& msg) {
+  std::wstring wp = Utf8ToWide(j.path);
+  size_t slash = wp.find_last_of(L"\\/");
+  std::wstring file = (slash == std::wstring::npos) ? wp : wp.substr(slash + 1);
+  PostToPage(std::string("{\"type\":\"dbResult\",\"action\":") + JsonQuote(j.action) +
+             ",\"ok\":" + (ok ? "true" : "false") +
+             ",\"path\":" + JsonQuote(j.path) +
+             ",\"file\":" + JsonQuote(WideToUtf8(file)) +
+             ",\"name\":" + JsonQuote(j.name) +
+             ",\"n\":" + std::to_string(n) +
+             ",\"msg\":" + JsonQuote(ok ? "" : msg.substr(0, 240)) + "}");
+}
+
+static bool DbLoad(DbProc& proc, const std::wstring& target, int rule, bool readonly,
+                   int& count, std::string& err) {
+  proc.close();
+  std::wstring tmp = DbAsciiTempPath();
+  if (target.empty()) { err = "empty path"; return false; }
+  if (!CopyFileW(target.c_str(), tmp.c_str(), FALSE)) {
+        if (GetLastError() != ERROR_FILE_NOT_FOUND) { err = "copy failed"; return false; }
+    DeleteFileW(tmp.c_str());
+  }
+  if (!proc.spawn()) { err = "engine start failed"; DeleteFileW(tmp.c_str()); return false; }
+  std::string script = "START 15\nINFO DATABASE_READONLY " + std::string(readonly ? "1" : "0") +
+                       "\nINFO RULE " + std::to_string(rule) +
+                       "\nYXSETDATABASE " + WideToUtf8(tmp) + "\n";
+    bool creating = !FileExists(target);
+  std::string out;
+  const char* token = creating ? "Opening yixin database" : "Loaded Yixin database";
+  if (!proc.send(script) || !proc.wait(token, 120000, out)) {
+    err = out.empty() ? "database load timeout" : out.substr(0, 200);
+    proc.close(); DeleteFileW(tmp.c_str()); return false;
+  }
+  count = 0;
+  size_t p = out.find("Loaded Yixin database (");
+  if (p != std::string::npos) {
+    p += std::string("Loaded Yixin database (").size();
+    count = std::atoi(out.c_str() + p);
+  }
+  proc.tmp = tmp; proc.target = target; proc.rule = rule; proc.count = count;
+  return true;
+}
+
+static void DbPostMarks(const std::string& lines) {
+  std::string json = "{\"type\":\"dbMarks\",\"marks\":[";
+  bool first = true;
+  std::istringstream in(lines);
+  std::string line;
+  while (std::getline(in, line)) {
+    size_t p = line.find("MESSAGE DATABASE ");
+    if (p == std::string::npos) continue;
+    std::string rest = line.substr(p + std::string("MESSAGE DATABASE ").size());
+    if (rest.compare(0, 4, "DONE") == 0) continue;
+    std::istringstream ss(rest);
+    int x = -1, y = -1, label = 0, val = 0, depth = 0, bound = 0, hasCmt = 0;
+    if (!(ss >> x >> y >> label >> val >> depth >> bound >> hasCmt)) continue;
+    if (x < 0 || x >= 15 || y < 0 || y >= 15) continue;
+    std::string text;
+    std::getline(ss, text);
+    while (!text.empty() && text[0] == ' ') text.erase(text.begin());
+    size_t z = text.find('\0');
+    if (z != std::string::npos) text.resize(z);
+    if (text.empty() && label >= 0) {
+            unsigned int lv = (unsigned int)label;
+      for (int sh = 24; sh >= 0; sh -= 8) {
+        char c = (char)((lv >> sh) & 0xff);
+        if (c && c >= 32 && c < 127) text.push_back(c);
+      }
+    }
+    if (text.size() > 8) text.resize(8);
+    if (text.empty()) continue;
+    if (!first) json += ','; first = false;
+    json += "{\"x\":" + std::to_string(x) + ",\"y\":" + std::to_string(14 - y) +
+            ",\"t\":" + JsonQuote(text) + "}";
+  }
+  json += "]}";
+  PostToPage(json);
+}
+
+static std::mutex g_dbQueueMtx;
+static std::condition_variable g_dbQueueCv;
+static std::deque<DbJob> g_dbQueue;
+
+static void DbWorkerLoop() {
+  DbProc proc;
+  while (true) {
+    DbJob j;
+    {
+      std::unique_lock<std::mutex> lk(g_dbQueueMtx);
+      g_dbQueueCv.wait(lk, [] { return !g_dbQueue.empty(); });
+      j = g_dbQueue.front(); g_dbQueue.pop_front();
+    }
+    std::wstring target = Utf8ToWide(j.path);
+
+    if (j.action == "clear") {
+      proc.close();
+      PostToPage("{\"type\":\"dbCleared\"}");
+      continue;
+    }
+    if (j.action == "query") {
+      if (!proc.alive()) { DbPostMarks(""); continue; }
+      std::string out;
+      bool ok = proc.send("YXQUERYDATABASEALL " + j.coord + " DONE\n") &&
+                proc.wait("DATABASE DONE", 8000, out);
+      DbPostMarks(ok ? out : "");
+      continue;
+    }
+
+    int n = 0;
+    std::string err;
+    if (j.action == "open") {
+      if (proc.alive() && proc.target == target && proc.rule == j.rule) {
+        DbPostResult(j, true, proc.count, "");         } else {
+        int count = 0;
+        bool ok = DbLoad(proc, target, j.rule, true, count, err);
+        DbPostResult(j, ok, count, err);
       }
       continue;
     }
-    DWORD n = 0; DWORD want = avail > (DWORD)sizeof(rb) ? (DWORD)sizeof(rb) : avail;
-    if (!ReadFile(outR, rb, want, &n, nullptr) || !n) break;
-    pending.append(rb, n);
-    size_t pos;
-    while ((pos = pending.find('\n')) != std::string::npos) {
-      std::string line = pending.substr(0, pos);
-      pending.erase(0, pos + 1);
-      if (!line.empty() && line.back() == '\r') line.pop_back();
-      if (!msg.empty()) msg += "\n";
-      msg += line;
-      if (line.find(token) != std::string::npos) found = true;
+
+    if (j.action == "new") {
+      DeleteFileW(target.c_str());         int count = 0;
+      if (!DbLoad(proc, target, j.rule, false, count, err)) { DbPostResult(j, false, 0, err); continue; }
+      std::string out;
+      bool ok = proc.send("YXSAVEDATABASE\n") && proc.wait("DATABASE SAVE DONE", 30000, out);
+      if (ok) ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
+                               MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+      if (!ok) { DbPostResult(j, false, 0, "save failed"); proc.close(); continue; }
+      proc.tmp.clear();
+            DbLoad(proc, target, j.rule, true, count, err);
+      DbPostResult(j, true, 0, "");
+      continue;
     }
-    if (found) break;
+
+        std::vector<std::string> pts;
+    std::istringstream iss(j.coord);
+    std::string one;
+    while (iss >> one) if (!one.empty()) pts.push_back(one);
+    n = (int)pts.size();
+    if (!n) { DbPostResult(j, false, 0, "empty"); continue; }
+    if (!(proc.alive() && proc.target == target && proc.rule == j.rule && !proc.tmp.empty())) {
+      int count = 0;
+      if (!DbLoad(proc, target, j.rule, false, count, err)) { DbPostResult(j, false, 0, err); continue; }
+    }
+    std::string script = "INFO DATABASE_READONLY 0\n";
+    std::string prefix;
+    for (int i = 0; i < n; ++i) {
+      prefix += (i ? " " : "") + pts[i];
+      script += "YXEDITTEXTDATABASE \"" + j.name + "\" " + prefix + " DONE\n";
+    }
+    script += "YXSAVEDATABASE\n";
+    std::string out;
+    bool ok = proc.send(script) && proc.wait("DATABASE SAVE DONE", 30000, out);
+    if (ok) ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+    if (!ok) { DbPostResult(j, false, 0, out.empty() ? "save failed" : out.substr(0, 200)); continue; }
+    proc.tmp.clear();
+    proc.send("INFO DATABASE_READONLY 1\n");
+    DbPostResult(j, true, n, "");
   }
-  TerminateProcess(pi.hProcess, 0);
-  CloseHandle(pi.hProcess);
-  CloseHandle(outR); CloseHandle(outW);
-  return found;
+}
+
+static void DbQueuePush(const DbJob& j) {
+  {
+    std::lock_guard<std::mutex> lk(g_dbQueueMtx);
+    g_dbQueue.push_back(j);
+  }
+  g_dbQueueCv.notify_one();
+  static std::once_flag once;
+  std::call_once(once, [] { std::thread t(DbWorkerLoop); t.detach(); });
 }
 
 static void DbOpFromPage(const std::string& s) {
-  std::string action = JsonStrAfter(s, "\"action\":");
-  std::string path = JsonStrAfterDecoded(s, "\"path\":");
-  std::string name = JsonStrAfterDecoded(s, "\"name\":");
-  std::string coord = JsonStrAfterDecoded(s, "\"coord\":");
-  int rule = JsonIntAfter(s, "\"rule\":");
-  if (rule < 0 || rule > 2) rule = 0;
-
-    std::thread([action, path, name, coord, rule]() {
-    std::string script = "START 15\nINFO DATABASE_READONLY 0\nINFO RULE " +
-                         std::to_string(rule) + "\n";
-    std::string token = "DATABASE SAVE DONE";
-    int n = 0;
-    if (action == "open") {
-      script = "START 15\nINFO DATABASE_READONLY 1\nINFO RULE " + std::to_string(rule) +
-               "\nYXSETDATABASE " + path + "\n";
-      token = "Loaded Yixin database";
-    } else if (action == "new") {
-      DeleteFileW(Utf8ToWide(path).c_str());         script += "YXSETDATABASE " + path + "\nYXSAVEDATABASE\n";
-    } else {
-      std::vector<std::string> pts;
-      std::istringstream iss(coord);
-      std::string one;
-      while (iss >> one) if (!one.empty()) pts.push_back(one);
-      n = (int)pts.size();
-      if (!n) {
-        PostToPage("{\"type\":\"dbResult\",\"action\":\"save\",\"ok\":false,\"msg\":\"empty\"}");
-        return;
-      }
-      std::string prefix;
-      for (int i = 0; i < n; ++i) {
-        prefix += (i ? " " : "") + pts[i];
-        script += "YXEDITTEXTDATABASE \"" + name + "\" " + prefix + " DONE\n";
-      }
-      script += "YXSAVEDATABASE\n";
-    }
-    std::string out;
-    bool ok = RunDbEngine(script, token, out, action == "open" ? 120000 : 30000);
-    if (ok && action == "open") {
-      size_t p = out.find("Loaded Yixin database (");
-      if (p != std::string::npos) {
-        p += std::string("Loaded Yixin database (").size();
-        n = std::atoi(out.c_str() + p);
-      }
-    }
-    PostToPage(std::string("{\"type\":\"dbResult\",\"action\":") + JsonQuote(action) +
-               ",\"ok\":" + (ok ? "true" : "false") +
-               ",\"path\":" + JsonQuote(path) +
-               ",\"name\":" + JsonQuote(name) +
-               ",\"n\":" + std::to_string(n) +
-               ",\"msg\":" + JsonQuote(ok ? "" : out.substr(0, 240)) + "}");
-  }).detach();
+  DbJob j;
+  j.action = JsonStrAfter(s, "\"action\":");
+  j.path = JsonStrAfterDecoded(s, "\"path\":");
+  j.name = JsonStrAfterDecoded(s, "\"name\":");
+  j.coord = JsonStrAfterDecoded(s, "\"coord\":");
+  j.rule = JsonIntAfter(s, "\"rule\":");
+  if (j.rule < 0 || j.rule > 2) j.rule = 0;
+  DbQueuePush(j);
 }
 
 static bool TestFlag(const char* name) {

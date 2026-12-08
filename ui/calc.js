@@ -398,7 +398,8 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     posSaved: '局面已保存为 SGF 棋谱', posSaveFail: '局面保存失败',
     posEmpty: '当前没有可保存的着法', posMapped: '已映射到训练器历史：{name}',
     posImport: '导入局面代码/SGF', posImportBad: '文件里没有可用局面（SGF 需 15×15）',
-    dbTtl: '棋谱库', dbSave: '保存棋谱', dbNew: '新建棋谱', dbOpen: '打开棋谱',
+    dbTtl: '棋谱库', dbSave: '保存棋谱', dbNew: '新建棋谱', dbOpen: '打开棋谱', dbClear: '清除棋谱',
+    dbCleared: '棋谱库已清除', dbLoading: '正在加载棋谱库…',
     dbEmpty: '棋盘上还没有可保存的着法', dbSaved: '棋谱已保存：{n} 手 · {name}',
     dbCreated: '已新建棋谱：{name}', dbOpened: '已打开棋谱：{n} 条记录 · {name}',
     dbFailed: '棋谱操作失败：{msg}', dbBusy: '棋谱库正在处理，请稍候',
@@ -1007,7 +1008,8 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     posSaved: 'Position saved as SGF', posSaveFail: 'Save failed',
     posEmpty: 'There are no moves to save', posMapped: 'Copied to trainer history: {name}',
     posImport: 'Import position code / SGF', posImportBad: 'No usable position in the file (SGF must be 15×15)',
-    dbTtl: 'Database', dbSave: 'Save game', dbNew: 'New database', dbOpen: 'Open database',
+    dbTtl: 'Database', dbSave: 'Save game', dbNew: 'New database', dbOpen: 'Open database', dbClear: 'Clear database',
+    dbCleared: 'Database cleared', dbLoading: 'Loading database…',
     dbEmpty: 'No moves on the board to save', dbSaved: 'Game saved: {n} moves · {name}',
     dbCreated: 'Database created: {name}', dbOpened: 'Database opened: {n} records · {name}',
     dbFailed: 'Database operation failed: {msg}', dbBusy: 'Database busy — please wait',
@@ -1435,7 +1437,7 @@ function grab() {
    'btn_ten','btn_balcall','yamaDecl','taraSwap','btn_tara_yes','btn_tara_no',
    'openBar','openHint','boardFoot','swapPop','t_swapTtl','btn_swap_first','btn_swap_second',
    't_code','inp_code','btn_copy','btn_paste','btn_import_code','inp_code_file','btn_load',
-   't_dbTtl','btn_dbSave','btn_dbNew','btn_dbOpen',
+   't_dbTtl','btn_dbSave','btn_dbNew','btn_dbOpen','btn_dbClear','dbNameTag',
    'btn_review','rvBar','rvGroup','btn_recite','btn_replay','rvMiss',
    'btn_rv_prev','btn_rv_next','btn_rv_exit','rvPos','btn_redo_rv','btn_save_rv','btn_rv_hist',
    'btn_rv_play','rvSpeed',
@@ -1956,6 +1958,75 @@ function fitStoneNum(ctx, txt, px, r, weight) {
   }
   return fpx;
 }
+
+var DB_BOOK = {active:false, path:'', file:'', marks:[], key:'', timer:0, seq:0};
+function dbCoordNow() {
+  return (G.moves || []).map(function (m) {
+    var x = (m && m.x != null) ? m.x : (m && m[0]);
+    var py = (m && m.y != null) ? m.y : (m && m[1]);
+    if (x == null || py == null) return '';
+        return x + ',' + (N - 1 - py);
+  }).filter(Boolean).join(' ');
+}
+function dbRuleNow() {
+  return (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
+}
+function dbQuerySchedule() {
+  if (!DB_BOOK.active || typeof tellHost !== 'function') return;
+  var key = dbCoordNow() + '|' + dbRuleNow();
+  if (key === DB_BOOK.key) return;
+  DB_BOOK.key = key;
+  if (DB_BOOK.timer) clearTimeout(DB_BOOK.timer);
+  DB_BOOK.timer = setTimeout(function () {
+    DB_BOOK.timer = 0;
+    try {
+      tellHost({engine:1, op:'db', id:(Date.now() & 0x7fffffff),
+                q:{action:'query', coord:dbCoordNow(), rule:dbRuleNow()}});
+    } catch (e) {}
+  }, 70);
+}
+function dbBookTag(file) {
+  var el = els.dbNameTag || document.getElementById('dbNameTag');
+  if (!el) return;
+  DB_BOOK.file = String(file || '');
+  if (DB_BOOK.file) {
+    el.textContent = '(' + DB_BOOK.file + ')';
+    el.hidden = false;
+  } else {
+    el.textContent = ''; el.hidden = true;
+  }
+}
+function dbBookClearUi(quiet) {
+  DB_BOOK.active = false; DB_BOOK.path = ''; DB_BOOK.marks = []; DB_BOOK.key = '';
+  if (DB_BOOK.timer) { clearTimeout(DB_BOOK.timer); DB_BOOK.timer = 0; }
+  dbBookTag('');
+  try { paint(); } catch (e) {}
+  if (!quiet && typeof setStat === 'function') setStat(null, T('dbCleared'));
+}
+function dbDrawBoardText(ctx, pad, gap) {
+  if (!DB_BOOK.active || !DB_BOOK.marks || !DB_BOOK.marks.length) return;
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  var fs = Math.max(7, Math.min(gap * 0.34, 18));
+  ctx.font = '700 ' + fs + 'px "Segoe UI",system-ui,sans-serif';
+  ctx.lineJoin = 'round';
+  DB_BOOK.marks.forEach(function (mk) {
+    if (!mk || mk.x < 0 || mk.x >= N || mk.y < 0 || mk.y >= N) return;
+    if (G.board[mk.y] && G.board[mk.y][mk.x]) return;      var txt = String(mk.t || '').slice(0, 8);
+    if (!txt) return;
+    var px = pad + mk.x * gap, py = pad + mk.y * gap;
+    var w = ctx.measureText(txt).width + fs * 0.5;
+    ctx.fillStyle = 'rgba(255,255,255,.80)';
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(px - w / 2, py - fs * 0.62, w, fs * 1.24, fs * 0.36); ctx.fill(); }
+    ctx.lineWidth = Math.max(1.2, fs * 0.16);
+    ctx.strokeStyle = 'rgba(255,255,255,.95)';
+    ctx.strokeText(txt, px, py);
+    ctx.fillStyle = '#0a6f74';
+    ctx.fillText(txt, px, py);
+  });
+  ctx.restore();
+}
+
 function paint() {
   var cv = els.board, ctx = cv.getContext('2d');
   var g = geom(), dpr = g.dpr, size = g.size, pad = g.pad, gap = g.gap;
@@ -2534,6 +2605,9 @@ function paint() {
   }
 
   
+  dbDrawBoardText(ctx, pad, gap);
+
+  
   if (G.navMark && S.undoMark !== false) {
     var nm = G.navMark;
     ctx.strokeStyle = (nm.c === 1) ? 'rgba(160,105,255,.95)' : 'rgba(70,195,255,.95)';
@@ -2566,6 +2640,7 @@ function paint() {
     }
   }
 
+    dbQuerySchedule();
 }
 
 function aiDecorOn() { return !RV_MODE && !G.review && (!RVA_MODE || !!RVA.anaOpen) && S.anaData !== false; }
@@ -16665,11 +16740,13 @@ function applyLang() {
     els.btn_import_code.setAttribute('aria-label', d.posImport);
   }
   if (els.t_dbTtl) els.t_dbTtl.textContent = d.dbTtl;
-  ['btn_dbSave', 'btn_dbNew', 'btn_dbOpen'].forEach(function (id) {
+  var dbLabels = {btn_dbSave:'dbSave', btn_dbNew:'dbNew', btn_dbOpen:'dbOpen', btn_dbClear:'dbClear'};
+  Object.keys(dbLabels).forEach(function (id) {
     var b = els[id]; if (!b) return;
-    var txt = d[id === 'btn_dbSave' ? 'dbSave' : (id === 'btn_dbNew' ? 'dbNew' : 'dbOpen')];
+    var txt = d[dbLabels[id]];
     b.textContent = txt; b.title = txt; b.setAttribute('aria-label', txt);
   });
+  if (els.dbNameTag) els.dbNameTag.title = d.dbTtl;
   if (els.btn_vis_codecopy) els.btn_vis_codecopy.textContent = d.copy;
   els.btn_recite.textContent = d.recite;
   els.btn_replay.textContent = d.replay;
@@ -22445,20 +22522,18 @@ function boot() {
     return 'Meter ' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' +
            p(d.getHours()) + p(d.getMinutes());
   }
-  function dbCoord() {
-    return (G.moves || []).map(function (m) {
-      var x = (m && m.x != null) ? m.x : (m && m[0]);
-      var y = (m && m.y != null) ? m.y : (m && m[1]);
-      return (x == null || y == null) ? '' : (x + ',' + y);
-    }).filter(Boolean).join(' ');
-  }
+  function dbCoord() { return dbCoordNow(); }
   function dbPick(action) {
     tellHost({ type: 'dbPick', action: action, name: dbGameName(), coord: dbCoord(),
-               rule: ((+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0) });
+               rule: dbRuleNow() });
   }
   if (els.btn_dbSave) els.btn_dbSave.onclick = function () { dbPick('save'); };
   if (els.btn_dbNew) els.btn_dbNew.onclick = function () { dbPick('new'); };
   if (els.btn_dbOpen) els.btn_dbOpen.onclick = function () { dbPick('open'); };
+  if (els.btn_dbClear) els.btn_dbClear.onclick = function () {
+    tellHost({engine:1, op:'db', id:(Date.now() & 0x7fffffff), q:{action:'clear'}});
+    dbBookClearUi();
+  };
   // No separate Load button any more: paste loads straight away, and Enter loads a typed code.
   if (els.inp_code && !els.inp_code.__codeEnter) {
     els.inp_code.__codeEnter = 1;
@@ -22870,15 +22945,28 @@ function boot() {
       if (!m.ok) return;
       tellHost({ engine: 1, op: 'db', id: Date.now() & 0x7fffffff,
         q: { action: m.action, path: m.path, name: m.name, coord: m.coord, rule: m.rule } });
-      setStat(null, T('dbBusy'));
+      setStat(null, m.action === 'open' ? T('dbLoading') : T('dbBusy'));
       return;
     }
     if (m.type === 'dbResult') {
       var nm = m.name || '';
-      if (!m.ok) setStat(null, T('dbFailed').replace('{msg}', m.msg || 'error'));
-      else if (m.action === 'open') setStat(null, T('dbOpened').replace('{n}', String(m.n || 0)).replace('{name}', nm));
-      else if (m.action === 'new') setStat(null, T('dbCreated').replace('{name}', nm));
-      else setStat(null, T('dbSaved').replace('{n}', String(m.n || 0)).replace('{name}', nm));
+      if (!m.ok) {
+        setStat(null, T('dbFailed').replace('{msg}', m.msg || 'error'));
+      } else {
+                DB_BOOK.active = true;
+        DB_BOOK.path = m.path || '';
+        DB_BOOK.key = '';
+        dbBookTag(m.file || '');
+        if (m.action === 'open') setStat(null, T('dbOpened').replace('{n}', String(m.n || 0)).replace('{name}', nm));
+        else if (m.action === 'new') setStat(null, T('dbCreated').replace('{name}', nm));
+        else setStat(null, T('dbSaved').replace('{n}', String(m.n || 0)).replace('{name}', nm));
+        dbQuerySchedule();
+      }
+      return;
+    }
+    if (m.type === 'dbMarks') {
+      DB_BOOK.marks = Array.isArray(m.marks) ? m.marks : [];
+      try { paint(); } catch (eMarks) {}
       return;
     }
         if (m.type === 'engineOut' || m.type === 'engineAck' || m.type === 'engineAsk') {

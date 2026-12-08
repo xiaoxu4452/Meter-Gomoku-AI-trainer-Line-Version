@@ -163,6 +163,15 @@ button[hidden]{display:none !important}
 #hdr .brand>span:first-child{font-weight:700; font-size:15px; letter-spacing:.02em}
 .hdr-actions{margin-left:auto; display:flex; gap:4px}
 
+#hdr .db-name-tag{
+  margin-left:12px; min-width:0; max-width:34vw; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap;
+  font-size:11px; line-height:1; color:var(--sub);
+  padding:3px 8px; border:1px solid var(--border); border-radius:10px;
+  background:rgba(90,150,220,.08); user-select:none;
+}
+#hdr .db-name-tag[hidden]{display:none !important}
+
 /* app shell: board column + right dock */
 
 #stage{flex:1 1 auto; display:flex; gap:var(--dock-gap); padding:.4rem; min-height:0; overflow:hidden}
@@ -447,10 +456,16 @@ body.rv #boardWrap{padding:0; border:0; background:transparent}
   padding:.3rem .6rem; border-radius:8px; font-size:.9rem;
   background:var(--missbox-bg); color:var(--missbox-ink); border:1px solid var(--missbox-bd);
 }
-#dbRow{margin-top:.42rem !important; margin-bottom:.1rem !important; gap:.3rem; flex-wrap:nowrap}
+
+#dbRow{margin-top:.42rem !important; margin-bottom:.1rem !important;
+  display:grid !important; grid-template-columns:auto minmax(0,1fr);
+  align-items:center; column-gap:.42rem; row-gap:.3rem; flex-wrap:nowrap}
 #dbRow .db-label{flex:0 0 auto; color:var(--sub); font-size:.8rem; font-weight:600; white-space:nowrap}
-#dbRow .btn{flex:1 1 0; min-width:0; padding:.14rem .2rem; font-size:.72rem;
-  line-height:1.25; white-space:nowrap; border-radius:6px}
+#dbRow .db-grid{min-width:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.3rem}
+#dbRow .btn{min-width:0; width:100%; min-height:24px; padding:.14rem .22rem;
+  font-size:.7rem; line-height:1.15; white-space:normal; overflow-wrap:anywhere;
+  display:inline-flex; align-items:center; justify-content:center; text-align:center;
+  border-radius:6px}
 #codeRow{margin-top:.22rem !important; padding-top:.42rem; border-top:1px dashed var(--border)}
 #codeRow>label{flex:0 0 auto !important}
 #codeRow #inp_code{min-height:3.2em; max-height:12em}
