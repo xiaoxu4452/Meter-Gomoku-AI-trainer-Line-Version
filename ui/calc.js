@@ -1519,7 +1519,11 @@ function layoutBoard() {
   var box = els.boardWrap.getBoundingClientRect();
 
   var pad = 4;
-  var side = Math.max(160, Math.min(box.width, box.height) - pad * 2);
+  // Small windows used to clip the right-hand columns: clamp to the real wrap size.
+  var availW = Math.max(0, Math.floor(box.width) - pad * 2);
+  var availH = Math.max(0, Math.floor(box.height) - pad * 2);
+  var side = Math.min(availW, availH);
+  if (!(side > 0)) side = 120;
   var dpr = boardDpr();
   els.board.style.width = side + 'px';
   els.board.style.height = side + 'px';
@@ -5344,6 +5348,8 @@ function wireCurveHover() {
 }
 
 var HIST_KEY = 'gbcalc.history.v1';
+// Older profiles left an empty "History & Batch" card switched on. Hide that ghost at boot,
+// then reveal the card as soon as real history / batch data exists.
 var SAVED_KEY = 'gbcalc.saved.v1';
 var HIST_MAX = 150;
 
@@ -5352,6 +5358,17 @@ function loadHist() {
 }
 function saveHist(list) {
   try { localStorage.setItem(HIST_KEY, JSON.stringify(list.slice(0, HIST_MAX))); } catch (e) {}
+}
+var HIST_GHOST_FIXED = false;
+function histCardRevealIfData() {
+  if (!HIST_GHOST_FIXED) return;
+  var n = loadHist().length;
+  try { n += BATCH.histItems.length; } catch (eN) {}
+  if (!n) return;
+  HIST_GHOST_FIXED = false;
+  var cv = cardVis(); cv.hist = 1;
+  try { save(); } catch (eS) {}
+  try { applyCardVis(); layoutBoard(); } catch (eA) {}
 }
 function loadSaved() {
   try { return JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); } catch (e) { return []; }
@@ -5364,6 +5381,7 @@ function addRecord(rec) {
   list.push(rec);
   while (list.length > HIST_MAX) list.shift();
   saveHist(list);
+  histCardRevealIfData();
 }
 
 var DR = { tab: 'hist', sel: {}, kb: -1 };
@@ -9959,6 +9977,7 @@ function batchGroupOrder(vis) {
   return out.filter(function (g) { return g && g !== rvaT('bpGrpDefault'); });
 }
 function batchRender() {
+  try { if (BATCH.histItems.length) histCardRevealIfData(); } catch (eHR) {}
   var list = rvaEl('bpList');
   if (!list) return;
   var stick = list.scrollTop;
@@ -13932,27 +13951,32 @@ function rvaDrawChart() {
     }
     return (typeof wr === 'number' && isFinite(wr)) ? (Math.round(wr * 100) + '%') : '-';
   }
-        var valStep = Math.max(1, Math.ceil(30 / Math.max(1, slot)));
+        // 160+ moves made the old 30px label spacing unreadable.
+        var valStep = Math.max(1, Math.ceil(40 / Math.max(1, slot)));
   function barValShown(i, hot) {
+    // One hovered bar replaces every other top label instead of piling up.
+    if (hovI) return !!hot;
     return hot || (((i - lo) % valStep) === 0) || i === hi;
   }
   function barTopChip(txt, cx, color, hot) {
     if (!txt || txt === '-') return;
-    var maxW = hot ? 48 : Math.max(20, Math.min(48, slot * valStep - 2));
-    var fs = barFit([txt], maxW, hot ? 10.4 : 9.2);
+    var maxW = hot ? 66 : Math.max(20, Math.min(48, slot * valStep - 2));
+    var fs = barFit([txt], maxW, hot ? 11.6 : 9.2);
     barSetFont(fs);
     var tw = ctx.measureText(txt).width;
     var tx = Math.max(2 + tw / 2, Math.min(W - 2 - tw / 2, cx));
     var cy = y0 - 10;
     if (hot) {
-      var cw = tw + 3.6, chh = 11.4;
+      var cw = tw + 8, chh = 13.8;
       var bx = Math.max(1, Math.min(W - cw - 1, cx - cw / 2));
       var by = cy - chh / 2;
       ctx.save();
-      rrect(bx, by, cw, chh, 2.4);
+      rrect(bx, by, cw, chh, 3.2);
+      ctx.fillStyle = rvaChartCss('--card');
+      ctx.fill();
       ctx.strokeStyle = color;
-      ctx.globalAlpha = 0.95;
-      ctx.lineWidth = 1;
+      ctx.globalAlpha = 0.98;
+      ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.restore();
     }
@@ -22500,6 +22524,18 @@ function boot() {
       cv0.engine = 1; cv0.setup = 0; cv0.analysis = 0;
       save();
     } catch (eCV) {}
+  }
+  // 4.55 ghost panel: an empty History & Batch card must not greet the user at startup.
+  if (!migFlag('noGhostHistCard')) {
+    try {
+      var cvh = cardVis(), nHist = loadHist().length, nBatch = 0;
+      try { nBatch = (JSON.parse(localStorage.getItem(BATCH_KEY) || '[]') || []).length; } catch (eB) {}
+      if (!nHist && !nBatch && cvh.hist) {
+        cvh.hist = 0;
+        HIST_GHOST_FIXED = true;
+        save();
+      }
+    } catch (eGH) {}
   }
       S.coach = false;
 

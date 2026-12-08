@@ -2657,3 +2657,28 @@ body.setwin .sp-page-fill #colorPop .cp-body::-webkit-scrollbar-thumb{background
   body.rva[data-lang="en"] #rvaFoot #rvaNext5,
   body.rva[data-lang="en"] #rvaFoot #rvaLast{font-size:.94rem; min-width:1.85rem; padding:.13rem .3rem}
 }
+
+/* 4.55 small-window fit: board stays inside the viewport, side panels scale to 85%,
+   and the AI-side / board-move popups wrap instead of being squeezed out of shape. */
+@media (max-width:979px){
+  body.compactDock #boardCol{min-width:0}
+  body.compactDock .dock.has{
+    flex-basis:calc(var(--dock-w,324px) * .85);
+    width:calc(var(--dock-w,324px) * .85);
+  }
+  #board{max-width:100%; max-height:100%}
+  #boardFoot > #aiSidePop,
+  #boardFoot > #shiftPop,
+  #boardFoot > #mirrorPop{
+    flex:1 1 100%; width:100%; max-width:100%;
+    flex-wrap:wrap; row-gap:.28rem; justify-content:center;
+  }
+  #boardFoot > #aiSidePop .ai-grp,
+  #boardFoot > #shiftPop .sp-btns,
+  #boardFoot > #mirrorPop .sp-btns{flex:0 0 auto; max-width:100%}
+  #boardFoot > #aiSidePop .ainum{flex:0 0 4.2rem}
+  #boardFoot > #aiSidePop .btn,
+  #boardFoot > #shiftPop .btn,
+  #boardFoot > #mirrorPop .btn{flex:0 0 auto; white-space:nowrap}
+  #boardFoot > #aiSidePop .tglbtn{padding:.06rem .3rem; white-space:nowrap}
+}
