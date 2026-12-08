@@ -17,7 +17,7 @@ $MSVC = 'C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.
 $SDKI = 'C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0'
 $SDKL = 'C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0'
 $SDKB = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64'
-$NODE = 'C:\Program Files\nodejs\node.exe'
+$NODE = 'C:\Users\harve\.workbuddy\binaries\node\versions\22.23.4-6\node.exe'
 
 New-Item -ItemType Directory -Force -Path $OBJ, $PUB, (Join-Path $PUB 'calc') | Out-Null
 

@@ -1461,8 +1461,10 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // Black's win rate when Black is to move, White's when White is to move. The host's extra PASS used to pin it
   // to 'the opponent's win rate', inconsistent with the reference bundle / Yixin UI; it has been removed.
 
+  // Official balance search (Rapfi OpeningGenerator) is node-capped, not wall-clock capped.
+  const bool balanceMode = (req.mode == 1 || req.mode == 2);
   int budget = req.budgetMs;
-  if (req.live) {
+  if (req.live || balanceMode) {
     // Restore the 4.46 engine logic on request: back to the 1-hour long task.
     // Give the engine a large TIMEOUT_TURN and let the page's stop / move preemption finish it (= 4.46 continuous-analysis semantics).
     budget = 3600000;
@@ -1543,7 +1545,11 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // ★ 2026-12-06: review batches pass deep=1 -- that is offline analysis and must not be cut short by the match-level
   // MAX_DEPTH / MAX_NODE caps (once the user fills those two fields in the settings,
   // the review report would suddenly be three or four plies shallower at the same budget, with no hint at all).
-  if (!req.live && !req.deep) {
+  // Official Rapfi budgets: BALANCE_ONE 1,000,000 nodes; BALANCE_TWO 2,500,000 nodes.
+  // Never leak this cap into a normal timed search (there MAX_NODE stays 0, full clock).
+  if (balanceMode) {
+    c += "INFO MAX_NODE " + std::to_string(req.mode == 1 ? 1000000ULL : 2500000ULL) + "\n";
+  } else if (!req.live && !req.deep) {
     if (g_maxDepth >= 2)  c += "INFO MAX_DEPTH " + std::to_string(g_maxDepth) + "\n";
     if (g_maxNodes >= 1)  c += "INFO MAX_NODE "  + std::to_string(g_maxNodes) + "\n";
   }

@@ -609,6 +609,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
       '按塔拉山口-10 走满 5 手开局，才可以评估到 5 个平衡点。',
     ],
     anBalNoEngine: '平衡子不可用（原生平衡引擎没应答）—— 已按「绝不用对弈引擎顶替平衡点」的口径空手返回，请稍后重试',
+    anBalNoFit: '官方平衡窗口未通过：最佳候选 |评估| = {v} ＞ 50，本局面没有可用的平衡点',
     anBalFail: '平衡搜索失败：',
     anBalnSet: '平衡点数已设为 {n}（空盘固定 3）',
     anBalnHint: '平衡点数（1 或 2；空盘固定 3）',
@@ -1210,6 +1211,7 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
       'Under Taraguchi-10 (a 5-move opening) you may evaluate up to 5 points.',
     ],
     anBalNoEngine: 'Balance sub-engine unavailable (native balance search did not answer) — returned empty rather than substituting the playing engine for balance points; retry shortly',
+    anBalNoFit: 'Outside the official balance window: best candidate |eval| = {v} > 50, so this position has no balanced point',
     anBalFail: 'Balance search failed: ',
     anBalnSet: 'Balance point count set to {n} (3 fixed on empty board)',
     anBalnHint: 'Balance point count (1 or 2; 3 fixed on an empty board)',
@@ -2075,10 +2077,11 @@ function dbDrawBoardText(ctx, pad, gap) {
     if (G.board[mk.y] && G.board[mk.y][mk.x]) return;      var txt = dbClipText(mk.t);
     if (!txt) return;
     var len = Array.from(txt).length;
-    // 打开库里的纯数字/胜率/打点注释比汉字小一档（参考 YixinBoard 的显示）。
+    // Digits / win-rate marks (% * ? + - .) are read at a glance: give them the larger share
+    // of the cell; Chinese labels keep the length-based shrink (2+ chars wrap).
     var numeric = /^[0-9*?+\-.%]+$/.test(txt);
-    var fs = Math.min(gap * (numeric ? 0.31 : 0.42), gap * 0.62 / Math.max(1, len));
-    fs = Math.max(7, Math.min(fs, numeric ? 13 : 18));
+    var fs = Math.min(gap * (numeric ? 0.46 : 0.42), gap * 0.62 / Math.max(1, len));
+    fs = Math.max(7, Math.min(fs, numeric ? 18 : 18));
     ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
     while (ctx.measureText(txt).width > maxW && fs > 6) {
       fs -= 0.5; ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
@@ -2731,27 +2734,27 @@ var LIVE_MARK_PAL = [
 function drawRingLabels(ctx, px, py, r, topTxt, botTxt, fsScale, fitF) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   var sc = fsScale || 1;
-  var fit = fitF || 1.8;
-  var fsT = Math.max(9, r * 0.56 * sc);
+  var fit = fitF || 2.1;
+  var fsT = Math.max(10, r * 0.66 * sc);
   ctx.font = '700 ' + fsT + 'px "Segoe UI",system-ui,sans-serif';
-  while (fsT > 7.5 && ctx.measureText(topTxt).width > r * fit) {
+  while (fsT > 8 && ctx.measureText(topTxt).width > r * fit) {
     fsT -= 0.4;
     ctx.font = '700 ' + fsT + 'px "Segoe UI",system-ui,sans-serif';
   }
   ctx.lineWidth = Math.max(2, fsT * 0.24); ctx.strokeStyle = 'rgba(0,0,0,.55)';
-  var ty = botTxt ? py - r * 0.29 : py;
+  var ty = botTxt ? py - r * 0.30 : py;
   ctx.strokeText(topTxt, px, ty);
   ctx.fillStyle = '#ffffff'; ctx.fillText(topTxt, px, ty);
   if (!botTxt) return;
-  var fsB = Math.max(7.5, r * 0.44 * sc);
+  var fsB = Math.max(8.5, r * 0.52 * sc);
   ctx.font = '600 ' + fsB + 'px "Segoe UI",system-ui,sans-serif';
-  while (fsB > 6.5 && ctx.measureText(botTxt).width > r * fit) {
+  while (fsB > 7.5 && ctx.measureText(botTxt).width > r * fit) {
     fsB -= 0.4;
     ctx.font = '600 ' + fsB + 'px "Segoe UI",system-ui,sans-serif';
   }
   ctx.lineWidth = Math.max(1.8, fsB * 0.24); ctx.strokeStyle = 'rgba(0,0,0,.55)';
-  ctx.strokeText(botTxt, px, py + r * 0.32);
-  ctx.fillStyle = '#ffffff'; ctx.fillText(botTxt, px, py + r * 0.32);
+  ctx.strokeText(botTxt, px, py + r * 0.34);
+  ctx.fillStyle = '#ffffff'; ctx.fillText(botTxt, px, py + r * 0.34);
 }
 
 function drawLiveMarks(ctx, marks, pad, gap) {
@@ -22014,9 +22017,42 @@ async function balFallback(gen) {
   if (!out.length) { balFinish(); renderAna(T('anBalNoEngine')); paint(); }
 }
 
+// Official balance window: Rapfi's opening generator only accepts |eval| <= 50.
+function balOutOfWindow() {
+  var v = BAL.lastEv;
+  return (typeof v === 'number' && isFinite(v) && Math.abs(v) > 50);
+}
+function balNoFitMsg() {
+  var v = (typeof BAL.lastEv === 'number' && isFinite(BAL.lastEv))
+    ? Math.abs(Math.round(BAL.lastEv)) : '>50';
+  return T('anBalNoFit').replace('{v}', String(v));
+}
+function balFinalizePicks(gen) {
+  if (gen !== G.ana.gen) return;
+  balCommitCur();
+  var picks = BAL.acc.slice(0, BAL.need);
+  balFinish();
+  if (!picks.length || balOutOfWindow()) {
+    renderAna(picks.length ? balNoFitMsg() : T('anBalNoEngine'));
+    paint();
+    return;
+  }
+  balSetMarks(picks);
+  G.ana.kind = 'bal';
+  paint();
+  renderAna(balDoneMsg(picks.length, picks.map(function (m) { return coordName(m.x, m.y); }), null) +
+    T('anBalColor') + T('balKept'));
+}
+
 function balOnEnd(ev, gen) {
   BAL.job = null;
   if (!BAL.on || gen !== G.ana.gen) return;
+  // Node-capped official balance search finished by itself: finalize with the window check.
+  if (ev && !ev.error && !ev.superseded && !ev.stopped &&
+      ev.candidates && ev.candidates.length) {
+    balFinalizePicks(gen);
+    return;
+  }
   // Superseded by a move / the AI, or the engine dropped the search: retry, then report.
   if (++BAL.fails <= 2) {
     setTimeout(function () { if (BAL.on && gen === G.ana.gen && !BAL.job) balLiveStart(gen); }, 400);
@@ -22058,24 +22094,10 @@ async function balOpenStart(gen) {
 
 function balToggle() {
   if (BAL.on) {
-    var picks;
-    G.ana.gen++;                       // drop whatever tick is in flight
+    var stopGen = ++G.ana.gen;
     BAL.on = false;
-    balLiveStop();                     // STOP to the engine; late INFO blocks are already dead by gen
-    balCommitCur();
-    picks = BAL.acc.slice(0, BAL.need);
-    balFinish();
-    if (!picks.length) {
-      renderAna(T('anBalNoEngine'));
-      paint();
-      return;
-    }
-    
-    balSetMarks(picks);
-    G.ana.kind = 'bal';                // static marks stay alive across ordinary moves
-    paint();
-    renderAna(balDoneMsg(picks.length, picks.map(function (m) { return coordName(m.x, m.y); }), null) +
-      T('anBalColor') + T('balKept'));
+    balLiveStop();
+    balFinalizePicks(stopGen);
     return;
   }
   if (!anaGuard(0)) return;
