@@ -838,6 +838,8 @@ button.sq2{flex:0 0 auto; padding:.22rem .52rem; font-size:.82rem; border-radius
 .ctx button.danger{color:var(--accent)}
 
 .card[hidden]{display:none}
+/* Trainer default lock: no saved-file or stale-patch path may resurrect the empty card. */
+body.trainerNoHist .card[data-id="hist"]{display:none !important}
 
 .cardbar{position:relative; display:inline-flex; align-items:center; flex:0 0 auto}
 #btn_cards.on{background:var(--chip-on); color:var(--chip-on-ink); border-color:var(--chip-on)}

@@ -1610,6 +1610,10 @@ function layoutFootRows(force) {
   anchor.parentNode.insertBefore(b, anchor);
 }
 var _footObs = null;
+function closeAiSidePop() {
+  if (els.aiSidePop) els.aiSidePop.hidden = true;
+  if (els.btn_aiside) els.btn_aiside.classList.remove('on');
+}
 function syncFootPops() {
   // The popups now float above the button row (same idea as the review window).
   // Keep the button row untouched: no class swaps, no min-height reservation, no hidden buttons.
@@ -5386,7 +5390,14 @@ function histCardRevealIfData() {
 // with the Settings window (which already shows engine ON / history OFF).
 function enforceNoGhostHistCard() {
   if (RVA_MODE || LINK_MODE || VIS_MODE || SET_MODE) return false;
-  if (histCardDataCount()) return false;          // real batch data: leave the user's choice alone
+  var optedIn = !!prefGet('histOptIn', false), hasData = histCardDataCount() > 0;
+  if (optedIn && hasData) {
+    try { document.body.classList.remove('trainerNoHist'); } catch (eC) {}
+    return false;
+  }
+  // Hard lock: even if a later host message sets hidden=false, CSS keeps the card gone
+  // until the user explicitly enables "History & Batch" in Settings.
+  try { document.body.classList.add('trainerNoHist'); } catch (eC2) {}
   var cv = cardVis(), changed = false;
   if (!cv.engine) { cv.engine = 1; changed = true; }
   if (cv.hist) { cv.hist = 0; HIST_GHOST_FIXED = true; changed = true; }
@@ -16807,6 +16818,8 @@ function initPanels() {
       if (id === 'hist') {
         delete CARD_PIN[id]; savePins();
         HIST_GHOST_FIXED = false;               // 用户明确关掉后，不要因为后来有数据又自动弹出来
+        try { prefSet('histOptIn', false); } catch (eHO) {}
+        try { document.body.classList.add('trainerNoHist'); } catch (eHL) {}
         var hv = cardVis(); hv.hist = 0; save();
         applyCardVis(); layoutBoard();
         return;
@@ -18200,7 +18213,7 @@ function setPatchWrite() {
 // fromMain: this page is FOLLOWING the main window (mainSync / boot snapshot). Never let a
 // followed patch force a mode switch: doing so made the prewarmed settings page rewrite the
 // main window's "place" mode back to "pve" whenever it booted a moment late.
-function setPatchApply(p, fromMain, skipLook) {
+function setPatchApply(p, fromMain, skipLook, fromBoot) {
   if (!p) return;
   var langCh = false, lookCh = false, cardCh = false, setupCh = false, engCh = false;
   var fontCh = false;
@@ -18226,6 +18239,12 @@ function setPatchApply(p, fromMain, skipLook) {
       var want = p.cards[id] ? 1 : 0;
       if ((cv[id] ? 1 : 0) !== want) { cv[id] = want; cardCh = true; }
     });
+    // Only a live user action optic-in unlocks the card. A stored SETKEY replayed at
+    // boot must NEVER opt in — that was the original "ghost card" feedback loop.
+    if (!fromBoot && !SET_MODE && !RVA_MODE && p.cards.hist) {
+      try { prefSet('histOptIn', true); } catch (eHI) {}
+      try { document.body.classList.remove('trainerNoHist'); } catch (eHU) {}
+    }
   }
   // ---- setup fields (embedded setup card in the settings window) ----
   if (p.mode === 'pve' || p.mode === 'place' || p.mode === 'endgame') {
@@ -22648,10 +22667,14 @@ function boot() {
     if (S.paused) { S.paused = false; save(); refreshUI(); maybeAi(); return; }
     aiAssistOnce();
   };
-  els.btn_prev.onclick = stepBack;
-  els.btn_next.onclick = stepForward;
-  if (els.btn_first) els.btn_first.onclick = stepFirst;
-  if (els.btn_last) els.btn_last.onclick = stepLast;
+  // 移动棋谱时收起「AI 执子」面板：用户点的是导航键，不该留着一个挡棋的悬浮弹窗。
+  function navWithPopClose(fn) {
+    return function () { closeAiSidePop(); return fn.apply(this, arguments); };
+  }
+  els.btn_prev.onclick = navWithPopClose(stepBack);
+  els.btn_next.onclick = navWithPopClose(stepForward);
+  if (els.btn_first) els.btn_first.onclick = navWithPopClose(stepFirst);
+  if (els.btn_last) els.btn_last.onclick = navWithPopClose(stepLast);
 
   els.btn_reset.onclick = function () {
     if (G.moves.length >= 2) {
@@ -23556,7 +23579,7 @@ function boot() {
   // state pushed from the settings window while this page was closed
   try {
     var spt = JSON.parse(localStorage.getItem(SETKEY) || 'null');
-    if (spt) setPatchApply(spt, false, true);   // appearance comes from the stored snapshot
+    if (spt) setPatchApply(spt, false, true, true); // boot replay: never an opt-in for the ghost card
   } catch (eSP) {}
 
   // Last line of defence: a stale gbcalc.setwin.v1 patch (hist=1 / engine=0 from an old
