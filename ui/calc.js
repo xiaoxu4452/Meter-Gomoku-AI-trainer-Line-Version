@@ -23573,6 +23573,12 @@ function boot() {
     if (spt) setPatchApply(spt, false, true);   // appearance comes from the stored snapshot
   } catch (eSP) {}
 
+  // Last line of defence: a stale gbcalc.setwin.v1 patch (hist=1 / engine=0 from an old
+  // session) is applied above and would re-open the empty History card AFTER the boot-time
+  // correction. Re-assert the trainer's engine-only default when there is no real batch data.
+  // Without this, users saw the ghost card again on every launch and thought its X did nothing.
+  try { if (enforceNoGhostHistCard()) { applyCardVis(); layoutBoard(); } } catch (eGH2) {}
+
           bootDone();
   if (HOST) {
     window.__gbReadySent = true;
