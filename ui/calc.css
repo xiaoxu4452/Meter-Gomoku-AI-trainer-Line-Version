@@ -326,7 +326,10 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 #aiSidePop .tglbtn .tgl-txt{font-size:.84rem}
 
 
-/* 复盘器思路：弹窗悬浮在按钮行上方，不占用行内宽度、不隐藏任何按钮。 */
+/* 复盘器思路：弹窗悬浮在按钮行上方，不占用行内宽度、不隐藏任何按钮。
+   只能做纯透明度淡入：spIn 的 transform 会覆盖 translateX(-50%)，让弹窗
+   开场偏右、结束瞬间跳回中线（用户看到的“从右向左抖动”）。 */
+@keyframes popFade{from{opacity:0}to{opacity:1}}
 #boardFoot > #aiSidePop,
 #boardFoot > #shiftPop,
 #boardFoot > #mirrorPop{
@@ -336,7 +339,7 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
   background:var(--card); border:1px solid var(--border);
   box-shadow:0 8px 22px rgba(0,0,0,.22);
   backdrop-filter:none; -webkit-backdrop-filter:none;
-  white-space:nowrap; animation:spIn .18s ease-out;
+  white-space:nowrap; animation:popFade .16s linear;
 }
 #boardFoot > #shiftPop,
 #boardFoot > #mirrorPop{flex-direction:row; align-items:center; gap:.45rem}
