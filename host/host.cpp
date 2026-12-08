@@ -786,6 +786,7 @@ static void DbPostResult(const DbJob& j, bool ok, int n, const std::string& msg)
   PostToPageSoon(std::string("{\"type\":\"dbResult\",\"action\":") + JsonQuote(j.action) +
              ",\"ok\":" + (ok ? "true" : "false") +
              ",\"gen\":" + std::to_string(j.gen) +
+             ",\"rule\":" + std::to_string(j.rule) +
              ",\"path\":" + JsonQuote(j.path) +
              ",\"file\":" + JsonQuote(WideToUtf8(file)) +
              ",\"name\":" + JsonQuote(j.name) +
@@ -836,6 +837,44 @@ static bool DbLoad(DbProc& proc, const std::wstring& target, int rule, bool read
   proc.tmp = tmp; proc.target = target; proc.rule = rule; proc.count = count;
   proc.writable = !readonly;
   return true;
+}
+
+/* YixinDB 的 key 里带着 rule，同一本库在错误规则下查询会「什么都查不到」。
+   参考 Rapfi/YixinBoard 的做法：打开后对 0/1/2 三种规则各查一次根节点，
+   按「带 boardText 的点数 × 1000 + 子节点数」打分，得分最高的就是库规则。 */
+static int DbProbeRule(DbProc& proc, const std::string& coord) {
+  int bestRule = -1, bestScore = -1;
+  for (int r = 0; r <= 2; ++r) {
+    std::string script = "INFO RULE " + std::to_string(r) + "\nYXQUERYDATABASEALL " +
+                         (coord.empty() ? std::string() : coord + " ") + "DONE\n";
+    std::string out;
+    if (!proc.send(script) || !proc.wait("DATABASE DONE", 8000, out)) continue;
+    int lines = 0, texts = 0;
+    std::istringstream in(out);
+    std::string line;
+    while (std::getline(in, line)) {
+      size_t p = line.find("MESSAGE DATABASE ");
+      if (p == std::string::npos) continue;
+      std::string rest = line.substr(p + std::string("MESSAGE DATABASE ").size());
+      if (rest.compare(0, 4, "DONE") == 0 || rest.compare(0, 7, "REFRESH") == 0) continue;
+      lines++;
+      std::istringstream ss(rest);
+      int a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0;
+      if (!(ss >> a >> b >> c >> d >> e >> f >> g)) continue;
+      std::string tail;
+      std::getline(ss, tail);
+      while (!tail.empty() && tail[0] == ' ') tail.erase(tail.begin());
+      size_t z = tail.find('\0');
+      if (z != std::string::npos) tail.resize(z);
+      if (!tail.empty()) texts++;
+    }
+    int score = texts * 1000 + lines;
+    if (score > bestScore) { bestScore = score; bestRule = r; }
+  }
+  if (bestRule < 0) bestRule = 0;
+  // 探测循环最后一条 INFO RULE 2 会留在引擎里；收尾恢复，否则后续查询用错规则。
+  proc.send("INFO RULE " + std::to_string(bestRule) + "\n");
+  return bestRule;
 }
 
 static void DbPostMarks(const DbJob& j, const std::string& lines) {
@@ -931,12 +970,23 @@ static void DbWorkerLoop() {
     int n = 0;
     std::string err;
     if (j.action == "open") {
+      int count = 0;
       if (proc.alive() && proc.target == target && proc.rule == j.rule) {
-        DbPostResult(j, true, proc.count, "");         } else {
-        int count = 0;
-        bool ok = DbLoad(proc, target, j.rule, true, count, err);
-        DbPostResult(j, ok, count, err);
+        count = proc.count;
+      } else {
+        if (!DbLoad(proc, target, j.rule, true, count, err)) {
+          DbPostResult(j, false, 0, err); continue;
+        }
       }
+      // 探测库本身使用的规则，探测到不同规则就用它重新装载（汉字标注全靠这个）。
+      int realRule = DbProbeRule(proc, "");
+      if (realRule >= 0 && realRule != j.rule) {
+        int n2 = 0; std::string e2;
+        if (DbLoad(proc, target, realRule, true, n2, e2)) {
+          count = n2; j.rule = realRule;
+        }
+      }
+      DbPostResult(j, true, count, "");
       continue;
     }
 
