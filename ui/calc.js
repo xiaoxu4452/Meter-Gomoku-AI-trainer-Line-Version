@@ -5377,15 +5377,33 @@ function saveHist(list) {
   try { localStorage.setItem(HIST_KEY, JSON.stringify(list.slice(0, HIST_MAX))); } catch (e) {}
 }
 var HIST_GHOST_FIXED = false;
+// The trainer card shows BATCH.items / BATCH.histItems, not loadHist(). Counting loadHist()
+// here made an empty card reappear whenever an old history file existed but nothing was
+// loaded into the batch list — exactly the "ghost panel" the user sees.
+function histCardDataCount() {
+  var n = 0;
+  try { n += (BATCH.items && BATCH.items.length) || 0; } catch (eI) {}
+  try { n += (BATCH.histItems && BATCH.histItems.length) || 0; } catch (eH) {}
+  return n;
+}
 function histCardRevealIfData() {
   if (!HIST_GHOST_FIXED) return;
-  var n = loadHist().length;
-  try { n += BATCH.histItems.length; } catch (eN) {}
-  if (!n) return;
+  if (!histCardDataCount()) return;
   HIST_GHOST_FIXED = false;
   var cv = cardVis(); cv.hist = 1;
   try { save(); } catch (eS) {}
   try { applyCardVis(); layoutBoard(); } catch (eA) {}
+}
+// Always enforce at boot (not just as a one-time migration): an empty History & Batch card
+// must never greet the user, even if an old profile still has cards.hist=1 or pins.hist=true.
+function enforceNoGhostHistCard() {
+  if (histCardDataCount()) return false;
+  var cv = cardVis();
+  if (!cv.hist) return false;
+  cv.hist = 0;
+  HIST_GHOST_FIXED = true;
+  try { save(); } catch (eS) {}
+  return true;
 }
 function loadSaved() {
   try { return JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); } catch (e) { return []; }
@@ -10021,7 +10039,7 @@ function batchGroupOrder(vis) {
   return out.filter(function (g) { return g && g !== rvaT('bpGrpDefault'); });
 }
 function batchRender() {
-  try { if (BATCH.histItems.length) histCardRevealIfData(); } catch (eHR) {}
+  try { histCardRevealIfData(); } catch (eHR) {}
   var list = rvaEl('bpList');
   if (!list) return;
   var stick = list.scrollTop;
@@ -16796,6 +16814,14 @@ function initPanels() {
     if (pk) pk.addEventListener('click', function (e) {
       e.stopPropagation();
       var id = card.getAttribute('data-id');
+      // 「历史与批量」的 ✕ 永远是关闭：以前未固定时点它会变成「固定」，用户会觉得关不掉。
+      if (id === 'hist') {
+        delete CARD_PIN[id]; savePins();
+        HIST_GHOST_FIXED = false;               // 用户明确关掉后，不要因为后来有数据又自动弹出来
+        var hv = cardVis(); hv.hist = 0; save();
+        applyCardVis(); layoutBoard();
+        return;
+      }
       if (CARD_PIN[id]) {
         delete CARD_PIN[id];
         savePins();
@@ -19301,6 +19327,12 @@ function syncPinKeys() {
 
 function pinKeySync(pk, id) {
   if (!pk) return;
+  if (id === 'hist') {
+    pk.textContent = '\u2715';
+    pk.title = T('closeCard');
+    pk.classList.remove('pinned');
+    return;
+  }
   if (CARD_PIN[id]) {
     pk.textContent = '\u2715';
     pk.title = T('pinCloseTtl');
@@ -22569,18 +22601,6 @@ function boot() {
       save();
     } catch (eCV) {}
   }
-  // 4.55 ghost panel: an empty History & Batch card must not greet the user at startup.
-  if (!migFlag('noGhostHistCard')) {
-    try {
-      var cvh = cardVis(), nHist = loadHist().length, nBatch = 0;
-      try { nBatch = (JSON.parse(localStorage.getItem(BATCH_KEY) || '[]') || []).length; } catch (eB) {}
-      if (!nHist && !nBatch && cvh.hist) {
-        cvh.hist = 0;
-        HIST_GHOST_FIXED = true;
-        save();
-      }
-    } catch (eGH) {}
-  }
       S.coach = false;
 
   if (!G.board) G.board = newBoard();
@@ -22594,6 +22614,12 @@ function boot() {
       if (!RVA_MODE && rvaEl('rvaBatchP')) {
     try { BATCH.trainerCard = true; rvaBatchInit(); batchRender(); } catch (eHist) {}
   }
+  // Enforce only after rvaBatchInit() has loaded BATCH.items / BATCH.histItems. A one-time
+  // migration was not enough: old profiles (or a stale cards.hist=1) kept reopening the card.
+  try {
+    migFlag('noGhostHistCard');
+    if (enforceNoGhostHistCard()) { applyCardVis(); layoutBoard(); }
+  } catch (eGH) {}
   try { applyFontPrefs(); layoutBoard(); } catch (eFontBoot2) {}
   try { syncPinKeys(); } catch (e) {}
   try { applyShowOptions(); } catch (eSO) {}
