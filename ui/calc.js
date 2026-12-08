@@ -1574,17 +1574,9 @@ function footLeaves(foot) {  var out = [];
   });
   return out;
 }
-var _footBaseH = 0;
-
 function layoutFootRows(force) {
   var foot = document.getElementById('boardFoot');
   if (!foot) return;
-  if (!foot.classList.contains('pop-ai') && !foot.classList.contains('pop-shift') &&
-      !foot.classList.contains('pop-mirror')) {
-        foot.style.minHeight = '';
-    var h0 = foot.offsetHeight;
-    if (h0 > 0) _footBaseH = h0;
-  }
   var sig = foot.clientWidth + '|' + foot.className + '|' +
             ['btn_live', 'btn_aiside'].map(function (id) {
               var e = document.getElementById(id);
@@ -1619,20 +1611,15 @@ function layoutFootRows(force) {
 }
 var _footObs = null;
 function syncFootPops() {
+  // The popups now float above the button row (same idea as the review window).
+  // Keep the button row untouched: no class swaps, no min-height reservation, no hidden buttons.
   var foot = document.getElementById('boardFoot');
   if (!foot) return;
-  var cls = '';
+  foot.classList.remove('pop-ai', 'pop-shift', 'pop-mirror');
+  foot.style.minHeight = '';
   ['aiSidePop', 'shiftPop', 'mirrorPop'].forEach(function (id) {
     var el = document.getElementById(id);
-    if (cls || !el || el.hidden) return;
-    cls = 'pop-' + id.replace('Pop', '').replace('aiSide', 'ai').toLowerCase();
-  });
-  foot.classList.remove('pop-ai', 'pop-shift', 'pop-mirror');
-  if (cls) foot.classList.add(cls);
-    foot.style.minHeight = (cls && _footBaseH > 0) ? _footBaseH + 'px' : '';
-      ['aiSidePop', 'shiftPop', 'mirrorPop'].forEach(function (id) {
-    var el = document.getElementById(id);
-    if (el) el.style.minHeight = (cls && _footBaseH > 0) ? _footBaseH + 'px' : '';
+    if (el) el.style.minHeight = '';
   });
   layoutFootRows(true);
 }
@@ -5377,14 +5364,13 @@ function saveHist(list) {
   try { localStorage.setItem(HIST_KEY, JSON.stringify(list.slice(0, HIST_MAX))); } catch (e) {}
 }
 var HIST_GHOST_FIXED = false;
-// The trainer card shows BATCH.items / BATCH.histItems, not loadHist(). Counting loadHist()
-// here made an empty card reappear whenever an old history file existed but nothing was
-// loaded into the batch list — exactly the "ghost panel" the user sees.
+// The trainer card's visible list is BATCH.items only. Counting BATCH.histItems (saved
+// SGF files synced from the host) made an empty "History & Batch" card reappear as soon
+// as any old history file existed, even though the card showed "no records yet".
+// Saved files stay reachable from the bottom drawer's History tab; they never re-open
+// the card by themselves.
 function histCardDataCount() {
-  var n = 0;
-  try { n += (BATCH.items && BATCH.items.length) || 0; } catch (eI) {}
-  try { n += (BATCH.histItems && BATCH.histItems.length) || 0; } catch (eH) {}
-  return n;
+  try { return (BATCH.items && BATCH.items.length) || 0; } catch (eI) { return 0; }
 }
 function histCardRevealIfData() {
   if (!HIST_GHOST_FIXED) return;

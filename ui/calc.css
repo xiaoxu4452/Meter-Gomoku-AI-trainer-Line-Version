@@ -239,7 +239,7 @@ body.rva .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 #board{display:block; border-radius:6px; touch-action:none}
 
 #boardFoot{display:flex; align-items:center; justify-content:center; gap:.2rem .3rem;
-           flex-wrap:wrap; min-width:0; overflow-x:visible}
+           flex-wrap:wrap; min-width:0; overflow-x:visible; position:relative}
 #boardFoot .bf-side{display:flex; align-items:center; gap:.4rem; flex:0 0 auto; min-width:0;
                     flex-wrap:wrap; justify-content:center}
 #boardFoot .bf-l{justify-content:flex-start}
@@ -326,20 +326,23 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 #aiSidePop .tglbtn .tgl-txt{font-size:.84rem}
 
 
+/* 复盘器思路：弹窗悬浮在按钮行上方，不占用行内宽度、不隐藏任何按钮。 */
 #boardFoot > #aiSidePop,
 #boardFoot > #shiftPop,
 #boardFoot > #mirrorPop{
-  
-  margin:0; width:auto; max-width:100%; flex:0 1 auto; min-width:0;
-  padding:0 .45rem; gap:.4rem; border-radius:10px;
-  
-  align-items:center; min-height:2.2rem;
+  position:absolute; left:50%; bottom:calc(100% + .3rem); transform:translateX(-50%);
+  z-index:25; margin:0; width:max-content; max-width:min(94%, 44rem);
+  padding:.3rem .5rem; gap:.42rem; border-radius:10px;
+  background:var(--card); border:1px solid var(--border);
+  box-shadow:0 8px 22px rgba(0,0,0,.22);
+  backdrop-filter:none; -webkit-backdrop-filter:none;
+  white-space:nowrap; animation:spIn .18s ease-out;
 }
 #boardFoot > #shiftPop,
 #boardFoot > #mirrorPop{flex-direction:row; align-items:center; gap:.45rem}
 
-#boardFoot > #aiSidePop .ai-grp{padding:0 .34rem; gap:.32rem}
-#boardFoot > #aiSidePop .ai-turn{font-size:.78rem}
+#boardFoot > #aiSidePop .ai-grp{padding:.1rem .35rem; gap:.32rem}
+#boardFoot > #aiSidePop .ai-turn{font-size:.8rem}
 #boardFoot > #aiSidePop .ainum{width:4.2rem}
 #boardFoot > #aiSidePop .tglbtn{padding:.06rem .3rem}
 
@@ -354,25 +357,15 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 #boardFoot > #aiSidePop .btn,
 #boardFoot > #shiftPop .btn,
 #boardFoot > #mirrorPop .btn{
-  height:1.64rem; display:inline-flex; align-items:center; justify-content:center;
+  height:1.7rem; display:inline-flex; align-items:center; justify-content:center;
 }
 #boardFoot > #aiSidePop .btn.ico,
 #boardFoot > #shiftPop .btn.ico,
-#boardFoot > #mirrorPop .btn.ico{padding:0 .42rem}
+#boardFoot > #mirrorPop .btn.ico{padding:.1rem .48rem}
 #boardFoot > #shiftPop .sp-btns .btn,
 #boardFoot > #mirrorPop .sp-btns .btn,
 #boardFoot > #shiftPop .sp-ttl,
 #boardFoot > #mirrorPop .sp-ttl{white-space:nowrap}
-
-
-#boardFoot.pop-ai .bf-l,
-#boardFoot.pop-ai #boardBtns{display:none !important}
-#boardFoot.pop-shift .bf-l,
-#boardFoot.pop-shift #boardBtns > :not(.lay-group),
-#boardFoot.pop-shift .lay-group > :not(#btn_shift),
-#boardFoot.pop-mirror .bf-l,
-#boardFoot.pop-mirror #boardBtns > :not(.lay-group),
-#boardFoot.pop-mirror .lay-group > :not(#btn_mirror){display:none !important}
 
 
 #boardFoot.bf-two{row-gap:.28rem}
@@ -2670,12 +2663,16 @@ body.setwin .sp-page-fill #colorPop .cp-body::-webkit-scrollbar-thumb{background
   #boardFoot > #aiSidePop,
   #boardFoot > #shiftPop,
   #boardFoot > #mirrorPop{
-    flex:1 1 100%; width:100%; max-width:100%;
+    /* Floating card: size to its contents, never stretch to the full footer width. */
+    flex:0 1 auto; width:max-content; max-width:calc(100% - .8rem);
+    box-sizing:border-box; min-width:0; white-space:normal;
     flex-wrap:wrap; row-gap:.28rem; justify-content:center;
   }
   #boardFoot > #aiSidePop .ai-grp,
   #boardFoot > #shiftPop .sp-btns,
-  #boardFoot > #mirrorPop .sp-btns{flex:0 0 auto; max-width:100%}
+  #boardFoot > #mirrorPop .sp-btns{
+    flex:0 1 auto; max-width:100%; flex-wrap:wrap; justify-content:center;
+  }
   #boardFoot > #aiSidePop .ainum{flex:0 0 4.2rem}
   #boardFoot > #aiSidePop .btn,
   #boardFoot > #shiftPop .btn,
