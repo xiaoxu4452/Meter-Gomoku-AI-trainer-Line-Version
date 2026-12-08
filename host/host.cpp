@@ -247,6 +247,22 @@ static std::wstring Utf8ToWide(const std::string& s) {
   MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
   return w;
 }
+static std::string Utf8ToAnsi(const std::string& s) {
+  std::wstring w = Utf8ToWide(s);
+  if (w.empty()) return std::string();
+  int n = WideCharToMultiByte(CP_ACP, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+  std::string out((size_t)n, '\0');
+  WideCharToMultiByte(CP_ACP, 0, w.c_str(), (int)w.size(), &out[0], n, nullptr, nullptr);
+  return out;
+}
+static std::string AnsiToUtf8(const std::string& s) {
+  if (s.empty()) return std::string();
+  int n = MultiByteToWideChar(CP_ACP, 0, s.c_str(), (int)s.size(), nullptr, 0);
+  if (n <= 0) return s;
+  std::wstring w((size_t)n, L'\0');
+  MultiByteToWideChar(CP_ACP, 0, s.c_str(), (int)s.size(), &w[0], n);
+  return WideToUtf8(w);
+}
 
 static void LogMsg(const std::string& s);        
 static DWORD g_bootT0 = 0;
@@ -657,7 +673,7 @@ static std::wstring PickDbPath(HWND owner, bool forSave, const std::wstring& sug
 
 struct DbJob {
   std::string action, path, name, coord;
-  int rule = 0;
+  std::string mark, label;     int rule = 0;
 };
 
 struct DbProc {
@@ -665,14 +681,14 @@ struct DbProc {
   std::wstring tmp, target;
   int rule = -1;
   int count = 0;
-
+  bool writable = false;   
   bool alive() const { return hProc != nullptr; }
   void close() {
     if (hProc) { TerminateProcess(hProc, 0); CloseHandle(hProc); hProc = nullptr; }
     if (inW) { CloseHandle(inW); inW = nullptr; }
     if (outR) { CloseHandle(outR); outR = nullptr; }
     if (!tmp.empty()) { DeleteFileW(tmp.c_str()); tmp.clear(); }
-    target.clear(); rule = -1; count = 0;
+    target.clear(); rule = -1; count = 0; writable = false;
   }
   bool spawn() {
     std::wstring dir = Join(eng::host::EngineDir(), L"rapfi-native");
@@ -816,6 +832,7 @@ static bool DbLoad(DbProc& proc, const std::wstring& target, int rule, bool read
     count = std::atoi(out.c_str() + p);
   }
   proc.tmp = tmp; proc.target = target; proc.rule = rule; proc.count = count;
+  proc.writable = !readonly;
   return true;
 }
 
@@ -838,6 +855,9 @@ static void DbPostMarks(const std::string& lines) {
     while (!text.empty() && text[0] == ' ') text.erase(text.begin());
     size_t z = text.find('\0');
     if (z != std::string::npos) text.resize(z);
+            bool hasHi = false;
+    for (unsigned char c : text) if (c >= 0x80) { hasHi = true; break; }
+    if (hasHi) text = AnsiToUtf8(text);
     if (text.empty() && label >= 0) {
             unsigned int lv = (unsigned int)label;
       for (int sh = 24; sh >= 0; sh -= 8) {
@@ -881,6 +901,28 @@ static void DbWorkerLoop() {
       bool ok = proc.send("YXQUERYDATABASEALL " + j.coord + " DONE\n") &&
                 proc.wait("DATABASE DONE", 8000, out);
       DbPostMarks(ok ? out : "");
+      continue;
+    }
+
+            if (j.action == "annot") {
+      if (j.mark.empty() || j.label.empty()) { DbPostResult(j, false, 0, "empty mark"); continue; }
+      if (!(proc.alive() && proc.target == target && proc.rule == j.rule && proc.writable)) {
+        int cnt = 0; std::string e;
+        if (!DbLoad(proc, target, j.rule, false, cnt, e)) { DbPostResult(j, false, 0, e); continue; }
+      }
+      std::string gbk = Utf8ToAnsi(j.label);
+      std::string pos = j.coord.empty() ? std::string() : (j.coord + " ");
+      std::string script = "YXEDITLABELDATABASE " + j.mark + " " + gbk + "\n" +
+                           pos + "DONE\nYXSAVEDATABASE\n";
+      std::string out;
+      bool ok = proc.send(script) && proc.wait("DATABASE SAVE DONE", 30000, out);
+      if (ok) ok = MoveFileExW(proc.tmp.c_str(), target.c_str(),
+                               MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+      if (!ok) { DbPostResult(j, false, 0, out.empty() ? "annot failed" : out.substr(0, 200));
+                 proc.close(); continue; }
+      proc.tmp.clear();
+      int cnt = 0; std::string e;
+      DbLoad(proc, target, j.rule, true, cnt, e);         DbPostResult(j, true, 0, "");
       continue;
     }
 
@@ -954,6 +996,8 @@ static void DbOpFromPage(const std::string& s) {
   j.path = JsonStrAfterDecoded(s, "\"path\":");
   j.name = JsonStrAfterDecoded(s, "\"name\":");
   j.coord = JsonStrAfterDecoded(s, "\"coord\":");
+  j.mark = JsonStrAfterDecoded(s, "\"mark\":");
+  j.label = JsonStrAfterDecoded(s, "\"label\":");
   j.rule = JsonIntAfter(s, "\"rule\":");
   if (j.rule < 0 || j.rule > 2) j.rule = 0;
   DbQueuePush(j);

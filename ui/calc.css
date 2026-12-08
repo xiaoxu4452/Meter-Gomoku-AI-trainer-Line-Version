@@ -460,7 +460,16 @@ body.rv #boardWrap{padding:0; border:0; background:transparent}
 #dbRow{margin-top:.42rem !important; margin-bottom:.1rem !important;
   display:grid !important; grid-template-columns:auto minmax(0,1fr);
   align-items:center; column-gap:.42rem; row-gap:.3rem; flex-wrap:nowrap}
+#dbRow .db-side{flex:0 0 auto; display:flex; flex-direction:column; align-items:stretch;
+  justify-content:center; gap:.22rem; min-width:3.2rem}
 #dbRow .db-label{flex:0 0 auto; color:var(--sub); font-size:.8rem; font-weight:600; white-space:nowrap}
+
+#dbRow .btn.db-annot{min-width:0; width:100%; min-height:24px; padding:.14rem .22rem;
+  font-size:.7rem; line-height:1.15; white-space:nowrap; border-radius:6px}
+#dbRow .btn.db-annot:disabled{opacity:.45; cursor:not-allowed}
+#dbRow .btn.db-annot.on{background:#3fb3f0 !important; color:#fff !important;
+  border-color:#2b93cc !important; box-shadow:0 0 0 2px rgba(63,179,240,.30)}
+[data-theme="dark"] #dbRow .btn.db-annot.on{background:#2b93cc !important}
 #dbRow .db-grid{min-width:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.3rem}
 #dbRow .btn{min-width:0; width:100%; min-height:24px; padding:.14rem .22rem;
   font-size:.7rem; line-height:1.15; white-space:normal; overflow-wrap:anywhere;
@@ -2408,6 +2417,14 @@ body.rva[data-lang="en"] .bp-src:not(.hist) #bpNormActs>.bp-btn{padding:.17rem .
   box-sizing:border-box; cursor:text}
 .bp-grp-h .bp-grp-name input.bp-grp-ren::selection{background:rgba(63,179,240,.30)}
 [data-theme="dark"] .bp-grp-h .bp-grp-name input.bp-grp-ren{background:rgba(63,179,240,.20)}
+
+#dbAnnotInput{position:absolute; z-index:40; margin:0; padding:0 1px;
+  border:1px solid #3fb3f0; border-radius:4px; outline:none;
+  background:transparent; color:#0a6f74; font-weight:700; text-align:center;
+  line-height:1; box-sizing:border-box; caret-color:#0a6f74}
+#dbAnnotInput::selection{background:rgba(63,179,240,.30)}
+[data-theme="dark"] #dbAnnotInput{color:#9fe4e8; border-color:#3fb3f0}
+body.annot-on #boardWrap canvas{cursor:crosshair}
 .bp-item{border:1px solid var(--border); border-radius:7px; padding:.24rem .46rem;
   margin-bottom:.24rem; background:var(--card); font-size:.82rem; user-select:none}
 .bp-item.sel{border-color:#3fb3f0; background:rgba(63,179,240,.11)}

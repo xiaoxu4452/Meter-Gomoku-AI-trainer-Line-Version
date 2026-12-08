@@ -399,6 +399,9 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     posEmpty: '当前没有可保存的着法', posMapped: '已映射到训练器历史：{name}',
     posImport: '导入局面代码/SGF', posImportBad: '文件里没有可用局面（SGF 需 15×15）',
     dbTtl: '棋谱库', dbSave: '保存棋谱', dbNew: '新建棋谱', dbOpen: '打开棋谱', dbClear: '清除棋谱',
+    dbAnnot: '标注', dbAnnotTtl: '标注（先新建棋谱，再点此进入标注；点击空格输入文字）',
+    dbAnnotNeedNew: '请先点「新建棋谱」再标注', dbAnnotOn: '标注模式：点击空格输入文字（最多 5 字），再点标注键退出',
+    dbAnnotOff: '已退出标注模式', dbAnnotSaved: '标注已写入：{t}', dbAnnotEmpty: '可输入 1~5 个字/数字/字母（Esc 取消）',
     dbCleared: '棋谱库已清除', dbLoading: '正在加载棋谱库…',
     dbEmpty: '棋盘上还没有可保存的着法', dbSaved: '棋谱已保存：{n} 手 · {name}',
     dbCreated: '已新建棋谱：{name}', dbOpened: '已打开棋谱：{n} 条记录 · {name}',
@@ -1009,6 +1012,9 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     posEmpty: 'There are no moves to save', posMapped: 'Copied to trainer history: {name}',
     posImport: 'Import position code / SGF', posImportBad: 'No usable position in the file (SGF must be 15×15)',
     dbTtl: 'Database', dbSave: 'Save game', dbNew: 'New database', dbOpen: 'Open database', dbClear: 'Clear database',
+    dbAnnot: 'Mark', dbAnnotTtl: 'Mark (create a database first, then toggle; click an empty cell to label it)',
+    dbAnnotNeedNew: 'Create a new database before marking', dbAnnotOn: 'Mark mode: click an empty cell to enter up to 5 chars; toggle again to exit',
+    dbAnnotOff: 'Mark mode off', dbAnnotSaved: 'Mark saved: {t}', dbAnnotEmpty: 'Enter 1~5 chars/digits/letters (Esc to cancel)',
     dbCleared: 'Database cleared', dbLoading: 'Loading database…',
     dbEmpty: 'No moves on the board to save', dbSaved: 'Game saved: {n} moves · {name}',
     dbCreated: 'Database created: {name}', dbOpened: 'Database opened: {n} records · {name}',
@@ -1437,7 +1443,7 @@ function grab() {
    'btn_ten','btn_balcall','yamaDecl','taraSwap','btn_tara_yes','btn_tara_no',
    'openBar','openHint','boardFoot','swapPop','t_swapTtl','btn_swap_first','btn_swap_second',
    't_code','inp_code','btn_copy','btn_paste','btn_import_code','inp_code_file','btn_load',
-   't_dbTtl','btn_dbSave','btn_dbNew','btn_dbOpen','btn_dbClear','dbNameTag',
+   't_dbTtl','btn_dbSave','btn_dbNew','btn_dbOpen','btn_dbClear','btn_dbAnnot','dbNameTag',
    'btn_review','rvBar','rvGroup','btn_recite','btn_replay','rvMiss',
    'btn_rv_prev','btn_rv_next','btn_rv_exit','rvPos','btn_redo_rv','btn_save_rv','btn_rv_hist',
    'btn_rv_play','rvSpeed',
@@ -1959,7 +1965,9 @@ function fitStoneNum(ctx, txt, px, r, weight) {
   return fpx;
 }
 
-var DB_BOOK = {active:false, path:'', file:'', marks:[], key:'', timer:0, seq:0, waitTimer:0};
+
+var DB_BOOK = {active:false, path:'', file:'', marks:[], key:'', timer:0, seq:0, waitTimer:0,
+  annotMode:false, writable:false, localMarks:{}, annotInp:null};
 function dbCoordNow() {
   return (G.moves || []).map(function (m) {
     var x = (m && m.x != null) ? m.x : (m && m[0]);
@@ -1998,33 +2006,55 @@ function dbBookTag(file) {
 }
 function dbBookClearUi(quiet) {
   DB_BOOK.active = false; DB_BOOK.path = ''; DB_BOOK.marks = []; DB_BOOK.key = '';
+  DB_BOOK.writable = false; DB_BOOK.localMarks = {}; DB_BOOK.annotMode = false;
   if (DB_BOOK.timer) { clearTimeout(DB_BOOK.timer); DB_BOOK.timer = 0; }
+  if (DB_BOOK.annotInp && DB_BOOK.annotInp.parentNode) DB_BOOK.annotInp.parentNode.removeChild(DB_BOOK.annotInp);
+  DB_BOOK.annotInp = null;
+  try { document.body.classList.remove('annot-on'); } catch (eB) {}
+  if (typeof dbAnnotBtnSync === 'function') dbAnnotBtnSync();
   dbBookTag('');
   try { paint(); } catch (e) {}
   if (!quiet && typeof setStat === 'function') setStat(null, T('dbCleared'));
 }
+
 function dbDrawBoardText(ctx, pad, gap) {
-  if (!DB_BOOK.active || !DB_BOOK.marks || !DB_BOOK.marks.length) return;
+  var list = [];
+  if (DB_BOOK.active && DB_BOOK.marks && DB_BOOK.marks.length) {
+    DB_BOOK.marks.forEach(function (mk) { if (mk) list.push({x:mk.x, y:mk.y, t:mk.t}); });
+  }
+  var lm = DB_BOOK.localMarks || {};
+  Object.keys(lm).forEach(function (k) {
+    var p = k.split(','), t = lm[k];
+    if (p.length === 2 && t) list.push({x:+p[0], y:+p[1], t:t});
+  });
+  if (!list.length) return;
   ctx.save();
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  var fs = Math.max(7, Math.min(gap * 0.34, 18));
-  ctx.font = '700 ' + fs + 'px "Segoe UI",system-ui,sans-serif';
-  ctx.lineJoin = 'round';
-  DB_BOOK.marks.forEach(function (mk) {
-    if (!mk || mk.x < 0 || mk.x >= N || mk.y < 0 || mk.y >= N) return;
-    if (G.board[mk.y] && G.board[mk.y][mk.x]) return;      var txt = String(mk.t || '').slice(0, 8);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  var maxW = gap * 0.94;
+  list.forEach(function (mk) {
+    if (!mk || !(mk.x >= 0) || !(mk.x < N) || !(mk.y >= 0) || !(mk.y < N)) return;
+    if (G.board[mk.y] && G.board[mk.y][mk.x]) return;      var txt = dbClipText(mk.t);
     if (!txt) return;
+    var len = Array.from(txt).length;
+        var fs = Math.min(gap * 0.42, gap * 0.62 / Math.max(1, len));
+    fs = Math.max(7, Math.min(fs, 18));
+    ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
+    while (ctx.measureText(txt).width > maxW && fs > 6) {
+      fs -= 0.5; ctx.font = '700 ' + fs.toFixed(1) + 'px "Segoe UI",system-ui,sans-serif';
+    }
     var px = pad + mk.x * gap, py = pad + mk.y * gap;
-    var w = ctx.measureText(txt).width + fs * 0.5;
-    ctx.fillStyle = 'rgba(255,255,255,.80)';
-    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(px - w / 2, py - fs * 0.62, w, fs * 1.24, fs * 0.36); ctx.fill(); }
-    ctx.lineWidth = Math.max(1.2, fs * 0.16);
-    ctx.strokeStyle = 'rgba(255,255,255,.95)';
+    ctx.lineWidth = Math.max(1.6, fs * 0.22);
+    ctx.strokeStyle = 'rgba(255,255,255,.96)';
     ctx.strokeText(txt, px, py);
     ctx.fillStyle = '#0a6f74';
     ctx.fillText(txt, px, py);
   });
   ctx.restore();
+}
+
+function dbClipText(s) {
+  var arr = Array.from(String(s == null ? '' : s).replace(/[\r\n\t\b]/g, ''));
+  return arr.slice(0, 5).join('');
 }
 
 function paint() {
@@ -16741,11 +16771,11 @@ function applyLang() {
     els.btn_import_code.setAttribute('aria-label', d.posImport);
   }
   if (els.t_dbTtl) els.t_dbTtl.textContent = d.dbTtl;
-  var dbLabels = {btn_dbSave:'dbSave', btn_dbNew:'dbNew', btn_dbOpen:'dbOpen', btn_dbClear:'dbClear'};
+  var dbLabels = {btn_dbSave:'dbSave', btn_dbNew:'dbNew', btn_dbOpen:'dbOpen', btn_dbClear:'dbClear', btn_dbAnnot:'dbAnnot'};
   Object.keys(dbLabels).forEach(function (id) {
     var b = els[id]; if (!b) return;
     var txt = d[dbLabels[id]];
-    b.textContent = txt; b.title = txt; b.setAttribute('aria-label', txt);
+    b.textContent = txt; b.title = (id === 'btn_dbAnnot' ? d.dbAnnotTtl : txt); b.setAttribute('aria-label', txt);
   });
   if (els.dbNameTag) els.dbNameTag.title = d.dbTtl;
   if (els.btn_vis_codecopy) els.btn_vis_codecopy.textContent = d.copy;
@@ -22540,6 +22570,106 @@ function boot() {
     tellHost({engine:1, op:'db', id:(Date.now() & 0x7fffffff), q:{action:'clear'}});
     dbBookClearUi();
   };
+
+  
+  function dbAnnotBtnSync() {
+    var b = els.btn_dbAnnot; if (!b) return;
+    b.disabled = !DB_BOOK.writable;
+    b.classList.toggle('on', !!DB_BOOK.annotMode);
+    b.setAttribute('aria-pressed', DB_BOOK.annotMode ? 'true' : 'false');
+    try { document.body.classList.toggle('annot-on', !!DB_BOOK.annotMode); } catch (e) {}
+  }
+  function dbAnnotExit(quiet) {
+    if (!DB_BOOK.annotMode) return;
+    dbAnnotCloseInput();
+    DB_BOOK.annotMode = false;
+    dbAnnotBtnSync();
+    if (!quiet && typeof setStat === 'function') setStat(null, T('dbAnnotOff'));
+  }
+  function dbAnnotToggle() {
+    if (!DB_BOOK.writable) { setStat(null, T('dbAnnotNeedNew')); return; }
+    DB_BOOK.annotMode = !DB_BOOK.annotMode;
+    dbAnnotBtnSync();
+    setStat(null, DB_BOOK.annotMode ? T('dbAnnotOn') : T('dbAnnotOff'));
+    try { paint(); } catch (eP) {}
+  }
+  if (els.btn_dbAnnot) els.btn_dbAnnot.onclick = dbAnnotToggle;
+
+  function dbAnnotCloseInput() {
+    var ip = DB_BOOK.annotInp;
+    DB_BOOK.annotInp = null;
+    if (ip && ip.parentNode) ip.parentNode.removeChild(ip);
+  }
+  function dbAnnotOpenInput(hit) {
+    dbAnnotCloseInput();
+    var wrap = els.boardWrap || (els.board && els.board.parentNode);
+    if (!wrap || !hit) return;
+    var g = geom();
+    var inset = {left:(els.board.offsetLeft || 0), top:(els.board.offsetTop || 0)};
+    var maxW = g.gap * 0.94;
+    var ip = document.createElement('input');
+    ip.type = 'text'; ip.id = 'dbAnnotInput'; ip.autocomplete = 'off';
+    ip.maxLength = 15;
+            var key0 = hit.x + ',' + hit.y;
+    var seed = DB_BOOK.localMarks[key0];
+    if (seed == null) {
+      var h = null;
+      for (var hi = 0; hi < (G.heat || []).length; hi++)
+        if (G.heat[hi].x === hit.x && G.heat[hi].y === hit.y) { h = G.heat[hi]; break; }
+      if (!h) for (var ci = 0; ci < (G.coach || []).length; ci++)
+        if (G.coach[ci].x === hit.x && G.coach[ci].y === hit.y) { h = G.coach[ci]; break; }
+      if (h && h.ev) seed = String(h.ev);
+    }
+    ip.value = dbClipText(seed || '');
+    ip.style.left = (inset.left + g.pad + hit.x * g.gap - maxW / 2) + 'px';
+    ip.style.top = (inset.top + g.pad + hit.y * g.gap - g.gap * 0.32) + 'px';
+    ip.style.width = maxW + 'px'; ip.style.height = (g.gap * 0.64) + 'px';
+    var fitFont = function () {
+      var t = dbClipText(ip.value), len = Math.max(1, Array.from(t).length);
+      var fs = Math.max(9, Math.min(g.gap * 0.42, g.gap * 0.62 / len, 18));
+      ip.style.fontSize = fs.toFixed(1) + 'px';
+    };
+    fitFont();
+    ip.addEventListener('input', function () {
+      if (Array.from(ip.value).length > 5) ip.value = dbClipText(ip.value);
+      fitFont();
+    });
+    var done = function (commit) {
+      var val = dbClipText(ip.value), key = hit.x + ',' + hit.y;
+      if (!commit) { dbAnnotCloseInput(); return; }
+      if (!val) { delete DB_BOOK.localMarks[key]; dbAnnotCloseInput(); try { paint(); } catch (eP) {} return; }
+      DB_BOOK.localMarks[key] = val;
+      dbAnnotCloseInput();
+      try { paint(); } catch (eP) {}
+      try {
+        tellHost({engine:1, op:'db', id:(Date.now() & 0x7fffffff),
+          q:{action:'annot', path:DB_BOOK.path, rule:dbRuleNow(),
+             coord:dbCoordNow(), mark:(hit.x + ',' + (N - 1 - hit.y)), label:val}});
+      } catch (eH) {}
+      setStat(null, T('dbAnnotSaved').replace('{t}', val));
+    };
+    ip.addEventListener('keydown', function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') { ev.preventDefault(); done(true); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); done(false); }
+    });
+    ip.addEventListener('blur', function () { done(true); });
+    wrap.appendChild(ip);
+    DB_BOOK.annotInp = ip;
+    setTimeout(function () { try { ip.focus(); ip.select(); } catch (eF) {} }, 0);
+  }
+    if (els.board && !els.board.__dbAnnotClick) {
+    els.board.__dbAnnotClick = 1;
+    els.board.addEventListener('click', function (ev) {
+      if (!DB_BOOK.annotMode || !DB_BOOK.writable) return;
+      var rect = els.board.getBoundingClientRect();
+      var hit = cellAt(ev.clientX - rect.left, ev.clientY - rect.top);
+      if (!hit || (G.board[hit.y] && G.board[hit.y][hit.x])) return;
+      ev.preventDefault(); ev.stopPropagation();
+      dbAnnotOpenInput(hit);
+    }, true);
+  }
+
   // No separate Load button any more: paste loads straight away, and Enter loads a typed code.
   if (els.inp_code && !els.inp_code.__codeEnter) {
     els.inp_code.__codeEnter = 1;
@@ -22996,8 +23126,14 @@ function boot() {
                 DB_BOOK.active = true;
         DB_BOOK.path = m.path || '';
         DB_BOOK.key = '';
+                if (m.action !== 'annot') DB_BOOK.writable = (m.action === 'new');
+        if (!DB_BOOK.writable && DB_BOOK.annotMode) { DB_BOOK.annotMode = false; }
+        try { document.body.classList.toggle('annot-on', DB_BOOK.annotMode); } catch (eA) {}
+        var ab = document.getElementById('btn_dbAnnot');
+        if (ab) { ab.disabled = !DB_BOOK.writable; ab.classList.toggle('on', DB_BOOK.annotMode);
+                  ab.setAttribute('aria-pressed', DB_BOOK.annotMode ? 'true' : 'false'); }
         dbBookTag(m.file || '');
-        if (m.action === 'open') setStat(null, T('dbOpened').replace('{n}', String(m.n || 0)).replace('{name}', nm));
+        if (m.action === 'annot') DB_BOOK.key = '';           else if (m.action === 'open') setStat(null, T('dbOpened').replace('{n}', String(m.n || 0)).replace('{name}', nm));
         else if (m.action === 'new') setStat(null, T('dbCreated').replace('{name}', nm));
         else setStat(null, T('dbSaved').replace('{n}', String(m.n || 0)).replace('{name}', nm));
         dbQuerySchedule();
