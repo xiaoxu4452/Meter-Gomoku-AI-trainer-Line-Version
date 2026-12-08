@@ -5394,14 +5394,17 @@ function histCardRevealIfData() {
   try { save(); } catch (eS) {}
   try { applyCardVis(); layoutBoard(); } catch (eA) {}
 }
-// Always enforce at boot (not just as a one-time migration): an empty History & Batch card
-// must never greet the user, even if an old profile still has cards.hist=1 or pins.hist=true.
+// Always enforce at boot (not just as a one-time migration): the trainer's empty History &
+// Batch card must never greet the user, and the engine dashboard must be the one card that
+// is present. This also repairs stale profiles where cards.engine=0 / cards.hist=1 disagree
+// with the Settings window (which already shows engine ON / history OFF).
 function enforceNoGhostHistCard() {
-  if (histCardDataCount()) return false;
-  var cv = cardVis();
-  if (!cv.hist) return false;
-  cv.hist = 0;
-  HIST_GHOST_FIXED = true;
+  if (RVA_MODE || LINK_MODE || VIS_MODE || SET_MODE) return false;
+  if (histCardDataCount()) return false;          // real batch data: leave the user's choice alone
+  var cv = cardVis(), changed = false;
+  if (!cv.engine) { cv.engine = 1; changed = true; }
+  if (cv.hist) { cv.hist = 0; HIST_GHOST_FIXED = true; changed = true; }
+  if (!changed) return false;
   try { save(); } catch (eS) {}
   return true;
 }
