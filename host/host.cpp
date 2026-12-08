@@ -674,6 +674,7 @@ static std::wstring PickDbPath(HWND owner, bool forSave, const std::wstring& sug
 struct DbJob {
   std::string action, path, name, coord;
   std::string mark, label;     int rule = 0;
+  int gen = 0;   // page-side database session; echoed back so stale marks can be dropped
 };
 
 struct DbProc {
@@ -784,6 +785,7 @@ static void DbPostResult(const DbJob& j, bool ok, int n, const std::string& msg)
          (msg.empty() ? "" : (" err=" + msg.substr(0, 160))));
   PostToPageSoon(std::string("{\"type\":\"dbResult\",\"action\":") + JsonQuote(j.action) +
              ",\"ok\":" + (ok ? "true" : "false") +
+             ",\"gen\":" + std::to_string(j.gen) +
              ",\"path\":" + JsonQuote(j.path) +
              ",\"file\":" + JsonQuote(WideToUtf8(file)) +
              ",\"name\":" + JsonQuote(j.name) +
@@ -836,8 +838,8 @@ static bool DbLoad(DbProc& proc, const std::wstring& target, int rule, bool read
   return true;
 }
 
-static void DbPostMarks(const std::string& lines) {
-  std::string json = "{\"type\":\"dbMarks\",\"marks\":[";
+static void DbPostMarks(const DbJob& j, const std::string& lines) {
+  std::string json = "{\"type\":\"dbMarks\",\"gen\":" + std::to_string(j.gen) + ",\"marks\":[";
   bool first = true;
   std::istringstream in(lines);
   std::string line;
@@ -892,15 +894,15 @@ static void DbWorkerLoop() {
 
     if (j.action == "clear") {
       proc.close();
-      PostToPageSoon("{\"type\":\"dbCleared\"}");
+      PostToPageSoon("{\"type\":\"dbCleared\",\"gen\":" + std::to_string(j.gen) + "}");
       continue;
     }
     if (j.action == "query") {
-      if (!proc.alive()) { DbPostMarks(""); continue; }
+      if (!proc.alive()) { DbPostMarks(j, ""); continue; }
       std::string out;
       bool ok = proc.send("YXQUERYDATABASEALL " + j.coord + " DONE\n") &&
                 proc.wait("DATABASE DONE", 8000, out);
-      DbPostMarks(ok ? out : "");
+      DbPostMarks(j, ok ? out : "");
       continue;
     }
 
@@ -1000,6 +1002,8 @@ static void DbOpFromPage(const std::string& s) {
   j.label = JsonStrAfterDecoded(s, "\"label\":");
   j.rule = JsonIntAfter(s, "\"rule\":");
   if (j.rule < 0 || j.rule > 2) j.rule = 0;
+  j.gen = JsonIntAfter(s, "\"gen\":");
+  if (j.gen < 0) j.gen = 0;
   DbQueuePush(j);
 }
 
@@ -4647,7 +4651,9 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     }
     if (s.find("\"batchClipRead\"") != std::string::npos) {
       std::wstring txt = ReadClipboardText();
-      PostToPage("{\"type\":\"batchClip\",\"text\":" + JsonQuote(WideToUtf8(txt)) + "}");
+      bool append = JsonIntAfter(s, "\"append\":") > 0;
+      PostToPage(std::string("{\"type\":\"batchClip\",\"append\":") + (append ? "true" : "false") +
+                 ",\"text\":" + JsonQuote(WideToUtf8(txt)) + "}");
       return S_OK;
     }
     if (s.find("\"batchHistList\"") != std::string::npos) {
@@ -9701,7 +9707,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
   }).detach();
 #ifndef GB_REVIEW_APP
-  std::thread(HttpHistoryServer).detach();   #endif
+  std::thread(HttpHistoryServer).detach();
+#endif
   std::thread(InboxFileWatcher).detach();
 #ifdef GB_SUITE_ENGINE
   

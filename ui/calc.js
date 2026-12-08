@@ -1966,8 +1966,10 @@ function fitStoneNum(ctx, txt, px, r, weight) {
 }
 
 
+/* gen = 棋谱库会话号：每次选择/清除库都递增。宿主查询回包会带回 gen，
+   旧会话的 marks 即使晚到也不会盖到新库上（切库残留的根因）。 */
 var DB_BOOK = {active:false, path:'', file:'', marks:[], key:'', timer:0, seq:0, waitTimer:0,
-  annotMode:false, writable:false, localMarks:{}, annotInp:null};
+  gen:0, annotMode:false, writable:false, localMarks:{}, annotInp:null};
 function dbCoordNow() {
   return (G.moves || []).map(function (m) {
     var x = (m && m.x != null) ? m.x : (m && m[0]);
@@ -1989,7 +1991,7 @@ function dbQuerySchedule() {
     DB_BOOK.timer = 0;
     try {
       tellHost({engine:1, op:'db', id:(Date.now() & 0x7fffffff),
-                q:{action:'query', coord:dbCoordNow(), rule:dbRuleNow()}});
+                q:{action:'query', coord:dbCoordNow(), rule:dbRuleNow(), gen:DB_BOOK.gen}});
     } catch (e) {}
   }, 70);
 }
@@ -2004,16 +2006,29 @@ function dbBookTag(file) {
     el.textContent = ''; el.hidden = true;
   }
 }
-function dbBookClearUi(quiet) {
-  DB_BOOK.active = false; DB_BOOK.path = ''; DB_BOOK.marks = []; DB_BOOK.key = '';
-  DB_BOOK.writable = false; DB_BOOK.localMarks = {}; DB_BOOK.annotMode = false;
+/* 只清棋盘上的库标注 / 本次手写标注，不动会话号与库名。 */
+function dbMarksReset(repaint) {
+  DB_BOOK.marks = []; DB_BOOK.localMarks = {}; DB_BOOK.key = '';
   if (DB_BOOK.timer) { clearTimeout(DB_BOOK.timer); DB_BOOK.timer = 0; }
   if (DB_BOOK.annotInp && DB_BOOK.annotInp.parentNode) DB_BOOK.annotInp.parentNode.removeChild(DB_BOOK.annotInp);
   DB_BOOK.annotInp = null;
-  try { document.body.classList.remove('annot-on'); } catch (eB) {}
-  if (typeof dbAnnotBtnSync === 'function') dbAnnotBtnSync();
+  if (DB_BOOK.annotMode) {
+    DB_BOOK.annotMode = false;
+    try { document.body.classList.remove('annot-on'); } catch (eB) {}
+  }
+  try { if (typeof dbAnnotBtnSync === 'function') dbAnnotBtnSync(); } catch (eS) {}
+  if (repaint) { try { paint(); } catch (eP) {} }
+}
+/* 用户确认了一个库动作（新建/打开/保存/清除）：旧会话立刻作废，旧标注马上消失。 */
+function dbSessionBegin() {
+  DB_BOOK.gen = (DB_BOOK.gen + 1) | 0;
+  DB_BOOK.active = false; DB_BOOK.path = ''; DB_BOOK.writable = false;
+  dbMarksReset(false);
   dbBookTag('');
-  try { paint(); } catch (e) {}
+  try { paint(); } catch (eP) {}
+}
+function dbBookClearUi(quiet) {
+  dbSessionBegin();
   if (!quiet && typeof setStat === 'function') setStat(null, T('dbCleared'));
 }
 
@@ -2022,7 +2037,7 @@ function dbDrawBoardText(ctx, pad, gap) {
   if (DB_BOOK.active && DB_BOOK.marks && DB_BOOK.marks.length) {
     DB_BOOK.marks.forEach(function (mk) { if (mk) list.push({x:mk.x, y:mk.y, t:mk.t}); });
   }
-  var lm = DB_BOOK.localMarks || {};
+  var lm = DB_BOOK.active ? (DB_BOOK.localMarks || {}) : {};
   Object.keys(lm).forEach(function (k) {
     var p = k.split(','), t = lm[k];
     if (p.length === 2 && t) list.push({x:+p[0], y:+p[1], t:t});
@@ -7355,7 +7370,7 @@ var RVA_I18N = {
     batchStart: '批量分析', batchPause: '暂停分析', batchResume: '继续分析',
     indep: '独立板块', indepCancel: '取消独立板块', histTitle: '历史与批量分析',
     bpImport: '导入', bpHistory: '历史', bpBack: '返回', bpFile: '文件', bpCode: '代码',
-    bpCodeClose: '关闭代码', bpLoad: '加载', bpSelAll: '全选', bpExport: '导出', bpDelete: '删除',
+    bpCodeClose: '关闭代码', bpLoad: '加载', bpPaste: '粘贴', bpSelAll: '全选', bpExport: '导出', bpDelete: '删除',
     bpExportAll: '全部导出', bpDelOne: '删除选中条目', bpDelAll: '全部删除（含组）', bpAllRemoved: '已删除全部条目与分组',
     bpDblRename: '双击重命名', bpMoves: '{n} 手',
     bpEmpty: '还没有局面：用「文件」导入 txt/tsv/csv/json，或点「代码」输入。',
@@ -7507,7 +7522,7 @@ var RVA_I18N = {
     batchStart: 'Batch Analysis', batchPause: 'Pause Analysis', batchResume: 'Resume Analysis',
     indep: 'Independent', indepCancel: 'Merge panels', histTitle: 'History & Batch Analysis',
     bpImport: 'Import', bpHistory: 'History', bpBack: 'Back', bpFile: 'File', bpCode: 'Code',
-    bpCodeClose: 'Close code', bpLoad: 'Load', bpSelAll: 'Select all', bpExport: 'Export',
+    bpCodeClose: 'Close code', bpLoad: 'Load', bpPaste: 'Paste', bpSelAll: 'Select all', bpExport: 'Export',
     bpDelete: 'Delete', bpExportAll: 'Export all', bpDelOne: 'Delete selected items',
     bpDelAll: 'Delete all (incl. groups)', bpAllRemoved: 'Deleted all items and groups',
     bpDblRename: 'Double-click to rename', bpMoves: '{n} moves',
@@ -11505,7 +11520,7 @@ function batchOnHost(d) {
   } else if (d.type === 'batchHistSaved') {
     if (!d.ok) batchMsg(rvaT('bpHistSaveFail', { name: (d.name || '') }));
   } else if (d.type === 'batchClip') {
-    if (BATCH.open) batchPasteText(d.text || '', !!d.auto, !!d.auto);
+    if (batchUiOn()) batchPasteText(d.text || '', !!d.auto, !!d.auto, !!(d.append || d.auto));
   } else if (d.type === 'tsvSaved') {
     if (d.ok) batchMsg(rvaT('bpCsvSaved'));
   } else if (d.type === 'sgfSaved') {
@@ -11517,13 +11532,21 @@ function batchOnHost(d) {
     } else batchMsg(rvaT('bpSgfBad'));
   }
 }
+/* 训练器卡片常驻时 BATCH.open 可能是 false，但「代码」框仍可用；
+   剪贴板回执/全局粘贴必须按代码框是否打开判断，不能只看 BATCH.open。 */
+function batchUiOn() {
+  var w = rvaEl('bpCodeWrap');
+  return !!(BATCH.open || BATCH.codeOpen || (w && w.classList.contains('on')));
+}
 function batchCodeShow(on) {
   var w = rvaEl('bpCodeWrap');
   if (!w) return;
   on = !!on;
-  if (on !== BATCH.codeOpen && HOST) {
+  if (on !== BATCH.codeOpen) {
     BATCH.codeOpen = on;
-    try { tellHost({ type: on ? 'batchClipWatchOn' : 'batchClipWatchOff' }); } catch (eW) {}
+    if (HOST) {
+      try { tellHost({ type: on ? 'batchClipWatchOn' : 'batchClipWatchOff' }); } catch (eW) {}
+    }
   }
   w.classList.toggle('on', on);
   var b = rvaEl('bpCodeBtn');
@@ -11539,13 +11562,13 @@ function batchCodeShow(on) {
     }
   }
 }
-function batchReadClipboard() {
+function batchReadClipboard(appendOnly) {
       if (HOST) {
-    try { tellHost({ type: 'batchClipRead' }); return; } catch (e0) {}
+    try { tellHost({ type: 'batchClipRead', append: !!appendOnly }); return; } catch (e0) {}
   }
   if (navigator.clipboard && navigator.clipboard.readText) {
     navigator.clipboard.readText().then(function (t) {
-      batchInsertCodeText(t);
+      batchInsertCodeText(t, false, false, !!appendOnly);
     }).catch(function () { batchMsg(rvaT('bpClipFail')); });
   } else batchMsg(rvaT('bpClipNo'));
 }
@@ -11559,7 +11582,13 @@ function batchCodeNewAfter(cb, noFocus) {
   return nb;
 }
 function batchSanitizeCode(raw, keepPartial) {
-      var s = String(raw == null ? '' : raw).toLowerCase();
+      // 参考 banbu-gomoku 的宽容口径：中文输入法复制出来的常是全角代码。
+      // 先去 BOM / 全角字母数字 / 不间断空格，再做本项目的 a-o + 1..15 清洗。
+      var s = String(raw == null ? '' : raw)
+    .replace(/\uFEFF/g, '')
+    .replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+    .replace(/[\u3000\u00A0]/g, ' ')
+    .toLowerCase();
   var out = '', seen = {}, i = 0;
   while (i < s.length) {
     var ch = s.charAt(i);
@@ -11585,7 +11614,7 @@ function batchSanitizeCode(raw, keepPartial) {
   }
   return out;
 }
-function batchInsertCodeText(txt, quiet, noFocus) {
+function batchInsertCodeText(txt, quiet, noFocus, appendOnly) {
   var codeIn = rvaEl('bpCodeIn');
   if (!codeIn) return;
   var parts = String(txt || '').split(/\s+/).filter(Boolean);
@@ -11608,8 +11637,13 @@ function batchInsertCodeText(txt, quiet, noFocus) {
   }
   if (!cb) cb = codeIn.lastElementChild;
   if (!cb) { cb = batchNewBlock(''); codeIn.appendChild(cb); }
-  cb.textContent = parts.shift() || '';
   var ref = cb;
+  // 宿主自动推送（Win+V / 剪贴板监听）不覆盖当前正在编辑的块，另起一块追加。
+  if (appendOnly && cb.textContent) {
+    ref = cb;
+  } else {
+    cb.textContent = parts.shift() || '';
+  }
   parts.forEach(function (p2) {
     var nb = batchNewBlock(p2);
     if (ref.nextSibling) codeIn.insertBefore(nb, ref.nextSibling); else codeIn.appendChild(nb);
@@ -11618,11 +11652,12 @@ function batchInsertCodeText(txt, quiet, noFocus) {
     batchCodeNewAfter(ref, noFocus);
   if (!quiet) batchMsg(rvaT('bpCodeSplit', { n: parts.length + 1 }));
 }
-function batchPasteText(txt, quiet, noFocus) {
+function batchPasteText(txt, quiet, noFocus, appendOnly) {
   var s = String(txt == null ? '' : txt);
   if (!s) return;
-  if (s === BATCH.lastClipText && Date.now() - BATCH.lastClipAt < 1200) return;
-  batchInsertCodeText(s, quiet, noFocus);
+  // 只对宿主自动推送去重：显式粘贴同一串两次要真的贴两次。
+  if (appendOnly && s === BATCH.lastClipText && Date.now() - BATCH.lastClipAt < 900) return;
+  batchInsertCodeText(s, quiet, noFocus, appendOnly);
 }
 function rvaBatchInit() {
   var p = rvaEl('rvaBatchP');
@@ -11723,8 +11758,17 @@ function rvaBatchInit() {
       if (!txt) return;
       batchPasteText(txt);
     });
+    // 右键菜单走宿主原生剪贴板，和主界面代码框同一条通道；Win+V 历史选中的条目也走它。
+    codeIn.addEventListener('contextmenu', function (ev) {
+      ev.preventDefault(); ev.stopPropagation();
+      if (typeof visShowMenu !== 'function') return;
+      visShowMenu(ev, [
+        [rvaT('bpPaste'), false, function () { batchReadClipboard(true); }],
+        [rvaT('bpLoad'), false, function () { batchCodeAddAll(); }]
+      ]);
+    });
         document.addEventListener('paste', function (e) {
-      if (!BATCH.open || e.defaultPrevented) return;
+      if (!batchUiOn() || e.defaultPrevented) return;
       var w = rvaEl('bpCodeWrap');
       if (!w || !w.classList.contains('on')) return;
       var t = e.target;
@@ -22567,7 +22611,7 @@ function boot() {
   if (els.btn_dbNew) els.btn_dbNew.onclick = function () { dbPick('new'); };
   if (els.btn_dbOpen) els.btn_dbOpen.onclick = function () { dbPick('open'); };
   if (els.btn_dbClear) els.btn_dbClear.onclick = function () {
-    tellHost({engine:1, op:'db', id:(Date.now() & 0x7fffffff), q:{action:'clear'}});
+    tellHost({engine:1, op:'db', id:(Date.now() & 0x7fffffff), q:{action:'clear', gen:DB_BOOK.gen}});
     dbBookClearUi();
   };
 
@@ -22643,7 +22687,7 @@ function boot() {
       try { paint(); } catch (eP) {}
       try {
         tellHost({engine:1, op:'db', id:(Date.now() & 0x7fffffff),
-          q:{action:'annot', path:DB_BOOK.path, rule:dbRuleNow(),
+          q:{action:'annot', path:DB_BOOK.path, rule:dbRuleNow(), gen:DB_BOOK.gen,
              coord:dbCoordNow(), mark:(hit.x + ',' + (N - 1 - hit.y)), label:val}});
       } catch (eH) {}
       setStat(null, T('dbAnnotSaved').replace('{t}', val));
@@ -23112,21 +23156,29 @@ function boot() {
     }
         if (m.type === 'dbPicked') {
       if (!m.ok) return;
+      // 用户已确认文件：旧库的标注立刻作废；后续所有查询/回执都带新 gen。
+      dbSessionBegin();
       tellHost({ engine: 1, op: 'db', id: Date.now() & 0x7fffffff,
-        q: { action: m.action, path: m.path, name: m.name, coord: m.coord, rule: m.rule } });
+        q: { action: m.action, path: m.path, name: m.name, coord: m.coord,
+             rule: m.rule, gen: DB_BOOK.gen } });
       setStat(null, m.action === 'open' ? T('dbLoading') : T('dbBusy'));
       return;
     }
     if (m.type === 'dbResult') {
+      // 迟到的旧会话回执不能改新库状态（开库慢时尤其容易撞上）。
+      if (m.gen != null && m.gen !== DB_BOOK.gen) return;
       if (DB_BOOK.waitTimer) { clearTimeout(DB_BOOK.waitTimer); DB_BOOK.waitTimer = 0; }
       var nm = m.name || '';
       if (!m.ok) {
         setStat(null, T('dbFailed').replace('{msg}', m.msg || 'error'));
       } else {
-                DB_BOOK.active = true;
-        DB_BOOK.path = m.path || '';
-        DB_BOOK.key = '';
-                if (m.action !== 'annot') DB_BOOK.writable = (m.action === 'new');
+        if (m.action !== 'annot') {
+          // 打开/新建/保存到任何库都先清掉上一库的查询标注与手写标注，再重新查询。
+          dbMarksReset(false);
+          DB_BOOK.active = true;
+          DB_BOOK.path = m.path || '';
+          DB_BOOK.writable = (m.action === 'new');
+        }
         if (!DB_BOOK.writable && DB_BOOK.annotMode) { DB_BOOK.annotMode = false; }
         try { document.body.classList.toggle('annot-on', DB_BOOK.annotMode); } catch (eA) {}
         var ab = document.getElementById('btn_dbAnnot');
@@ -23136,11 +23188,15 @@ function boot() {
         if (m.action === 'annot') DB_BOOK.key = '';           else if (m.action === 'open') setStat(null, T('dbOpened').replace('{n}', String(m.n || 0)).replace('{name}', nm));
         else if (m.action === 'new') setStat(null, T('dbCreated').replace('{name}', nm));
         else setStat(null, T('dbSaved').replace('{n}', String(m.n || 0)).replace('{name}', nm));
+        try { paint(); } catch (eR) {}
         dbQuerySchedule();
       }
       return;
     }
     if (m.type === 'dbMarks') {
+      if (!DB_BOOK.active) return;
+      // 旧库查询慢回包：gen 不同就丢掉，绝不让上一本棋谱的文字留在新盘上。
+      if (m.gen != null && m.gen !== DB_BOOK.gen) return;
       DB_BOOK.marks = Array.isArray(m.marks) ? m.marks : [];
       try { paint(); } catch (eMarks) {}
       return;
