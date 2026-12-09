@@ -1533,28 +1533,42 @@ function layoutBoard() {
   drawCurve();
 }
 
-/* All keys are one non-wrapping row. The window floor is exactly that row: at the
-   minimum size the board column is as wide as the whole key row. Report a CSS-pixel
-   client width; the host adds the window frame and converts with the live DPI, so
-   the same proportions hold on low- and high-density screens. */
+/* All keys are one non-wrapping row. The window floor is that row plus a little
+   breathing room: at the minimum size the board column is as wide as the whole key
+   row, and nothing (board, axis labels, keys) may be clipped. The floor is derived
+   from the stage geometry instead of "innerWidth - column": when the column is
+   already pinned at min-content that shortcut under-reports and the window stops
+   too early, cutting the right edge of the board. */
 function reportMinWinWidth() {
   var foot = document.getElementById('boardFoot');
   var col = document.getElementById('boardCol');
   if (!foot || !col || document.body.classList.contains('rva')) return;
-  var colW = col.clientWidth;
-  if (!(colW > 0)) return;
   // #boardFoot is width:max-content, so its box is the natural one-row width no
   // matter how wide the window is (no clamping, no squeezed children).
   var need = Math.ceil(foot.getBoundingClientRect().width);
   if (!(need > 0)) return;
-  var chrome = (window.innerWidth || document.documentElement.clientWidth) - colW;
-  if (chrome < 0) chrome = 0;
-  // If the layout is already pinned at its minimum (column at min-content), the
-  // stage clips instead of shrinking the column: count that clipped width too, so
-  // the reported floor is never smaller than what is actually needed.
+  var inner = window.innerWidth || document.documentElement.clientWidth;
+  var PAD = 16;                       // keeps a small gap so nothing touches the edge
+  var minCss = 0;
   var stage = document.getElementById('stage');
-  var clip = stage ? Math.max(0, stage.scrollWidth - stage.clientWidth) : 0;
-  var minCss = Math.ceil(chrome + need + clip + 2);
+  if (stage) {
+    var ss = getComputedStyle(stage);
+    var padX = (parseFloat(ss.paddingLeft) || 0) + (parseFloat(ss.paddingRight) || 0);
+    var gap = parseFloat(ss.columnGap) || 0;
+    var content = stage.clientWidth - padX;   // room for the flex children
+    var fixed = 0, nOther = 0;
+    [].forEach.call(stage.children, function (c) {
+      if (c === col) return;
+      var s2 = getComputedStyle(c);
+      if (s2.display === 'none' || s2.position === 'absolute') return;
+      fixed += c.getBoundingClientRect().width; ++nOther;
+    });
+    // Everything outside the stage content box, plus the fixed siblings and the
+    // flex gaps around the column, plus the key row itself.
+    minCss = Math.ceil((inner - content) + fixed + gap * nOther + need + PAD);
+  } else {
+    minCss = Math.ceil(inner - col.clientWidth + need + PAD);
+  }
   if (minCss < 520) minCss = 520;
   if (minCss > 2400) minCss = 2400;
   if (Math.abs(minCss - (window.__minWinCssW || 0)) < 2) return;
@@ -1571,7 +1585,6 @@ function closeAiSidePop() {
   if (els.aiSidePop) els.aiSidePop.hidden = true;
   if (els.btn_aiside) els.btn_aiside.classList.remove('on');
 }
-// 弹窗互斥：移动棋谱弹窗与 AI 执子面板不同时停留，避免两个悬浮卡叠在棋盘上。
 function closeMovePops() {
   if (els.mirrorPop) els.mirrorPop.hidden = true;
   if (els.shiftPop) els.shiftPop.hidden = true;
@@ -1924,8 +1937,7 @@ function fitStoneNum(ctx, txt, px, r, weight) {
 }
 
 
-/* gen = 棋谱库会话号：每次选择/清除库都递增。宿主查询回包会带回 gen，
-   旧会话的 marks 即使晚到也不会盖到新库上（切库残留的根因）。 */
+
 var DB_BOOK = {active:false, path:'', file:'', marks:[], key:'', timer:0, seq:0, waitTimer:0,
   gen:0, rule:0, annotMode:false, writable:false, localMarks:{}, annotInp:null};
 function dbCoordNow() {
@@ -1936,8 +1948,7 @@ function dbCoordNow() {
         return x + ',' + (N - 1 - py);
   }).filter(Boolean).join(' ');
 }
-/* 棋盘上的规则选择只决定「新建库」的规则；已打开的库必须用库自己的规则查询，
-   否则规则 2 的库（如九天指南）在默认规则 0 下会一条汉字都查不到。 */
+
 function dbUiRule() {
   return (+S.rule === 0 || +S.rule === 1 || +S.rule === 2) ? +S.rule : 0;
 }
@@ -1947,7 +1958,7 @@ function dbRuleNow() {
 function dbNodeKey() {
   return dbCoordNow() + '|' + dbRuleNow();
 }
-/* 每一手都是独立节点：key 变了就立刻撤掉上一手的标注，再查当前节点。 */
+
 function dbQuerySchedule() {
   if (!DB_BOOK.active || typeof tellHost !== 'function') return;
   var key = dbNodeKey();
@@ -1974,7 +1985,7 @@ function dbBookTag(file) {
     el.textContent = ''; el.hidden = true;
   }
 }
-/* 只清棋盘上的库标注 / 本次手写标注，不动会话号与库名。 */
+
 function dbMarksReset(repaint) {
   DB_BOOK.marks = []; DB_BOOK.localMarks = {}; DB_BOOK.key = '';
   if (DB_BOOK.timer) { clearTimeout(DB_BOOK.timer); DB_BOOK.timer = 0; }
@@ -1987,7 +1998,7 @@ function dbMarksReset(repaint) {
   try { if (typeof dbAnnotBtnSync === 'function') dbAnnotBtnSync(); } catch (eS) {}
   if (repaint) { try { paint(); } catch (eP) {} }
 }
-/* 用户确认了一个库动作（新建/打开/保存/清除）：旧会话立刻作废，旧标注马上消失。 */
+
 function dbSessionBegin() {
   DB_BOOK.gen = (DB_BOOK.gen + 1) | 0;
   DB_BOOK.active = false; DB_BOOK.path = ''; DB_BOOK.writable = false;
@@ -2001,7 +2012,6 @@ function dbBookClearUi(quiet) {
 }
 
 function dbDrawBoardText(ctx, pad, gap) {
-  // 手数已变但新节点还没查回来：旧标注一律不画，避免串手残留。
   if (!DB_BOOK.active || DB_BOOK.key !== dbNodeKey()) return;
   var list = [], seen = {};
   if (DB_BOOK.marks && DB_BOOK.marks.length) {
@@ -3729,17 +3739,7 @@ async function aiAssistOnce() {
   if (S.coach && !G.over) refreshCoach().then(paint);
 }
 
-/* 落子音取自成熟围棋软件 Sabaki 的 5 段 pachi 音效（MIT License）。
-   Copyright (c) 2015 Yizhou Shen. 随机不重复播放，避免连下同一声音。
-   Permission is hereby granted, free of charge, to any person obtaining a copy
-   of this software and associated documentation files (the "Software"), to deal
-   in the Software without restriction, including without limitation the rights
-   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-   copies of the Software, and to permit persons to whom the Software is
-   furnished to do so, subject to the following conditions:
-   The above copyright notice and this permission notice shall be included in
-   all copies or substantial portions of the Software.
-   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. */
+
 var SFX = { ctx:null, noise:null, pachi:null, lastPachi:-1 };
 var SFX_PACHI_URI = [
   "data:audio/mpeg;base64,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",
@@ -6066,8 +6066,6 @@ function visUpdateCode() {
   visLayout();
 }
 
-// 视觉引擎现在会输出每颗棋子的手数：r.moves = [{x,y,c,n,conf}...]。
-// 有完整序号时直接按 n 复盘（真正还原对弈顺序）；否则退回黑白交替合成。
 function visMovesFromResult(r) {
   var raw = (r && r.moves) || [];
   if (!raw.length) return null;
@@ -11650,8 +11648,7 @@ function batchOnHost(d) {
     } else batchMsg(rvaT('bpSgfBad'));
   }
 }
-/* 训练器卡片常驻时 BATCH.open 可能是 false，但「代码」框仍可用；
-   剪贴板回执/全局粘贴必须按代码框是否打开判断，不能只看 BATCH.open。 */
+
 function batchUiOn() {
   var w = rvaEl('bpCodeWrap');
   return !!(BATCH.open || BATCH.codeOpen || (w && w.classList.contains('on')));
@@ -11700,8 +11697,6 @@ function batchCodeNewAfter(cb, noFocus) {
   return nb;
 }
 function batchSanitizeCode(raw, keepPartial) {
-      // 参考 banbu-gomoku 的宽容口径：中文输入法复制出来的常是全角代码。
-      // 先去 BOM / 全角字母数字 / 不间断空格，再做本项目的 a-o + 1..15 清洗。
       var s = String(raw == null ? '' : raw)
     .replace(/\uFEFF/g, '')
     .replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
@@ -11756,7 +11751,6 @@ function batchInsertCodeText(txt, quiet, noFocus, appendOnly) {
   if (!cb) cb = codeIn.lastElementChild;
   if (!cb) { cb = batchNewBlock(''); codeIn.appendChild(cb); }
   var ref = cb;
-  // 宿主自动推送（Win+V / 剪贴板监听）不覆盖当前正在编辑的块，另起一块追加。
   if (appendOnly && cb.textContent) {
     ref = cb;
   } else {
@@ -11773,7 +11767,6 @@ function batchInsertCodeText(txt, quiet, noFocus, appendOnly) {
 function batchPasteText(txt, quiet, noFocus, appendOnly) {
   var s = String(txt == null ? '' : txt);
   if (!s) return;
-  // 只对宿主自动推送去重：显式粘贴同一串两次要真的贴两次。
   if (appendOnly && s === BATCH.lastClipText && Date.now() - BATCH.lastClipAt < 900) return;
   batchInsertCodeText(s, quiet, noFocus, appendOnly);
 }
@@ -11876,7 +11869,6 @@ function rvaBatchInit() {
       if (!txt) return;
       batchPasteText(txt);
     });
-    // 右键菜单走宿主原生剪贴板，和主界面代码框同一条通道；Win+V 历史选中的条目也走它。
     codeIn.addEventListener('contextmenu', function (ev) {
       ev.preventDefault(); ev.stopPropagation();
       if (typeof visShowMenu !== 'function') return;
@@ -16775,10 +16767,9 @@ function initPanels() {
     if (pk) pk.addEventListener('click', function (e) {
       e.stopPropagation();
       var id = card.getAttribute('data-id');
-      // 「历史与批量」的 ✕ 永远是关闭：以前未固定时点它会变成「固定」，用户会觉得关不掉。
       if (id === 'hist') {
         delete CARD_PIN[id]; savePins();
-        HIST_GHOST_FIXED = false;               // 用户明确关掉后，不要因为后来有数据又自动弹出来
+        HIST_GHOST_FIXED = false;
         try { prefSet('histOptIn', false); } catch (eHO) {}
         try { document.body.classList.add('trainerNoHist'); } catch (eHL) {}
         var hv = cardVis(); hv.hist = 0; save();
@@ -22628,7 +22619,6 @@ function boot() {
     if (S.paused) { S.paused = false; save(); refreshUI(); maybeAi(); return; }
     aiAssistOnce();
   };
-  // 移动棋谱时收起「AI 执子」面板：用户点的是导航键，不该留着一个挡棋的悬浮弹窗。
   function navWithPopClose(fn) {
     return function () { closeAiSidePop(); return fn.apply(this, arguments); };
   }
@@ -22781,7 +22771,6 @@ function boot() {
       setStat(null, T('dbFailed').replace('{msg}', 'timeout'));
     }, 25000);
     tellHost({ type: 'dbPick', action: action, name: dbGameName(), coord: dbCoord(),
-               // 新建用棋盘当前规则；打开交给宿主按库内容自动识别；保存沿用库规则。
                rule: (action === 'new' ? dbUiRule() : dbRuleNow()) });
   }
   if (els.btn_dbSave) els.btn_dbSave.onclick = function () { dbPick('save'); };
@@ -23037,7 +23026,6 @@ function boot() {
     els.btn_aiside.onclick = function (e) {
       e.stopPropagation();
       if (els.aiSidePop) {
-        // 打开「AI 执子」只是展开面板，不代替用户选边：绝不自动打开 AI 执黑。
         var open = els.aiSidePop.hidden;
         if (open) closeMovePops();
         els.aiSidePop.hidden = !open;
@@ -23344,7 +23332,6 @@ function boot() {
     }
         if (m.type === 'dbPicked') {
       if (!m.ok) return;
-      // 用户已确认文件：旧库的标注立刻作废；后续所有查询/回执都带新 gen。
       dbSessionBegin();
       tellHost({ engine: 1, op: 'db', id: Date.now() & 0x7fffffff,
         q: { action: m.action, path: m.path, name: m.name, coord: m.coord,
@@ -23353,24 +23340,19 @@ function boot() {
       return;
     }
     if (m.type === 'dbResult') {
-      // 迟到的旧会话回执不能改新库状态（开库慢时尤其容易撞上）。
       if (m.gen != null && m.gen !== DB_BOOK.gen) return;
       if (DB_BOOK.waitTimer) { clearTimeout(DB_BOOK.waitTimer); DB_BOOK.waitTimer = 0; }
       var nm = m.name || '';
       if (!m.ok) {
         setStat(null, T('dbFailed').replace('{msg}', m.msg || 'error'));
       } else {
-        // 宿主在打开库时会探测库内记录真实使用的规则（0/1/2），回执带回来。
         if (m.rule === 0 || m.rule === 1 || m.rule === 2) DB_BOOK.rule = m.rule;
         if (m.action !== 'annot') {
-          // 打开/新建/保存到任何库都先清掉上一库的查询标注与手写标注，再重新查询。
           dbMarksReset(false);
           DB_BOOK.active = true;
           DB_BOOK.path = m.path || '';
-          // 打开的库同样可以再次标注（每一手独立写入），不再限于新建库。
           DB_BOOK.writable = (m.action === 'new' || m.action === 'open');
         } else {
-          // 已经写进库了，本地临时标注交给查询结果来显示，避免重复。
           DB_BOOK.localMarks = {};
         }
         if (!DB_BOOK.writable && DB_BOOK.annotMode) { DB_BOOK.annotMode = false; }
@@ -23389,7 +23371,6 @@ function boot() {
     }
     if (m.type === 'dbMarks') {
       if (!DB_BOOK.active) return;
-      // 旧库查询慢回包：gen 不同就丢掉，绝不让上一本棋谱的文字留在新盘上。
       if (m.gen != null && m.gen !== DB_BOOK.gen) return;
       DB_BOOK.marks = Array.isArray(m.marks) ? m.marks : [];
       try { paint(); } catch (eMarks) {}
