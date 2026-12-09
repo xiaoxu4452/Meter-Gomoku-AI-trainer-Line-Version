@@ -568,6 +568,7 @@ static const UINT_PTR kMainTimerSysMem = 9;
 static const UINT_PTR kMainTimerRevealFallback = 17;   static const UINT_PTR kMainTimerRetryCtl = 33;         static const UINT_PTR kMainTimerClipWatch = 34;        static const UINT kSysMemIntervalMs = 3000;
 static int g_mainReloads = 0;                    
 static int g_mainCtrlRebuilds = 0;               
+static std::atomic<int> g_dynMinCssW{0};          // page-reported floor: board column + one button row; 0 = use the static default
 static std::wstring UiFile();
 
 static std::string JKey(const char* name) {
@@ -4659,7 +4660,29 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
 
-                if (s.find("\"painted\"") != std::string::npos) {
+                if (s.find("\"minWinW\"") != std::string::npos) {
+      // Dynamic window floor from the UI: board column width + one full button
+      // row. Converted with the live window DPI on every WM_GETMINMAXINFO, so
+      // low/high-density screens keep the same visual proportions.
+      int w = JsonIntAfter(s, "\"w\":");
+      if (w >= 520 && w <= 2400) {
+        g_dynMinCssW.store(w);
+        LogMsg("[ui] dynamic min width " + std::to_string(w) + " css px");
+        if (g_hwnd && IsWindow(g_hwnd)) {
+          RECT cr = {}; GetClientRect(g_hwnd, &cr);
+          int minPx = GbPx(g_hwnd, w);
+          if (cr.right - cr.left < minPx) {
+            RECT wr = {}; GetWindowRect(g_hwnd, &wr);
+            int delta = minPx - (cr.right - cr.left);
+            SetWindowPos(g_hwnd, nullptr, 0, 0, (wr.right - wr.left) + delta,
+                         wr.bottom - wr.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+          }
+        }
+      }
+      return S_OK;
+    }
+
+    if (s.find("\"painted\"") != std::string::npos) {
       if (!g_mainPageShown) {
                 if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerRevealFallback, 1200, nullptr);
         LogBoot("UI FIRST FRAME");
@@ -9787,8 +9810,9 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       break;
     case WM_GETMINMAXINFO: {
       MINMAXINFO* mm = (MINMAXINFO*)l;
-      
-      int mw = GbPx(h, kMainMinCssW), mh = GbPx(h, kMainMinCssH);
+      int dyn = g_dynMinCssW.load();
+      int cssW = dyn > 0 ? dyn : kMainMinCssW;
+      int mw = GbPx(h, cssW), mh = GbPx(h, kMainMinCssH);
       GbClampToWorkArea(h, mw, mh);
       mm->ptMinTrackSize.x = mw;
       mm->ptMinTrackSize.y = mh;
@@ -9937,7 +9961,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
   }
   
   {
-    int mw = GbPx(nullptr, kMainMinCssW), mh = GbPx(nullptr, kMainMinCssH);
+    int dyn = g_dynMinCssW.load();
+    int mw = GbPx(nullptr, dyn > 0 ? dyn : kMainMinCssW), mh = GbPx(nullptr, kMainMinCssH);
     GbClampToWorkArea(nullptr, mw, mh);
     if (w < mw) w = mw;
     if (h < mh) h = mh;

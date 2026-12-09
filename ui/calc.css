@@ -252,11 +252,17 @@ body.rva .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 
 #boardFoot{flex:0 0 auto}
 
-#boardBtns{
-  display:flex; align-items:center; justify-content:center; gap:.42rem; flex-wrap:wrap;
-  flex:0 1 auto; min-width:0;
+/* Two atomic halves. Each group never wraps internally, so a narrow footer can
+   only split into two whole rows - never leave one key alone on the next row. */
+#boardFoot .foot-early, #boardFoot .foot-primary{
+  display:flex; align-items:center; justify-content:center; gap:.2rem;
+  flex:0 0 auto; min-width:0; flex-wrap:nowrap;
 }
 #boardBtns[hidden]{display:none}
+
+/* Trainer only: when the board column cannot hold one full row, stack the two
+   halves in reverse so 重新开始 → AI 执子 stays on the upper row. */
+body:not(.rva) #boardFoot.bf-two{flex-direction:column-reverse; row-gap:.24rem}
 
 #turnPillRow{display:flex; align-items:flex-start; gap:.4rem; margin-top:.34rem}
 
@@ -370,13 +376,6 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 #boardFoot > #shiftPop .sp-ttl,
 #boardFoot > #mirrorPop .sp-ttl{white-space:nowrap}
 
-
-#boardFoot.bf-two{row-gap:.28rem}
-#boardFoot.bf-two > .bf-l,
-#boardFoot.bf-two > .bf-r,
-#boardFoot.bf-two > #boardBtns{display:contents}
-#boardFoot.bf-two > #boardBtns[hidden]{display:none}
-#boardFoot .bf-brk{flex:0 0 100%; width:100%; height:0; margin:0; padding:0; border:0}
 
 .bgroup{display:inline-flex; align-items:center; gap:.25rem;
   padding:.18rem .5rem; border-radius:10px;

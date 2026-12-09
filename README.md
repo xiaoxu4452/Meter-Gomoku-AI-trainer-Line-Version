@@ -277,6 +277,15 @@ One click replaces the button area with the six thresholds; the statistics row f
 
 ## 8. What's new
 
+### 4.56 (maintenance)
+
+| Area | Change |
+|---|---|
+| **Review app opens again** | The standalone review build now injects the UI decryption key at compile time, exactly like the trainer. A build without it silently showed a "UI resources missing" page even though `ui.pak` was present; both build scripts now verify the key is embedded before publishing and restore the placeholder header afterwards. |
+| **Footer never leaves an orphan key** | The buttons are two atomic halves (live analysis + move navigation, and restart / save / layout / AI side). A narrow board column wraps the two halves instead of dropping a single key onto a third row; a wide column keeps the original single row. |
+| **Dynamic window floor** | The minimum window width is reported by the UI (board column + one full button row) and converted with the live window DPI, so low- and high-density screens keep the same proportions instead of using a fixed CSS constant. |
+| **Cleaner UI code** | Dead footer-measuring helpers and stale `.bf-two` / `.bf-brk` rules were removed; layout is decided by one width comparison with no latch, so widening restores one row immediately. |
+
 ### 4.54.2
 
 | Area | Change |

@@ -1515,7 +1515,7 @@ var BOARD_MIN_DPR = 2;
 function boardDpr() { return Math.max(BOARD_MIN_DPR, window.devicePixelRatio || 1); }
 
 function layoutBoard() {
-    try { layoutFootRows(); } catch (eFL) {}
+  syncFootRows();
   var box = els.boardWrap.getBoundingClientRect();
 
   var pad = 4;
@@ -1533,68 +1533,51 @@ function layoutBoard() {
   drawCurve();
 }
 
-var _footSig = '';
-function footIsHidden(el) {
-  if (!el) return true;
-  if (el.hidden) return true;
-  var cs = getComputedStyle(el);
-  return cs.display === 'none' || cs.visibility === 'hidden';
-}
-// Floating popups (AI side / shift / mirror) are position:absolute. They must never
-// be counted as footer flex items: doing so used to split the button row into two
-// lines and resize the board whenever one of them was opened (visible jitter).
-function footOutOfFlow(el) {
-  if (!el) return true;
-  var cs = getComputedStyle(el);
-  return cs.position === 'absolute' || cs.position === 'fixed';
-}
-function footNeedWidth(foot) {
+/* Split the footer only when the board column is narrower than the natural one-row
+   button run. No latch/hysteresis: the test is a pure width comparison, so widening
+   restores one row immediately. Popups are absolute and never counted. */
+function footRowNeed(foot) {
   var cs = getComputedStyle(foot);
-  var gap = parseFloat(cs.columnGap) || 0;
-  var need = 0, n = 0;
+  var gap = parseFloat(cs.columnGap) || 0, need = 0, n = 0;
   [].forEach.call(foot.children, function (c) {
-    if (c.classList.contains('bf-brk') || footIsHidden(c) || footOutOfFlow(c)) return;
-    if (c.id === 'boardBtns' || c.classList.contains('bf-l') || c.classList.contains('bf-r')) {
-      var g = parseFloat(getComputedStyle(c).columnGap) || 0, w = 0, m = 0;
-      [].forEach.call(c.children, function (ch) {
-        if (footIsHidden(ch) || footOutOfFlow(ch)) return;
-        w += ch.getBoundingClientRect().width;
-        ++m;
-      });
-      need += w + g * Math.max(0, m - 1);
-    } else {
-      need += c.getBoundingClientRect().width;
-    }
-    ++n;
+    if (!c.classList.contains('foot-early') && c.id !== 'boardBtns') return;
+    if (c.hidden) return;
+    var s = getComputedStyle(c);
+    if (s.display === 'none') return;
+    // Margins count in flex line breaking but not in getBoundingClientRect().
+    need += c.getBoundingClientRect().width +
+            (parseFloat(s.marginLeft) || 0) + (parseFloat(s.marginRight) || 0); ++n;
   });
   return need + gap * Math.max(0, n - 1);
 }
-function footLeaves(foot) {  var out = [];
-  [].forEach.call(foot.children, function (c) {
-    if (c.classList.contains('bf-brk') || footIsHidden(c) || footOutOfFlow(c)) return;
-    if (c.id === 'boardBtns' || c.classList.contains('bf-l') || c.classList.contains('bf-r')) {
-      [].forEach.call(c.children, function (g) {
-        if (!footIsHidden(g) && !footOutOfFlow(g)) out.push(g);
-      });
-    } else {
-      out.push(c);
-    }
-  });
-  return out;
-}
-/* 4.56: the JS-forced two-row layout is gone. It inserted a .bf-brk marker and
-   latched with hysteresis, so a narrow window stuck on two rows and never came
-   back even after widening — and re-laying-out on every popup toggle made the
-   board jitter. The footer now uses native CSS flex-wrap: it naturally returns
-   to one row as soon as there is room, and absolute popups never affect it.
-   Keep this function as a no-op cleanup so any stale marker from an older build
-   is removed on the next layout pass. */
-function layoutFootRows(force) {
+function syncFootRows() {
   var foot = document.getElementById('boardFoot');
-  if (!foot) return;
-  var brk = foot.querySelector('.bf-brk');
-  if (brk && brk.parentNode) brk.parentNode.removeChild(brk);
-  if (foot.classList.contains('bf-two')) foot.classList.remove('bf-two');
+  if (!foot || document.body.classList.contains('rva')) return;
+  var avail = foot.clientWidth;
+  if (!(avail > 0)) return;
+  var need = footRowNeed(foot);
+  // Small lead-in so a single key never ends up alone on the next row.
+  foot.classList.toggle('bf-two', need > avail + 8);
+  reportMinWinWidth(foot, need);
+}
+/* The window floor is the board column plus the full one-row button run: once
+   the board column is only as wide as the buttons, shrinking must stop. Report
+   a CSS-pixel floor to the host; it converts with the window DPI so the same
+   visual proportions hold on low- and high-density screens. */
+function reportMinWinWidth(foot, need) {
+  var col = document.getElementById('boardCol');
+  if (!col) return;
+  var colW = col.clientWidth;
+  if (!(colW > 0)) return;
+  var chrome = (window.innerWidth || document.documentElement.clientWidth) - colW;
+  var minCss = Math.ceil(chrome + need + 12);
+  if (minCss < 520) minCss = 520;
+  if (minCss > 2400) minCss = 2400;
+  if (Math.abs(minCss - (window.__minWinCssW || 0)) < 4) return;
+  window.__minWinCssW = minCss;
+  try {
+    window.chrome.webview.postMessage({ type: 'minWinW', w: minCss });
+  } catch (e) {}
 }
 var _footObs = null;
 function closeAiSidePop() {
@@ -1607,9 +1590,8 @@ function closeMovePops() {
   if (els.shiftPop) els.shiftPop.hidden = true;
 }
 function syncFootPops() {
-  // The popups float above the button row (same idea as the review window) and are
-  // position:absolute, so opening them must not re-measure or re-lay-out the footer.
-  // A forced layoutFootRows() here made the board jump on every toggle.
+  // The popups float above the button row and are position:absolute, so opening
+  // them must not re-measure or re-lay-out the footer (that used to jitter the board).
   var foot = document.getElementById('boardFoot');
   if (!foot) return;
   foot.classList.remove('pop-ai', 'pop-shift', 'pop-mirror');

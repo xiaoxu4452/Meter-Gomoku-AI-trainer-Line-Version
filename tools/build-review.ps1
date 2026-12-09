@@ -37,30 +37,51 @@ try {
 } finally { Pop-Location }
 Write-Host '[review] resources built'
 
-# 2) compile (reuse the original engine sources unchanged)
-$OPT = @('/O2','/Oi','/Ot','/Ob3','/GL','/Gy','/Gw','/Zc:inline')
-& $CL /nologo /c @OPT /MT /EHsc /std:c++17 /utf-8 /DUNICODE /D_UNICODE /DNDEBUG /DGB_REVIEW_APP `
-  "/I$W2\include" "/Fo$OBJ\host.obj" "$SRC\host.cpp"
-if ($LASTEXITCODE -ne 0) { throw 'host.cpp compile failed' }
+# 1b) inject UI key before compiling (same single source of truth as the packer).
+#     Without this the review exe gets an empty key, cannot decrypt ui.pak, and shows
+#     the "界面资源缺失" diagnostic page even though the pak file is present.
+$H = Join-Path $SRC 'ui_crypto.h'
+$KEY = (Get-Content -Raw (Join-Path $ROOT 'tools\ui-key.json') | ConvertFrom-Json).key
+if (-not $KEY -or $KEY.Length -ne 32) { throw 'tools/ui-key.json missing or invalid (expected 32 chars)' }
+$origHeader = [System.IO.File]::ReadAllText($H)
+if (-not $origHeader.Contains('GB_CALC_UI_KEY = ""')) { throw 'ui_crypto.h placeholder missing; key injection refused' }
+$utf8Bom = New-Object System.Text.UTF8Encoding $true
+[System.IO.File]::WriteAllText($H, $origHeader.Replace('GB_CALC_UI_KEY = ""', "GB_CALC_UI_KEY = `"$KEY`""), $utf8Bom)
+Write-Host '[key] injected 32 chars'
+try {
+  # 2) compile (reuse the original engine sources unchanged)
+  $OPT = @('/O2','/Oi','/Ot','/Ob3','/GL','/Gy','/Gw','/Zc:inline')
+  & $CL /nologo /c @OPT /MT /EHsc /std:c++17 /utf-8 /DUNICODE /D_UNICODE /DNDEBUG /DGB_REVIEW_APP `
+    "/I$W2\include" "/Fo$OBJ\host.obj" "$SRC\host.cpp"
+  if ($LASTEXITCODE -ne 0) { throw 'host.cpp compile failed' }
 
-& $CL /nologo /c @OPT /MT /EHsc /std:c++17 /utf-8 /DUNICODE /D_UNICODE /DNDEBUG `
-  "/Fo$OBJ\engine_host.obj" "$SRC\engine_host.cpp"
-if ($LASTEXITCODE -ne 0) { throw 'engine_host.cpp compile failed' }
-Write-Host '[review] compiled'
+  & $CL /nologo /c @OPT /MT /EHsc /std:c++17 /utf-8 /DUNICODE /D_UNICODE /DNDEBUG `
+    "/Fo$OBJ\engine_host.obj" "$SRC\engine_host.cpp"
+  if ($LASTEXITCODE -ne 0) { throw 'engine_host.cpp compile failed' }
+  Write-Host '[review] compiled'
 
-# 3) link
-& $LK /nologo /SUBSYSTEM:WINDOWS /MANIFEST:NO /LTCG /OPT:REF /OPT:ICF /MACHINE:X64 `
-  /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA `
-  "$W2\x64\WebView2LoaderStatic.lib" `
-  "/OUT:$EXE" "$OBJ\host.obj" "$OBJ\engine_host.obj" "$OBJ\icon.res" `
-  user32.lib gdi32.lib ole32.lib oleaut32.lib uuid.lib shell32.lib shlwapi.lib `
-  ws2_32.lib advapi32.lib comctl32.lib comdlg32.lib gdiplus.lib dwmapi.lib winmm.lib
-if ($LASTEXITCODE -ne 0) { throw 'link failed' }
-Get-Item $EXE | Select-Object FullName, Length, LastWriteTime | Format-List
+  # 3) link
+  & $LK /nologo /SUBSYSTEM:WINDOWS /MANIFEST:NO /LTCG /OPT:REF /OPT:ICF /MACHINE:X64 `
+    /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA `
+    "$W2\x64\WebView2LoaderStatic.lib" `
+    "/OUT:$EXE" "$OBJ\host.obj" "$OBJ\engine_host.obj" "$OBJ\icon.res" `
+    user32.lib gdi32.lib ole32.lib oleaut32.lib uuid.lib shell32.lib shlwapi.lib `
+    ws2_32.lib advapi32.lib comctl32.lib comdlg32.lib gdiplus.lib dwmapi.lib winmm.lib
+  if ($LASTEXITCODE -ne 0) { throw 'link failed' }
+  # Fail the build instead of shipping an exe that shows the "界面资源缺失" page.
+  if (-not [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($EXE)).Contains($KEY)) {
+    throw 'UI key not embedded in exe - refusing to publish a build that cannot open ui.pak'
+  }
+  Write-Host '[key] verified in exe'
+  Get-Item $EXE | Select-Object FullName, Length, LastWriteTime | Format-List
 
-# 4) encrypt + pack UI (ui.pak with the same key as ui_crypto.h)
-& $NODE "$ROOT\tools\encrypt-connect-ui.js" --out (Join-Path $PUB 'calc')
-if ($LASTEXITCODE -ne 0) { throw 'ui.pak pack failed' }
+  # 4) encrypt + pack UI (ui.pak with the same key as ui_crypto.h)
+  & $NODE "$ROOT\tools\encrypt-connect-ui.js" --out (Join-Path $PUB 'calc')
+  if ($LASTEXITCODE -ne 0) { throw 'ui.pak pack failed' }
+} finally {
+  [System.IO.File]::WriteAllText($H, $origHeader, $utf8Bom)
+  Write-Host '[key] header restored'
+}
 
 # 5) opening book: publish next to the UI (the installer includes calc recursively)
 $bookSrc = Join-Path $ROOT 'desktop-connect\ui\book'
