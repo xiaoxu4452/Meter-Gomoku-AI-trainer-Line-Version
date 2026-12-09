@@ -1548,7 +1548,7 @@ function reportMinWinWidth() {
   var need = Math.ceil(foot.getBoundingClientRect().width);
   if (!(need > 0)) return;
   var inner = window.innerWidth || document.documentElement.clientWidth;
-  var PAD = 16;                       // keeps a small gap so nothing touches the edge
+  var PAD = 0;                        // board column == key row exactly (frame + rounding covered by the host)
   var minCss = 0;
   var stage = document.getElementById('stage');
   if (stage) {

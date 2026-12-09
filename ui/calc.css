@@ -246,11 +246,11 @@ body.rva .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 /* max-content keeps the row at its natural width even inside a narrower column, so
    its measured width is the true one-row width the window floor is derived from. */
 #boardFoot{display:flex; align-items:center; justify-content:center; gap:.2rem .3rem;
-           flex-wrap:nowrap; width:max-content; max-width:none;
+           flex-wrap:nowrap; width:max-content; max-width:none; flex:0 0 auto;
            margin-left:auto; margin-right:auto;
            min-width:0; overflow-x:visible; position:relative}
 #boardFoot .bf-side{display:flex; align-items:center; gap:.4rem; flex:0 0 auto; min-width:0;
-                    flex-wrap:wrap; justify-content:center}
+                    flex-wrap:nowrap; justify-content:center}
 #boardFoot .bf-l{justify-content:flex-start}
 #boardFoot .bf-r{justify-content:flex-end}
 #boardFoot .btn{padding:.16rem .5rem; font-size:.86rem}
@@ -259,10 +259,8 @@ body.rva .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 #btn_nums.numOn{color:#3fb3f0; border-color:rgba(63,179,240,.55)}
 #btn_nums.numOff{color:#2f6f9f}
 
-#boardFoot{flex:0 0 auto}
-
-/* All keys stay on one row. The host window floor is set to this row's width,
-   so a narrow column can never force a wrap - it simply stops the window. */
+/* Keys never wrap: the host stops the window at this row's width, so there is no
+   second line to fall back to. */
 #boardBtns{
   display:flex; align-items:center; justify-content:center; gap:.42rem; flex-wrap:nowrap;
   flex:0 0 auto; min-width:0;
@@ -2664,14 +2662,18 @@ body.setwin .sp-page-fill #colorPop .cp-body::-webkit-scrollbar-thumb{background
 
 /* 4.55 small-window fit: board stays inside the viewport, side panels scale to 85%,
    and the AI-side / board-move popups wrap instead of being squeezed out of shape. */
+/* Compact layout is driven by the class alone (JS toggles it below 980 px), not by a
+   media query: with the query the 80% width could apply to a window that was actually
+   wide (different CSS-vs-window widths), so narrow looked full-size and wide looked
+   shrunk. Class on = narrow = 80%, class off = wide = full width. */
+body.compactDock .dock.has{
+  flex-basis:calc(var(--dock-w,324px) * .8);
+  width:calc(var(--dock-w,324px) * .8);
+}
 @media (max-width:979px){
   /* Keep the invariant in compact mode too: the board column is never narrower
      than the one-row key footer, so keys cannot spill out of the board area. */
   body.compactDock #boardCol{min-width:min-content}
-  body.compactDock .dock.has{
-    flex-basis:calc(var(--dock-w,324px) * .85);
-    width:calc(var(--dock-w,324px) * .85);
-  }
   #board{max-width:100%; max-height:100%}
   #boardFoot > #aiSidePop,
   #boardFoot > #shiftPop,
