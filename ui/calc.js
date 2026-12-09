@@ -16586,7 +16586,10 @@ function ingestExternal(text) {
 var LAY_KEY = 'gbcalc.layout.v7';
 function layKey() { return 'gbcalc.layout.v8'; }
 
-var COMPACT_W = 980;    var LAY_SIDE = 'L';
+// Two 324 px docks + the board column + the key row only fit side by side above
+// roughly 1240 CSS px. Below that the cards merge into one dock (compact), which is
+// what keeps the board at least as wide as its button row at every window size.
+var COMPACT_W = 1240;    var LAY_SIDE = 'L';
 function isCompactLayout() {
   if (SET_MODE || LINK_MODE || RV_MODE || VIS_MODE) return false;
   return (window.innerWidth || document.documentElement.clientWidth || 0) < COMPACT_W;
