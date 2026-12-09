@@ -191,7 +191,12 @@ button[hidden]{display:none !important}
 /* fixed px width: maximising the window must not grow the cards (font size / board scale only) */
 .dock.has{flex:0 0 var(--dock-w,272px); width:var(--dock-w,272px); min-width:0; max-width:none}
 
-#boardCol{flex:1 1 auto; display:flex; flex-direction:column; gap:.25rem; min-width:378px; min-height:0; overflow:hidden; position:relative}
+/* The column can never get narrower than its widest non-wrapping child, i.e. the
+   button row. So the board is always at least as wide as the keys below it and the
+   row can never spill outside the board area. (min-content, not max(378px,...):
+   Chromium drops min-content inside max(), which silently disabled the floor.) */
+#boardCol{flex:1 1 auto; display:flex; flex-direction:column; gap:.25rem;
+          min-width:min-content; min-height:0; overflow:hidden; position:relative}
 
 *::-webkit-scrollbar{width:8px; height:8px}
 *::-webkit-scrollbar-thumb{background:var(--border); border-radius:4px}
@@ -238,8 +243,12 @@ body.rva .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 }
 #board{display:block; border-radius:6px; touch-action:none}
 
+/* max-content keeps the row at its natural width even inside a narrower column, so
+   its measured width is the true one-row width the window floor is derived from. */
 #boardFoot{display:flex; align-items:center; justify-content:center; gap:.2rem .3rem;
-           flex-wrap:nowrap; min-width:0; overflow-x:visible; position:relative}
+           flex-wrap:nowrap; width:max-content; max-width:none;
+           margin-left:auto; margin-right:auto;
+           min-width:0; overflow-x:visible; position:relative}
 #boardFoot .bf-side{display:flex; align-items:center; gap:.4rem; flex:0 0 auto; min-width:0;
                     flex-wrap:wrap; justify-content:center}
 #boardFoot .bf-l{justify-content:flex-start}
@@ -2658,7 +2667,9 @@ body.setwin .sp-page-fill #colorPop .cp-body::-webkit-scrollbar-thumb{background
 /* 4.55 small-window fit: board stays inside the viewport, side panels scale to 85%,
    and the AI-side / board-move popups wrap instead of being squeezed out of shape. */
 @media (max-width:979px){
-  body.compactDock #boardCol{min-width:0}
+  /* Keep the invariant in compact mode too: the board column is never narrower
+     than the one-row key footer, so keys cannot spill out of the board area. */
+  body.compactDock #boardCol{min-width:min-content}
   body.compactDock .dock.has{
     flex-basis:calc(var(--dock-w,324px) * .85);
     width:calc(var(--dock-w,324px) * .85);

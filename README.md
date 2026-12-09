@@ -282,8 +282,8 @@ One click replaces the button area with the six thresholds; the statistics row f
 | Area | Change |
 |---|---|
 | **Review app opens again** | The standalone review build now injects the UI decryption key at compile time, exactly like the trainer. A build without it silently showed a "UI resources missing" page even though `ui.pak` was present; both build scripts now verify the key is embedded before publishing and restore the placeholder header afterwards. |
-| **Footer stays one row** | All buttons stay on a single non-wrapping row. The minimum window width is now exactly the board column plus that full key row, so shrinking stops at the point where the board is only as wide as its buttons - no orphan key, no two-row state. |
-| **Dynamic window floor** | The minimum window width is reported by the UI (board column + one full button row) and converted with the live window DPI, so low- and high-density screens keep the same proportions instead of using a fixed CSS constant. |
+| **Footer stays one row** | All buttons stay on a single non-wrapping row, and the board column may never be narrower than that row (`min-width:min-content`), so keys can no longer spill out of the board area. Shrinking stops exactly when the board is as wide as its buttons. |
+| **Dynamic window floor** | The UI reports the client-width floor (button row + surrounding chrome, plus any stage clipping) and the host adds the window frame before applying `ptMinTrackSize`, so the client area really matches the row. DPI is re-read live, so low- and high-density screens keep the same proportions. |
 | **Cleaner UI code** | Dead footer-measuring helpers and stale `.bf-two` / `.bf-brk` rules were removed; the host floor is posted from the page and converted at the live window DPI. |
 
 ### 4.54.2

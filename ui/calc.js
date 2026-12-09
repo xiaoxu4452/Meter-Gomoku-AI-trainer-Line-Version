@@ -1533,34 +1533,31 @@ function layoutBoard() {
   drawCurve();
 }
 
-/* All keys are one non-wrapping row. The minimum window width is exactly that
-   row: board-column width == full key-row width, no two-row state anywhere.
-   Report a CSS-pixel floor; the host converts with the live window DPI so the
-   same visual proportions hold on low- and high-density screens. */
+/* All keys are one non-wrapping row. The window floor is exactly that row: at the
+   minimum size the board column is as wide as the whole key row. Report a CSS-pixel
+   client width; the host adds the window frame and converts with the live DPI, so
+   the same proportions hold on low- and high-density screens. */
 function reportMinWinWidth() {
   var foot = document.getElementById('boardFoot');
   var col = document.getElementById('boardCol');
   if (!foot || !col || document.body.classList.contains('rva')) return;
   var colW = col.clientWidth;
   if (!(colW > 0)) return;
-  // Sum the in-flow children (ignores absolutely positioned popups). Each child
-  // is itself non-wrapping, so this is the natural one-row width at any window
-  // size - unlike scrollWidth, which grows with a wide container.
-  var gap = parseFloat(getComputedStyle(foot).columnGap) || 0, need = 0, n = 0;
-  [].forEach.call(foot.children, function (c) {
-    if (c.hidden) return;
-    var s = getComputedStyle(c);
-    if (s.display === 'none' || s.position === 'absolute' || s.position === 'fixed') return;
-    need += c.getBoundingClientRect().width +
-            (parseFloat(s.marginLeft) || 0) + (parseFloat(s.marginRight) || 0); ++n;
-  });
+  // #boardFoot is width:max-content, so its box is the natural one-row width no
+  // matter how wide the window is (no clamping, no squeezed children).
+  var need = Math.ceil(foot.getBoundingClientRect().width);
   if (!(need > 0)) return;
-  need += gap * Math.max(0, n - 1);
   var chrome = (window.innerWidth || document.documentElement.clientWidth) - colW;
-  var minCss = Math.ceil(chrome + need + 8);
+  if (chrome < 0) chrome = 0;
+  // If the layout is already pinned at its minimum (column at min-content), the
+  // stage clips instead of shrinking the column: count that clipped width too, so
+  // the reported floor is never smaller than what is actually needed.
+  var stage = document.getElementById('stage');
+  var clip = stage ? Math.max(0, stage.scrollWidth - stage.clientWidth) : 0;
+  var minCss = Math.ceil(chrome + need + clip + 2);
   if (minCss < 520) minCss = 520;
   if (minCss > 2400) minCss = 2400;
-  if (Math.abs(minCss - (window.__minWinCssW || 0)) < 4) return;
+  if (Math.abs(minCss - (window.__minWinCssW || 0)) < 2) return;
   // Only latch after a successful post: during early boot chrome.webview may not
   // exist yet, and caching then would suppress every later retry (min floor stuck).
   try {

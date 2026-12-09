@@ -1905,6 +1905,18 @@ static int GbDpiFor(HWND h) {
 
 static int GbPx(HWND h, int css) { return MulDiv(css, GbDpiFor(h), 96); }
 
+// Window frame (non-client area) in device pixels. The UI reports a floor for the
+// CLIENT width, while ptMinTrackSize / SetWindowPos take the whole window: without
+// adding the frame back the client ends up narrower than the button row and the
+// keys get clipped on both sides instead of the window stopping.
+static int GbFrameW(HWND h) {
+  if (!h || !IsWindow(h)) return 0;
+  RECT wr = {}, cr = {};
+  if (!GetWindowRect(h, &wr) || !GetClientRect(h, &cr)) return 0;
+  int d = (wr.right - wr.left) - (cr.right - cr.left);
+  return d > 0 ? d : 0;
+}
+
 static void GbClampToWorkArea(HWND h, int& w, int& ht) {
   RECT wa = { 0, 0, 0, 0 };
   if (h) {
@@ -4673,6 +4685,7 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
           int minPx = GbPx(g_hwnd, w);
           if (cr.right - cr.left < minPx) {
             RECT wr = {}; GetWindowRect(g_hwnd, &wr);
+            // Window width already contains the frame; the delta is client-only.
             int delta = minPx - (cr.right - cr.left);
             SetWindowPos(g_hwnd, nullptr, 0, 0, (wr.right - wr.left) + delta,
                          wr.bottom - wr.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -9812,7 +9825,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       MINMAXINFO* mm = (MINMAXINFO*)l;
       int dyn = g_dynMinCssW.load();
       int cssW = dyn > 0 ? dyn : kMainMinCssW;
-      int mw = GbPx(h, cssW), mh = GbPx(h, kMainMinCssH);
+      int mw = GbPx(h, cssW) + GbFrameW(h), mh = GbPx(h, kMainMinCssH);
       GbClampToWorkArea(h, mw, mh);
       mm->ptMinTrackSize.x = mw;
       mm->ptMinTrackSize.y = mh;
@@ -9974,6 +9987,21 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
                            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                            x, y, w, h, nullptr, nullptr, hInst, nullptr);
   if (!g_hwnd) { LogMsg("[boot] CreateWindowEx failed"); return 1; }
+  {
+    // The saved/pre-set size is a window size; grow it if its CLIENT area cannot
+    // hold the UI floor (board column == full key row), otherwise the keys would
+    // overflow the board column right after the first paint.
+    int dynW = g_dynMinCssW.load();
+    int minClient = GbPx(g_hwnd, dynW > 0 ? dynW : kMainMinCssW);
+    RECT cr = {}; GetClientRect(g_hwnd, &cr);
+    if (cr.right - cr.left < minClient) {
+      RECT wr = {}; GetWindowRect(g_hwnd, &wr);
+      SetWindowPos(g_hwnd, nullptr, 0, 0,
+                   (wr.right - wr.left) + (minClient - (cr.right - cr.left)),
+                   wr.bottom - wr.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+      LogMsg("[boot] window widened to client floor " + std::to_string(minClient) + " px");
+    }
+  }
   ApplyDarkTitleBar(g_hwnd, g_uiDark);
       DisableDwmTransitions(g_hwnd);
   ShowWindow(g_hwnd, maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
