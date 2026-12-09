@@ -239,7 +239,7 @@ body.rva .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 #board{display:block; border-radius:6px; touch-action:none}
 
 #boardFoot{display:flex; align-items:center; justify-content:center; gap:.2rem .3rem;
-           flex-wrap:wrap; min-width:0; overflow-x:visible; position:relative}
+           flex-wrap:nowrap; min-width:0; overflow-x:visible; position:relative}
 #boardFoot .bf-side{display:flex; align-items:center; gap:.4rem; flex:0 0 auto; min-width:0;
                     flex-wrap:wrap; justify-content:center}
 #boardFoot .bf-l{justify-content:flex-start}
@@ -252,17 +252,13 @@ body.rva .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 
 #boardFoot{flex:0 0 auto}
 
-/* Two atomic halves. Each group never wraps internally, so a narrow footer can
-   only split into two whole rows - never leave one key alone on the next row. */
-#boardFoot .foot-early, #boardFoot .foot-primary{
-  display:flex; align-items:center; justify-content:center; gap:.2rem;
-  flex:0 0 auto; min-width:0; flex-wrap:nowrap;
+/* All keys stay on one row. The host window floor is set to this row's width,
+   so a narrow column can never force a wrap - it simply stops the window. */
+#boardBtns{
+  display:flex; align-items:center; justify-content:center; gap:.42rem; flex-wrap:nowrap;
+  flex:0 0 auto; min-width:0;
 }
 #boardBtns[hidden]{display:none}
-
-/* Trainer only: when the board column cannot hold one full row, stack the two
-   halves in reverse so 重新开始 → AI 执子 stays on the upper row. */
-body:not(.rva) #boardFoot.bf-two{flex-direction:column-reverse; row-gap:.24rem}
 
 #turnPillRow{display:flex; align-items:flex-start; gap:.4rem; margin-top:.34rem}
 

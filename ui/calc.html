@@ -192,20 +192,16 @@
     </div>
 
     <div id="boardFoot">
-      <!-- Two atomic groups: when the column gets narrow they wrap as whole
-           halves, so no single key can be orphaned on a second row. -->
-      <div class="foot-early">
-        <div class="bf-side bf-l">
-          <button id="btn_live" class="btn bfkey">分析计算</button>
-        </div>
+      <div class="bf-side bf-l">
+        <button id="btn_live" class="btn bfkey">分析计算</button>
+      </div>
+      <div id="boardBtns">
         <span class="bgroup nav-group">
           <button id="btn_first" class="btn ico" title="首步">⇤</button>
           <button id="btn_prev" class="btn ico" title="上一步">←</button>
           <button id="btn_next" class="btn ico" title="下一步">→</button>
           <button id="btn_last" class="btn ico" title="尾步">⇥</button>
         </span>
-      </div>
-      <div id="boardBtns" class="foot-primary">
         <button id="btn_reset" class="btn">重新开始</button>
         <button id="btn_pause" class="btn ico" title="点击：AI 辅助落一子 / 暂停 / 自打开关">❚❚</button>
         <button id="btn_save" class="btn">保存局面</button>
@@ -214,9 +210,6 @@
           <button id="btn_mirror" class="btn ico" title="翻转棋子布局">⇄</button>
           <button id="btn_shift" class="btn ico" title="局面步进（整体平移一格）">✥</button>
         </span>
-        <div class="bf-side bf-r">
-          <button id="btn_aiside" class="btn bfkey">AI 执子</button>
-        </div>
       </div>
       <!-- 三个弹窗按复盘器的思路悬浮在按钮行上方：打开时按钮与棋盘都不让位，
            不再隐藏行内按键、不再占用按钮行宽度。 -->
@@ -257,6 +250,9 @@
         <button id="btn_ai_close" class="btn ico" title="关闭">✕</button>
       </div>
 
+      <div class="bf-side bf-r">
+        <button id="btn_aiside" class="btn bfkey">AI 执子</button>
+      </div>
     </div>
 
     <div id="rvaFoot" hidden>

@@ -1515,7 +1515,7 @@ var BOARD_MIN_DPR = 2;
 function boardDpr() { return Math.max(BOARD_MIN_DPR, window.devicePixelRatio || 1); }
 
 function layoutBoard() {
-  syncFootRows();
+  reportMinWinWidth();
   var box = els.boardWrap.getBoundingClientRect();
 
   var pad = 4;
@@ -1533,50 +1533,40 @@ function layoutBoard() {
   drawCurve();
 }
 
-/* Split the footer only when the board column is narrower than the natural one-row
-   button run. No latch/hysteresis: the test is a pure width comparison, so widening
-   restores one row immediately. Popups are absolute and never counted. */
-function footRowNeed(foot) {
-  var cs = getComputedStyle(foot);
-  var gap = parseFloat(cs.columnGap) || 0, need = 0, n = 0;
+/* All keys are one non-wrapping row. The minimum window width is exactly that
+   row: board-column width == full key-row width, no two-row state anywhere.
+   Report a CSS-pixel floor; the host converts with the live window DPI so the
+   same visual proportions hold on low- and high-density screens. */
+function reportMinWinWidth() {
+  var foot = document.getElementById('boardFoot');
+  var col = document.getElementById('boardCol');
+  if (!foot || !col || document.body.classList.contains('rva')) return;
+  var colW = col.clientWidth;
+  if (!(colW > 0)) return;
+  // Sum the in-flow children (ignores absolutely positioned popups). Each child
+  // is itself non-wrapping, so this is the natural one-row width at any window
+  // size - unlike scrollWidth, which grows with a wide container.
+  var gap = parseFloat(getComputedStyle(foot).columnGap) || 0, need = 0, n = 0;
   [].forEach.call(foot.children, function (c) {
-    if (!c.classList.contains('foot-early') && c.id !== 'boardBtns') return;
     if (c.hidden) return;
     var s = getComputedStyle(c);
-    if (s.display === 'none') return;
-    // Margins count in flex line breaking but not in getBoundingClientRect().
+    if (s.display === 'none' || s.position === 'absolute' || s.position === 'fixed') return;
     need += c.getBoundingClientRect().width +
             (parseFloat(s.marginLeft) || 0) + (parseFloat(s.marginRight) || 0); ++n;
   });
-  return need + gap * Math.max(0, n - 1);
-}
-function syncFootRows() {
-  var foot = document.getElementById('boardFoot');
-  if (!foot || document.body.classList.contains('rva')) return;
-  var avail = foot.clientWidth;
-  if (!(avail > 0)) return;
-  var need = footRowNeed(foot);
-  // Small lead-in so a single key never ends up alone on the next row.
-  foot.classList.toggle('bf-two', need > avail + 8);
-  reportMinWinWidth(foot, need);
-}
-/* The window floor is the board column plus the full one-row button run: once
-   the board column is only as wide as the buttons, shrinking must stop. Report
-   a CSS-pixel floor to the host; it converts with the window DPI so the same
-   visual proportions hold on low- and high-density screens. */
-function reportMinWinWidth(foot, need) {
-  var col = document.getElementById('boardCol');
-  if (!col) return;
-  var colW = col.clientWidth;
-  if (!(colW > 0)) return;
+  if (!(need > 0)) return;
+  need += gap * Math.max(0, n - 1);
   var chrome = (window.innerWidth || document.documentElement.clientWidth) - colW;
-  var minCss = Math.ceil(chrome + need + 12);
+  var minCss = Math.ceil(chrome + need + 8);
   if (minCss < 520) minCss = 520;
   if (minCss > 2400) minCss = 2400;
   if (Math.abs(minCss - (window.__minWinCssW || 0)) < 4) return;
-  window.__minWinCssW = minCss;
+  // Only latch after a successful post: during early boot chrome.webview may not
+  // exist yet, and caching then would suppress every later retry (min floor stuck).
   try {
+    if (!window.chrome || !window.chrome.webview) return;
     window.chrome.webview.postMessage({ type: 'minWinW', w: minCss });
+    window.__minWinCssW = minCss;
   } catch (e) {}
 }
 var _footObs = null;
