@@ -917,6 +917,31 @@ static void WriteRaw(const std::string& text) {
   }
 }
 
+void BookAttach(const std::string& asciiPathUtf8, int rule, bool readonly) {
+  if (!g_e.alive.load()) return;
+  if (asciiPathUtf8.empty()) {
+    // Same as YixinBoard's "use database moves = 0": detach storage from search.
+    WriteRaw("INFO USEDATABASE 0\n");
+    ELOG("[book] detach search database");
+    return;
+  }
+  if (rule < 0 || rule > 2) rule = 0;
+  // Rapfi's YXSETDATABASE sets DatabaseCfg.url and calls Engine::setupDatabase(),
+  // i.e. the loaded book is consulted by the search itself. DATABASE_READONLY
+  // keeps our loaded book pristine; the separate DB worker owns all annotations.
+  std::string cmd = "INFO DATABASE_READONLY " + std::string(readonly ? "1" : "0") +
+                    "\nINFO RULE " + std::to_string(rule) +
+                    "\nYXSETDATABASE " + asciiPathUtf8 + "\n";
+  {
+    // Keep BuildAskCmds() from immediately overwriting the book rule with a stale UI rule.
+    std::lock_guard<std::mutex> lk(g_stMu);
+    g_appliedRule = rule;
+  }
+  WriteRaw(cmd);
+  ELOG("[book] attach search database rule=" + std::to_string(rule) +
+       " ro=" + (readonly ? "1" : "0") + " path=" + asciiPathUtf8);
+}
+
 static void SpawnLocked() {
   // Self-healing race: the generation must be incremented **before** killing the old process.
   // The old reader exits via the 'gen mismatch -> return' branch; if we increment only after the new process is up,
@@ -970,8 +995,11 @@ static void SpawnLocked() {
   host::ApplyAffinity(pi.hProcess);
   // Do not be too aggressive with CPU priority (user: overheating causes throttling):
   // ABOVE_NORMAL made the engine contend with the UI/recognition for scheduling and hit the thermal wall sooner on laptops.
-  // Back to NORMAL: thread count is already capped at physical cores, raising priority only slows the UI too (JS stutter -> sluggish feel).
-  SetPriorityClass(pi.hProcess, NORMAL_PRIORITY_CLASS);
+  // NORMAL still let a full-width search starve the WebView2 renderer on 4-8 thread machines, which
+  // showed up as a UI that "sometimes stutters, sometimes freezes". The search is throughput work
+  // with a time budget, so it sits just below the UI: BELOW_NORMAL keeps the window at 60 fps and
+  // only costs the engine the cycles the desktop is not using.
+  SetPriorityClass(pi.hProcess, BELOW_NORMAL_PRIORITY_CLASS);
   host::PinHostAway();
   host::ChildTracked(pi.hProcess);
 
@@ -1461,7 +1489,8 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // Black's win rate when Black is to move, White's when White is to move. The host's extra PASS used to pin it
   // to 'the opponent's win rate', inconsistent with the reference bundle / Yixin UI; it has been removed.
 
-  // Official balance search (Rapfi OpeningGenerator) is node-capped, not wall-clock capped.
+  // Official balance search is node-bounded (rapfi/search/opening.h): BALANCE_ONE = 1M nodes,
+  // BALANCE_TWO = 2.5M nodes. Never let the UI's per-move clock cut it short.
   const bool balanceMode = (req.mode == 1 || req.mode == 2);
   int budget = req.budgetMs;
   if (req.live || balanceMode) {
@@ -1545,13 +1574,17 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // ★ 2026-12-06: review batches pass deep=1 -- that is offline analysis and must not be cut short by the match-level
   // MAX_DEPTH / MAX_NODE caps (once the user fills those two fields in the settings,
   // the review report would suddenly be three or four plies shallower at the same budget, with no hint at all).
-  // Official Rapfi budgets: BALANCE_ONE 1,000,000 nodes; BALANCE_TWO 2,500,000 nodes.
-  // Never leak this cap into a normal timed search (there MAX_NODE stays 0, full clock).
   if (balanceMode) {
+    // Rapfi-YixinBoard / Rapfi opening generator uses fixed node budgets, not the move clock.
+    // ONE does a 100k fast check + 900k main search; TWO uses 2.5M nodes.
     c += "INFO MAX_NODE " + std::to_string(req.mode == 1 ? 1000000ULL : 2500000ULL) + "\n";
   } else if (!req.live && !req.deep) {
     if (g_maxDepth >= 2)  c += "INFO MAX_DEPTH " + std::to_string(g_maxDepth) + "\n";
     if (g_maxNodes >= 1)  c += "INFO MAX_NODE "  + std::to_string(g_maxNodes) + "\n";
+    else                  c += "INFO MAX_NODE 0\n";
+  } else {
+    // A previous balance ask must not leak its node cap into live analysis / normal play.
+    c += "INFO MAX_NODE 0\n";
   }
   c += "INFO TIMEOUT_TURN " + std::to_string(budget) + "\n";
   // No priority / queueing / mutex policy: run one request at a time; an old request is simply invalidated.

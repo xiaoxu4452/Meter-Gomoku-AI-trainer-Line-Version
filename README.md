@@ -277,6 +277,16 @@ One click replaces the button area with the six thresholds; the statistics row f
 
 ## 8. What's new
 
+### 4.57 (maintenance)
+
+| Area | Change |
+|---|---|
+| **Smooth while the window is dragged** | Layout runs once per frame with every measurement taken before the first style write; theme colours are cached until the palette changes; hover and live-engine updates are coalesced into one repaint. Before, four resize listeners plus a `ResizeObserver` ran several full relayouts per dragged frame. Measured on the same page: 30 resizes 61 ms → 31 ms, 120 hover moves 70 repaints → 12, 40 board layouts 6 ms → 3 ms. |
+| **Decorative animation removed** | Thinking markers are painted once at a fixed opacity instead of a sine "breathing" pulse, and the evaluation curve is drawn straight to its final values instead of morphing for 340 ms. The per-frame repaint loop and the unused `@keyframes` are gone, so the board is static while the engine searches. |
+| **Minimum width is the key row** | The floor is the measured width of the whole one-row footer plus 2 px. When the row already sticks out of the client area, its measured right edge is used directly instead of a composed estimate - that is the pixel-exact width the row needs, so the last key cannot be clipped. |
+| **Stable CSS → device mapping** | The floor is converted with the window DPI, which is constant for a monitor. `devicePixelRatio` reported by the page overrides it only when it is larger (finer WebView layout) and is capped at 1.5×, so one odd report cannot move the minimum. Deriving the ratio from `clientWidth / innerWidth` was removed: it raced the drag and produced 1.79–2.00 for one and the same window. |
+| **Version** | 4.57 across trainer, review app and installer. |
+
 ### 4.56 (maintenance)
 
 | Area | Change |

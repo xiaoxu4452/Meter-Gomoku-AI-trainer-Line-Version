@@ -5,7 +5,7 @@
 
   var S = window.GB_S || (window.GB_S = {});
 
-  var GB_VER = 'v4.56';
+  var GB_VER = 'v4.57';
   try { window.__gbTacTest = engineTacTest; } catch (e) {}
   var UI = window.GBUI || {};
   var N = 15;

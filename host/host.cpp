@@ -123,10 +123,10 @@ static void CreateSetWindow();
 
 #define GB_BRAND_NAME L"Meter Gomoku"
 #define GB_BRAND_ACCENT L"Meter"
-#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.56）"
+#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.57）"
 
 static const wchar_t* kRvcCls = L"GbCalcReviewChart";
-static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.56";
+static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.57";
 static HWND      g_rvcHwnd = nullptr;
 static ICoreWebView2* g_rvcWebview = nullptr;
 static ICoreWebView2Controller* g_rvcController = nullptr;
@@ -347,8 +347,6 @@ static void LogMsg(const std::string& s) {
   fclose(f);
 }
 
-// 工作线程可能在主窗关闭/重建 WebView 的同时投递消息。先原子取走并 AddRef，
-// 用完再 Release，避免 g_webview 被别的线程 Release 后出现 use-after-free。
 static ICoreWebView2* WebviewAcquire() {
   ICoreWebView2* p = reinterpret_cast<ICoreWebView2*>(
       InterlockedCompareExchangePointer(reinterpret_cast<PVOID*>(&g_webview), nullptr, nullptr));
@@ -419,13 +417,17 @@ static void OutboxDrain(std::vector<std::string>& q, std::vector<std::string>& o
   out.swap(q);
 }
 
+/* The outbox is the only way a worker thread can reach the UI thread, so it is flushed by a
+   timer. It used to be 1 ms: while the engine streams INFO lines that is a near-busy message
+   loop (hundreds of wake-ups per second, each taking the outbox mutex) and it showed up as a
+   UI that occasionally stuttered. 5 ms still feels instant and caps the wake-ups at 200/s. */
 static void PostToPageSoon(const std::string& json) {
   OutboxPush(g_outboxPage, json);
-  if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerOutbox, 1, nullptr);
+  if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerOutbox, 5, nullptr);
 }
 static void PostToRvPageSoon(const std::string& json) {
   OutboxPush(g_outboxRv, json);
-  if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerOutbox, 1, nullptr);
+  if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerOutbox, 5, nullptr);
 }
 
 static std::string JsonQuote(const std::string& s) {
@@ -539,6 +541,17 @@ static int JsonIntAfter(const std::string& s, const char* key) {
   p += strlen(key);
   while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
   return atoi(s.c_str() + p);
+}
+
+// Same, for a fractional field (devicePixelRatio arrives as e.g. 1.75).
+static double JsonNumAfter(const std::string& s, const char* key, double defVal) {
+  size_t p = s.find(key);
+  if (p == std::string::npos) return defVal;
+  p += strlen(key);
+  while (p < s.size() && (s[p] == ' ' || s[p] == '\t')) ++p;
+  char* end = nullptr;
+  double v = strtod(s.c_str() + p, &end);
+  return (end && end != s.c_str() + p) ? v : defVal;
 }
 
 static bool g_uiDark = true;
@@ -705,7 +718,6 @@ static std::wstring PickDbPath(HWND owner, bool forSave, const std::wstring& sug
 struct DbJob {
   std::string action, path, name, coord;
   std::string mark, label;     int rule = 0;
-  // YixinBoard 全套 DB 操作：TVD 写值 / 批量删除类型 / 导出路径。
   int mask = 1, value = 0, depth = 0;
   std::string delType, outPath;
   bool recursive = false;  // YXDELETEDATABASEALL <type>RECURSIVE ...
@@ -790,10 +802,10 @@ struct DbProc {
             if (!ReadFile(outR, rb, avail, &n, nullptr) || !n) break;
             pending.append(rb, n);
           }
-          consume();  // 子进程可能写完 token 立刻退出，尾包也要判定成功
+          consume();
           break;
         }
-        Sleep(2);   // 让出 CPU：空转等 120s 会把整个主线程拖慢
+        Sleep(2);
         continue;
       }
       DWORD n = 0, want = avail > (DWORD)sizeof(rb) ? (DWORD)sizeof(rb) : avail;
@@ -823,9 +835,7 @@ static std::wstring DbAsciiTempPath() {
          L"-" + std::to_wstring(GetTickCount64()) + L"-" + std::to_wstring(++seq) + L".db";
 }
 
-/* YixinBoard 把打开的库同时交给搜索引擎（Rapfi setDatabase 会 attach 到 Engine）。
-   我们给主引擎一份稳定的 ASCII 镜像：中文真路径不能直发，且查询 worker 的临时库
-   每次重载都会换名字，主引擎必须一直指着同一份文件。 */
+
 static std::wstring DbEngineBookPath() {
   wchar_t buf[MAX_PATH] = {0};
   DWORD n = GetTempPathW(MAX_PATH, buf);
@@ -834,8 +844,7 @@ static std::wstring DbEngineBookPath() {
   return base + L"gbcalc-engine-book-" + std::to_wstring(GetCurrentProcessId()) + L".db";
 }
 
-/* 与 Rapfi YXDBStorage::flush() 的 num_backups_on_save=2 同款轮转：
-   _bak2 <- _bak1 <- 当前文件，然后当前文件才被新库替换。 */
+
 static void DbRotateBackups(const std::wstring& target) {
   if (!FileExists(target)) return;
   size_t slash = target.find_last_of(L"\\/");
@@ -929,9 +938,7 @@ static bool DbLoad(DbProc& proc, const std::wstring& target, int rule, bool read
   return true;
 }
 
-/* YixinDB 的 key 里带着 rule，同一本库在错误规则下查询会「什么都查不到」。
-   参考 Rapfi/YixinBoard 的做法：打开后对 0/1/2 三种规则各查一次根节点，
-   按「带 boardText 的点数 × 1000 + 子节点数」打分，得分最高的就是库规则。 */
+
 static int DbProbeRule(DbProc& proc, const std::string& coord) {
   int bestRule = -1, bestScore = -1;
   for (int r = 0; r <= 2; ++r) {
@@ -962,7 +969,6 @@ static int DbProbeRule(DbProc& proc, const std::string& coord) {
     if (score > bestScore) { bestScore = score; bestRule = r; }
   }
   if (bestRule < 0) bestRule = 0;
-  // 探测循环最后一条 INFO RULE 2 会留在引擎里；收尾恢复，否则后续查询用错规则。
   proc.send("INFO RULE " + std::to_string(bestRule) + "\n");
   return bestRule;
 }
@@ -1036,16 +1042,12 @@ static void DbWorkerLoop() {
       continue;
     }
 
-    // YixinBoard: yxquerydatabaseone / yxquerydatabasetext。回包走 dbInfo，
-    // 由页面把局面值或注释显示在状态行，不挂到棋盘标注层。
     if (j.action == "queryOne" || j.action == "queryText" || j.action == "queryAllText") {
       if (!proc.alive() || proc.target != target || proc.rule != j.rule) {
         int c = 0; std::string e;
         if (!DbLoad(proc, target, j.rule, true, c, e)) { DbPostResult(j, false, 0, e); continue; }
       }
       bool one = (j.action == "queryOne");
-      // YXQUERYDATABASEALLT = queryDatabaseAll + queryDatabaseText(getPosition=false)，
-      // 先吐局面标注再给一条 DATABASE TEXT "<全库文本>"，所以 token 仍是 DATABASE TEXT。
       const char* cmdName = (j.action == "queryAllText") ? "YXQUERYDATABASEALLT "
                             : (one ? "YXQUERYDATABASEONE " : "YXQUERYDATABASETEXT ");
       std::string out;
@@ -1070,8 +1072,6 @@ static void DbWorkerLoop() {
       continue;
     }
 
-    // YixinBoard: yxedittvddatabase / yxedittextdatabase / yxdeletedatabaseone|all。
-    // 写完必须落盘真路径、轮转备份、再让主引擎重新挂库。
     if (j.action == "editComment" || j.action == "editTVD" ||
         j.action == "deleteOne" || j.action == "deleteAll") {
       int cnt = 0; std::string e;
@@ -1093,7 +1093,6 @@ static void DbWorkerLoop() {
         script = "YXDELETEDATABASEONE " + pos + "DONE\n";
       } else {
         // Rapfi: YXDELETEDATABASEALL <type>[RECURSIVE] <pos>DONE
-        // RECURSIVE 让不匹配记录的后续分支也不再遍历（NoDeleteRecursive）。
         std::string typ = j.delType;
         if (j.recursive && !typ.empty()) typ += "RECURSIVE";
         script = "YXDELETEDATABASEALL " +
@@ -1114,8 +1113,6 @@ static void DbWorkerLoop() {
       continue;
     }
 
-    // YixinBoard: yxdbtotxt / yxdbtolib / yxdbtsplit。引擎只认窄字符路径，
-    // 先写 ASCII 临时文件再 CopyFileW 回用户选中的真路径。
     if (j.action == "exportTxt" || j.action == "exportTxtAll" ||
         j.action == "exportLib" || j.action == "split") {
       if (!proc.alive() || proc.target != target || proc.rule != j.rule) {
@@ -1138,7 +1135,6 @@ static void DbWorkerLoop() {
       continue;
     }
 
-    // YixinBoard: yxlibtodb / yxdbmerge。导入后必须落盘 + 轮转备份 + 主引擎重挂。
     if (j.action == "importLib" || j.action == "merge") {
       int cnt = 0; std::string e;
       bool have = proc.alive() && proc.target == target && proc.rule == j.rule &&
@@ -1206,7 +1202,6 @@ static void DbWorkerLoop() {
           DbPostResult(j, false, 0, err); continue;
         }
       }
-      // 探测库本身使用的规则，探测到不同规则就用它重新装载（汉字标注全靠这个）。
       int realRule = DbProbeRule(proc, "");
       if (realRule >= 0 && realRule != j.rule) {
         int n2 = 0; std::string e2;
@@ -1214,7 +1209,6 @@ static void DbWorkerLoop() {
           count = n2; j.rule = realRule;
         }
       }
-      // 与 YixinBoard 的 setDatabase 对齐：主搜索引擎也挂上这本库，查库着法参与搜索。
       DbPublishEngineBook(target, j.rule);
       DbPostResult(j, true, count, "");
       continue;
@@ -1906,15 +1900,26 @@ static int GbDpiFor(HWND h) {
 static int GbPx(HWND h, int css) { return MulDiv(css, GbDpiFor(h), 96); }
 
 // Device pixels per CSS pixel measured from the page itself (clientWidth/innerWidth,
-// stored as thousandths; 0 = not measured yet). The host DPI and the scaling the
-// WebView actually uses can disagree - DPI virtualisation, a per-monitor switch, or
-// a runtime zoom - and then converting a CSS floor with DPI alone lets the window
-// shrink past the point where the key row still fits, which clips the last button.
+// stored as thousandths; 0 = not measured yet). Kept only as a fallback: the sample is
+// taken when the message ARRIVES, and a drag moves the window between the page's
+// measurement and the host's GetClientRect, so the ratio wandered between 1.79 and 2.0
+// for one and the same window. A ratio ~8% too small converts the CSS floor to a size
+// the window may legally shrink below - the last key then hangs outside the client area.
 static std::atomic<int> g_pxPerCssMilli{ 0 };
+// One place that answers "how many device pixels is one CSS pixel", in thousandths.
+// Base is the window DPI - a constant for a given monitor, so the floor never breathes
+// while the window is dragged. The page's devicePixelRatio is only used when it is
+// LARGER: that means the WebView lays out at a finer scale than the window DPI (per
+// monitor switch, or an explicit zoom), and mapping the CSS floor with the smaller DPI
+// value would let the window shrink until the last key hangs outside the client area.
+// A too-large ratio can only stop the window a little early, which is harmless.
+static int GbCssMilli(HWND h) {
+  int dpi = GbDpiFor(h) * 1000 / 96;
+  int page = g_pxPerCssMilli.load();
+  return page > dpi ? page : dpi;
+}
 static int GbCssToPx(HWND h, int css) {
-  int m = g_pxPerCssMilli.load();
-  if (m > 0) return (int)((long long)css * m / 1000);
-  return GbPx(h, css);
+  return (int)((long long)css * GbCssMilli(h) / 1000);
 }
 
 // Window frame (non-client area) in device pixels. The UI reports a floor for the
@@ -4686,28 +4691,31 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
 
                 if (s.find("\"minWinW\"") != std::string::npos) {
       // Dynamic window floor from the UI: the full key row plus a small margin, in
-      // CSS pixels. The page also sends its innerWidth so the host can measure the
-      // real device-per-CSS ratio instead of trusting the DPI value alone.
+      // CSS pixels. The page also sends window.devicePixelRatio so the host can map
+      // CSS to device pixels with the very factor the page laid out with.
       int w = JsonIntAfter(s, "\"w\":");
       int inner = JsonIntAfter(s, "\"inner\":");
       if (w >= 520 && w <= 2400) {
         g_dynMinCssW.store(w);
-        if (g_hwnd && IsWindow(g_hwnd) && inner > 0) {
-          RECT cr = {}; GetClientRect(g_hwnd, &cr);
-          int cw = cr.right - cr.left;
-          if (cw > 0 && inner > 0) {
-            int milli = (int)((long long)cw * 1000 / inner);
-            if (milli >= 500 && milli <= 8000) g_pxPerCssMilli.store(milli);
-          }
+        // devicePixelRatio from the page. DPI stays the base; this only takes over when
+        // the WebView lays out finer than the window (monitor switch / zoom), and it is
+        // capped at 1.5x so a single odd report cannot pin the window at a huge minimum.
+        double dpr = JsonNumAfter(s, "\"dpr\":", 0.0);
+        int dpiMilli = GbDpiFor(g_hwnd) * 1000 / 96;
+        if (dpr >= 0.5 && dpr <= 8.0) {
+          int pm = (int)(dpr * 1000.0 + 0.5);
+          g_pxPerCssMilli.store((pm > dpiMilli && pm < dpiMilli * 3 / 2) ? pm : 0);
         }
-        int milli = g_pxPerCssMilli.load();
-        LogMsg("[ui] dynamic min width " + std::to_string(w) + " css px (inner " +
-               std::to_string(inner) + ", scale " +
-               std::to_string(milli / 1000) + "." +
-               std::to_string((milli % 1000) / 10) + ")");
+        // Log the ratio actually used for the conversion - one number that explains the
+        // pixel floor in a bug report.
+        int minPx = (g_hwnd && IsWindow(g_hwnd)) ? GbCssToPx(g_hwnd, w) : 0;
+        LogMsg("[ui] dynamic min width " + std::to_string(w) + " css -> " +
+               std::to_string(minPx) + " px (ratio " +
+               std::to_string(w > 0 ? (minPx * 1000 / w) / 1000 : 0) + "." +
+               std::to_string(w > 0 ? ((minPx * 1000 / w) % 1000) / 10 : 0) +
+               ", dpr " + std::to_string(dpr) + ", inner " + std::to_string(inner) + ")");
         if (g_hwnd && IsWindow(g_hwnd)) {
           RECT cr = {}; GetClientRect(g_hwnd, &cr);
-          int minPx = GbCssToPx(g_hwnd, w);
           if (cr.right - cr.left < minPx) {
             RECT wr = {}; GetWindowRect(g_hwnd, &wr);
             // Window width already contains the frame; the delta is client-only.
@@ -5464,6 +5472,15 @@ class CtlHandler : public Cb<ICoreWebView2CreateCoreWebView2ControllerCompletedH
     g_controller = ctl;
     ctl->AddRef();
     ctl->get_CoreWebView2(&g_webview);
+    {
+      // One line that explains the pixel floor in a bug report: the ratio the window
+      // minimum is mapped with (window DPI, or the page's larger devicePixelRatio).
+      char b[128] = {0};
+      int mm = GbCssMilli(g_hwnd);
+      sprintf_s(b, "[dpi] floor ratio %d.%03d (window dpi %d)", mm / 1000, mm % 1000,
+                GbDpiFor(g_hwnd));
+      LogMsg(b);
+    }
     if (g_webview) {
       g_webview->AddRef();
       HardenWebviewSettings(g_webview, "wv2");

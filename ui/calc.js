@@ -1359,7 +1359,6 @@ var G = {
 
   host: { cpu: 4, threadsDefault: 2, threadsMax: 3, memMB: 4096, native: false },
   hover: null,
-  animId: 0,
 
   ana: { gen: 0, busy: false, kind: '', marks: [], rows: [],
 
@@ -1514,8 +1513,8 @@ function grab() {
 var BOARD_MIN_DPR = 2;
 function boardDpr() { return Math.max(BOARD_MIN_DPR, window.devicePixelRatio || 1); }
 
+var _boardSide = 0, _boardPx = 0;
 function layoutBoard() {
-  reportMinWinWidth();
   var box = els.boardWrap.getBoundingClientRect();
 
   var pad = 4;
@@ -1525,12 +1524,58 @@ function layoutBoard() {
   var side = Math.min(availW, availH);
   if (!(side > 0)) side = 120;
   var dpr = boardDpr();
-  els.board.style.width = side + 'px';
-  els.board.style.height = side + 'px';
-  els.board.width = Math.round(side * dpr);
-  els.board.height = Math.round(side * dpr);
+  var px = Math.round(side * dpr);
+  // Assigning canvas.width/height reallocates the backing store and wipes it. Doing that on
+  // every layout pass (a fold, a hover repaint, a resize tick that did not move the edge) was
+  // the most expensive single thing in the frame; only touch it when the pixel size moved.
+  if (px !== _boardPx || side !== _boardSide) {
+    _boardSide = side;
+    _boardPx = px;
+    els.board.style.width = side + 'px';
+    els.board.style.height = side + 'px';
+    els.board.width = px;
+    els.board.height = px;
+  }
   paint();
   drawCurve();
+}
+
+/* ---- one layout pass per animation frame ------------------------------------------------
+   Each mode used to install its own window resize listener and its own ResizeObserver on
+   #boardWrap, and every one of them ran fitFont() + layoutBoard() + a mode draw. A drag
+   therefore ran the whole chain four to six times per frame, each pass restyling the
+   document and forcing its own synchronous layout - that is what made resizing stutter.
+   Layout work is now coalesced: one frame -> one measure -> one relayout. */
+var __lyHooks = [], __lyRaf = 0, __lyBound = false;
+function onLayout(fn) {
+  if (typeof fn !== 'function') return;
+  if (__lyHooks.indexOf(fn) < 0) __lyHooks.push(fn);
+}
+function runLayoutPass() {
+  __lyRaf = 0;
+  if (document.hidden) return;
+  // Measure first, write afterwards: reportMinWinWidth reads geometry, and letting it run
+  // between two style writes turned every pass into layout thrashing.
+  try { reportMinWinWidth(); } catch (eMW) {}
+  for (var i = 0; i < __lyHooks.length; i++) {
+    try { __lyHooks[i](); } catch (eLY) {}
+  }
+}
+function scheduleLayout() {
+  if (__lyRaf) return;
+  __lyRaf = (window.requestAnimationFrame || function (f) { return setTimeout(f, 16); })(runLayoutPass);
+}
+function bindLayoutLoop() {
+  if (__lyBound) return;
+  __lyBound = true;
+  window.addEventListener('resize', scheduleLayout);
+  if (window.ResizeObserver && els.boardWrap) {
+    new ResizeObserver(scheduleLayout).observe(els.boardWrap);
+  }
+  try {
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then)
+      document.fonts.ready.then(function () { minWinInvalidate(); scheduleLayout(); });
+  } catch (eF) {}
 }
 
 /* All keys are one non-wrapping row. The window floor is that row plus a little
@@ -1539,16 +1584,26 @@ function layoutBoard() {
    from the stage geometry instead of "innerWidth - column": when the column is
    already pinned at min-content that shortcut under-reports and the window stops
    too early, cutting the right edge of the board. */
-function reportMinWinWidth() {
+var __mwKey = '', __mwRef = 0;
+function minWinInvalidate() { __mwKey = ''; _dockMemoW = -1; }
+function reportMinWinWidth(force) {
   var foot = document.getElementById('boardFoot');
   var col = document.getElementById('boardCol');
   if (!foot || !col || document.body.classList.contains('rva')) return;
-  // #boardFoot is width:max-content, so its box is the natural one-row width no
-  // matter how wide the window is (no clamping, no squeezed children).
-  var need = Math.ceil(foot.getBoundingClientRect().width);
-  if (!(need > 0)) return;
   var inner = window.innerWidth || document.documentElement.clientWidth;
-  var PAD = 0;                        // board column == key row exactly (frame + rounding covered by the host)
+  // The floor only depends on the key row, the dock widths, the stage padding and the
+  // window chrome - none of which move with the window width. While none of them has
+  // changed (idle fold, hover, redundant observer tick) the whole measurement is skipped.
+  var key = inner + '|' + document.body.className + '|' + (window.devicePixelRatio || 1);
+  if (!force && __mwRef === inner && key === __mwKey) return;
+  // #boardFoot is width:max-content, so its box is the natural one-row width no
+  // matter how wide the window is (no clamping, no squeezed children). Its right edge
+  // is measured too: when the window is already narrower than the row, that edge is the
+  // exact width the row needs, with no estimate in between.
+  var footRect = foot.getBoundingClientRect();
+  var need = Math.ceil(footRect.width);
+  if (!(need > 0)) return;
+  var PAD = 2;                        // 1-2 px of slack so the last key never sits on the edge
   var minCss = 0;
   var stage = document.getElementById('stage');
   if (stage) {
@@ -1556,49 +1611,66 @@ function reportMinWinWidth() {
     var padX = (parseFloat(ss.paddingLeft) || 0) + (parseFloat(ss.paddingRight) || 0);
     var gap = parseFloat(ss.columnGap) || 0;
     var content = stage.clientWidth - padX;   // room for the flex children
-    var fixed = 0, nOther = 0;
+    // The floor is measured against ONE dock, never against the dock count currently on
+    // screen. Summing the visible docks made the floor jump by a whole dock the moment the
+    // layout switched between two columns and one, and the host then force-resized the window
+    // mid-drag - the snap that looked like an animation. One dock is also the true minimum:
+    // at that width the columns are already merged.
+    var dockShown = false;
     [].forEach.call(stage.children, function (c) {
       if (c === col) return;
       var s2 = getComputedStyle(c);
       if (s2.display === 'none' || s2.position === 'absolute') return;
-      fixed += c.getBoundingClientRect().width; ++nOther;
+      if (c.getBoundingClientRect().width > 0) dockShown = true;
     });
-    // Everything outside the stage content box, plus the fixed siblings and the
-    // flex gaps around the column, plus the key row itself.
-    minCss = Math.ceil((inner - content) + fixed + gap * nOther + need + PAD);
+    var oneDock = dockShown ? Math.round(dockBaseWidth() * 0.8) : 0;
+    // Everything outside the stage content box, plus that one dock and the two flex gaps
+    // around the column, plus the key row itself.
+    minCss = Math.ceil((inner - content) + oneDock + gap * 2 + need + PAD);
   } else {
     minCss = Math.ceil(inner - col.clientWidth + need + PAD);
   }
+  // Self-correcting bound: if the row already reaches past the client edge, the window
+  // must be at least as wide as that edge. The composed estimate above loses a few pixels
+  // to sub-pixel padding and rounding, and those few pixels are exactly what kept cutting
+  // the tail of the last key; measuring the overflow instead of predicting it closes the
+  // gap on the next pass, whatever the cause.
+  var cover = Math.ceil(footRect.right) + 1;
+  if (cover > inner && cover > minCss) minCss = cover;
   if (minCss < 520) minCss = 520;
   if (minCss > 2400) minCss = 2400;
-  if (Math.abs(minCss - (window.__minWinCssW || 0)) < 2) return;
+  __mwKey = key; __mwRef = inner;
+  var dprNow = window.devicePixelRatio || 1;
+  var prev = window.__minWinCssW || 0;
+  var dprChanged = Math.abs(dprNow - (window.__minWinDpr || 0)) > 0.001;
+  // A growth is always reported (even by one pixel - that is the clipped key); a shrink
+  // needs 2 px so a rounding wobble cannot make the floor breathe during a drag. A
+  // monitor/zoom change keeps the floor but changes its device mapping, so it is resent.
+  if (!dprChanged) {
+    if (minCss > prev) { if (minCss - prev < 1) return; }
+    else if (prev - minCss < 2) return;
+  }
   // Only latch after a successful post: during early boot chrome.webview may not
   // exist yet, and caching then would suppress every later retry (min floor stuck).
   try {
     if (!window.chrome || !window.chrome.webview) return;
-    // Send innerWidth as well: the host derives the real device-per-CSS ratio from
-    // it instead of trusting the DPI value, so a mis-scaled conversion can no longer
-    // let the window shrink until the last key is clipped.
-    window.chrome.webview.postMessage({ type: 'minWinW', w: minCss, inner: inner });
+    // dpr travels with the floor: it is the exact CSS->device factor this document was
+    // laid out with. The host used to guess it from clientWidth/innerWidth when the
+    // message arrived, which raced the drag (the numbers came from different instants,
+    // the log showed 1.79...2.00 for one window) and mapped the floor ~8% short - the
+    // window could then be dragged until the last key hung outside the client area.
+    window.chrome.webview.postMessage({
+      type: 'minWinW', w: minCss, inner: inner, dpr: dprNow
+    });
     window.__minWinCssW = minCss;
+    window.__minWinDpr = dprNow;
   } catch (e) {}
 }
-// Report on window resize as well as on layout: the drag can move the window faster
-// than a layout pass, and the floor must follow every step so no key is ever cut.
-(function () {
-  if (window.__minWinHooked) return;
-  window.__minWinHooked = 1;
-  var kick = function () { try { reportMinWinWidth(); } catch (e) {} };
-  window.addEventListener('resize', function () {
-    clearTimeout(window.__mwT);
-    window.__mwT = setTimeout(kick, 90);
-  });
-  try {
-    if (document.fonts && document.fonts.ready && document.fonts.ready.then)
-      document.fonts.ready.then(kick);
-  } catch (e) {}
-  [400, 1500, 3500].forEach(function (t) { setTimeout(kick, t); });
-})();
+// The row width depends on fonts, language and which cards are visible, not on the window
+// size, so a few late kicks at boot are enough - no permanent resize polling.
+[400, 1500, 3500].forEach(function (t) {
+  setTimeout(function () { try { minWinInvalidate(); reportMinWinWidth(true); } catch (e) {} }, t);
+});
 var _footObs = null;
 function closeAiSidePop() {
   if (els.aiSidePop) els.aiSidePop.hidden = true;
@@ -1629,8 +1701,23 @@ function footPopsWatch() {
   });
 }
 
-function css(name) {
-  return getComputedStyle(document.body).getPropertyValue(name).trim();
+/* Theme colours are read by the canvas painters many times per frame (grid, frame, axis,
+   stars, every chart tick). getComputedStyle forces a style resolve each call, so the values
+   are memoised and dropped whenever the palette is rewritten (applyColorVars) - that keeps a
+   repaint down to one style read instead of dozens. */
+var __cssCache = Object.create(null);
+function css(name, def) {
+  var v = __cssCache[name];
+  if (v === undefined) {
+    try { v = getComputedStyle(document.body).getPropertyValue(name); } catch (e) { v = ''; }
+    v = (v || '').trim();
+    __cssCache[name] = v;
+  }
+  return v || (def !== undefined ? def : '');
+}
+function cssInvalidate() {
+  __cssCache = Object.create(null);
+  CURVE_SIG = '';                 // the chart bakes the palette into its pixels
 }
 
 function geom() {
@@ -2274,12 +2361,13 @@ function paint() {
   }
 
   if (G.busy && G.think.length && aiDecorOn()) {
-    var t = (Date.now() % 1200) / 1200;
+    // Static candidate rings while the engine thinks - the same quiet treatment the review
+    // window gives its analysis marks. No breathing/fading loop: it needs a repaint every
+    // frame and reads as decoration rather than information.
     ctx.strokeStyle = '#7a5af8';
     ctx.lineWidth = Math.max(1.6, gap * 0.07);
-    G.think.forEach(function (p, i) {
-      var a = 0.25 + 0.6 * (0.5 + 0.5 * Math.sin((t + i / G.think.length) * Math.PI * 2));
-      ctx.globalAlpha = a;
+    ctx.globalAlpha = 0.62;
+    G.think.forEach(function (p) {
       ctx.beginPath();
       ctx.arc(pad + p.x * gap, pad + p.y * gap, gap * 0.3, 0, Math.PI * 2);
       ctx.stroke();
@@ -2851,12 +2939,9 @@ function drawOpenGuide(ctx, g, r) {
   ctx.restore();
 }
 
-function pulse() {
-  if (!G.busy) { G.animId = 0; return; }
-  paint();
-  G.animId = requestAnimationFrame(pulse);
-}
-function startPulse() { if (!G.animId) G.animId = requestAnimationFrame(pulse); }
+/* Nothing on the board animates while the engine thinks, so there is no repaint loop here -
+   the thinking rings are painted once when the search starts and cleared with the next board
+   repaint. The review window shows its marks the same way: static. */
 
 function ruleForRender() { return RV_MODE ? 0 : +S.rule; }
 
@@ -3648,9 +3733,8 @@ async function aiMove() {
   var myGen = ++gAiGen;
   G.busy = true;
   G.think = G.nums.length ? G.nums.map(function (n) { return { x: n.x, y: n.y }; }) : [];
-  startPulse();
+  paint();                     // static thinking rings, painted once
   setTurnPill(T('thinking'));
-
   try {
     var t0 = Date.now();
 
@@ -3726,7 +3810,7 @@ async function aiAssistOnce() {
   var myGen = ++gAiGen;
   G.busy = true;
   G.think = G.nums.length ? G.nums.map(function (n) { return { x: n.x, y: n.y }; }) : [];
-  startPulse();
+  paint();                     // static thinking rings, painted once
   setTurnPill(T('thinking'));
   try {
     var t0 = Date.now();
@@ -3925,16 +4009,24 @@ function hoverFromEvent(ev) {
 
   return cellAt(ev.clientX - rect.left, ev.clientY - rect.top);
 }
+var __paintRaf = 0;
+function paintSoon() {
+  if (__paintRaf) return;
+  __paintRaf = (window.requestAnimationFrame || function (f) { return setTimeout(f, 16); })(function () {
+    __paintRaf = 0;
+    try { paint(); } catch (ePS) {}
+  });
+}
 function bindBoardHover() {
   els.board.addEventListener('mousemove', function (ev) {
     var h = hoverFromEvent(ev), c = G.hover;
     if (!h && !c) return;
     if (h && c && h.x === c.x && h.y === c.y) return;
-    G.hover = h; paint();
+    G.hover = h; paintSoon();
   });
   els.board.addEventListener('mouseleave', function () {
     if (!G.hover) return;
-    G.hover = null; paint();
+    G.hover = null; paintSoon();
   });
 }
 
@@ -4580,7 +4672,7 @@ function onEngineLive(d) {
     var ap0 = d.pvs[0];
     G.ana.marks = [{ x: ap0.x, y: ap0.y, badge: '1', label: fmtEval(ap0.eval), tier: 0 }];
     G.ana.rows = [{ i: 0, badge: '1', coord: coordName(ap0.x, ap0.y), eval: fmtEval(ap0.eval), pv: pvText(ap0.line) }];
-    paint();
+    paintSoon();     // several INFO lines can land in one frame; one repaint is enough
   }
   paintLiveDash();
 }
@@ -4977,6 +5069,19 @@ function drawCurveNow() {
 
   var rootFs = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   var H = Math.round(16 * rootFs);
+  // Geometry first, then a cheap content signature: when the chart would look exactly the same
+  // (repeated layout ticks, hover repaints) the whole bezier/area pass is skipped and the
+  // existing pixels stay on screen.
+  var availW0 = Math.max(160, scroll.clientWidth - 2);
+  var maxPly0 = 0, chk0 = 0;
+  G.curve.forEach(function (p) {
+    maxPly0 = Math.max(maxPly0, p.i || 0);
+    chk0 = (chk0 * 31 + ((p.i || 0) * 7 + Math.round((p.b || 0) * 100) + Math.round((p.w || 0) * 100))) | 0;
+  });
+  var w0 = Math.max(availW0, 16 + Math.max(0, maxPly0) * 18 + 16);
+  var sig = w0 + '|' + H + '|' + dpr + '|' + G.curve.length + '|' + chk0;
+  if (sig === CURVE_SIG && cv.width === Math.round(w0 * dpr) && cv.height === Math.round(H * dpr)) return;
+  CURVE_SIG = sig;
   var padT = 10, padB = 18;
   var y0 = padT, y1 = H - padB;
 
@@ -5176,7 +5281,7 @@ function drawCurveNow() {
   drawCurveInfo();
 }
 
-var CURVE_VIEW = null, CURVE_AN_RAF = 0;
+var CURVE_AN_RAF = 0;
 function curveViewCopy(src) {
   return (src || []).filter(function (p) {
     return p && typeof p.b === 'number' && isFinite(p.b);
@@ -5184,50 +5289,21 @@ function curveViewCopy(src) {
     return { i: p.i || 0, b: p.b, w: (typeof p.w === 'number' && isFinite(p.w)) ? p.w : -(p.b || 0) };
   }).sort(function (a, b) { return a.i - b.i; });
 }
-function curveViewsEqual(a, b) {
-  if (!a || !b || a.length !== b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i].i !== b[i].i || Math.abs(a[i].b - b[i].b) > 0.01 || Math.abs(a[i].w - b[i].w) > 0.01)
-      return false;
-  }
-  return true;
-}
-function curveInterpView(from, to, t) {
-  var out = [];
-  to.forEach(function (p) {
-    var src = null;
-    for (var i = 0; i < from.length; i++) if (from[i].i === p.i) { src = from[i]; break; }
-    if (!src && from.length) {
-      src = (p.i > from[from.length - 1].i) ? from[from.length - 1] : from[0];
-    }
-    if (!src) src = { b: 0, w: 0 };
-    out.push({ i: p.i, b: src.b + (p.b - src.b) * t, w: src.w + (p.w - src.w) * t });
-  });
-  return out;
-}
 function drawCurveView(view) {
   var real = G.curve;
   G.curve = view;
   try { drawCurveNow(); } finally { G.curve = real; }
 }
 function drawCurve() {
-  var target = curveViewCopy(G.curve);
-  if (!CURVE_VIEW) { CURVE_VIEW = target; drawCurveView(target); return; }
-  if (curveViewsEqual(CURVE_VIEW, target)) { drawCurveView(CURVE_VIEW); return; }
+  // Drawn straight to the final values, the way the review window paints its chart. The old
+  // 340 ms morph made the curve slide between states on every analysis - decoration on top of
+  // data that is already final.
   if (CURVE_AN_RAF) { cancelAnimationFrame(CURVE_AN_RAF); CURVE_AN_RAF = 0; }
-  var from = CURVE_VIEW, t0 = (window.performance && performance.now) ? performance.now() : Date.now();
-  function frame(now) {
-    var t = Math.min(1, (now - t0) / 340);
-    var e = 1 - Math.pow(1 - t, 3);
-    CURVE_VIEW = curveInterpView(from, target, e);
-    drawCurveView(CURVE_VIEW);
-    if (t < 1) CURVE_AN_RAF = requestAnimationFrame(frame);
-    else { CURVE_VIEW = target; CURVE_AN_RAF = 0; }
-  }
-  CURVE_AN_RAF = requestAnimationFrame(frame);
+  drawCurveView(curveViewCopy(G.curve));
 }
 
 var CURVE_GEO = null, CURVE_HOVER = null;
+var CURVE_SIG = '';              // content+geometry stamp of the last rendered chart
 
 function curveLastPoint() {
   var out = null;
@@ -5769,7 +5845,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.56';
+var APP_VERSION = '4.57';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -6359,6 +6435,9 @@ function visLayout() {
   if (visRc.on) { if (h < 88) h = 88; }
   else { if (h < 170) h = 170; }
   if (h > 460) h = 460;
+  // Writing the same height back still invalidates layout and the canvas inside it.
+  if (els.visBox.__h === h) return;
+  els.visBox.__h = h;
   els.visBox.style.height = h + 'px';
 }
 
@@ -7339,10 +7418,8 @@ function bootVis() {
     }
   });
 
-  window.addEventListener('resize', function () { fitFont(); layoutBoard(); });
-  if (window.ResizeObserver) {
-    new ResizeObserver(function () { fitFont(); layoutBoard(); }).observe(els.boardWrap);
-  }
+  onLayout(function () { fitFont(); layoutBoard(); });
+  bindLayoutLoop();
 
   els.visInput.addEventListener('paste', function (ev) {
     var items = (ev.clipboardData && ev.clipboardData.items) || [];
@@ -7824,7 +7901,7 @@ function rvaApplyLang() {
   var mr = rvaEl('rvaMvRight'); if (mr) mr.title = rvaT('mvRightT');
   var det = rvaEl('rvaDetach');
   if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
-  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.56）'; } catch (e1) {}
+  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.57）'; } catch (e1) {}
   rvaSyncPin();
   var htitle = rvaEl('rvaHistTitle');
   if (htitle) htitle.textContent = rvaT('histTitle');
@@ -15307,7 +15384,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.56';
+  document.title = 'Chart · Meter Gomoku 4.57';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -15338,7 +15415,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.56';
+  document.title = 'Chart · Meter Gomoku 4.57';
 
     document.body.innerHTML =
     '<div class="rvc-only"><div class="rvc-head">' +
@@ -15620,16 +15697,11 @@ function bootReviewAnalyze() {
   document.addEventListener('visibilitychange', function () {
     if (RVA_MODE && document.visibilityState === 'hidden') { try { rvaSaveGameNow(); } catch (eVI) {} }
   });
-  window.addEventListener('resize', function () {
+  onLayout(function () {
     fitFont(); layoutBoard(); rvaDrawChart();
     try { if (RVA.indep) { rvaIndepAutoFit(); rvaIndepLayout(); } } catch (eIL) {}
   });
-  if (window.ResizeObserver) {
-    new ResizeObserver(function () {
-      fitFont(); layoutBoard(); rvaDrawChart();
-      try { if (RVA.indep) { rvaIndepAutoFit(); rvaIndepLayout(); } } catch (eIL2) {}
-    }).observe(els.boardWrap);
-  }
+  bindLayoutLoop();
   window.addEventListener('keydown', function (e) {
     if (!RVA_MODE) return;
     var t = e.target;
@@ -15842,10 +15914,8 @@ function bootReview() {
     undoOne();
   });
   bindBoardHover();
-  window.addEventListener('resize', function () { fitFont(); layoutBoard(); visLayout(); });
-  if (window.ResizeObserver) {
-    new ResizeObserver(function () { fitFont(); layoutBoard(); }).observe(els.boardWrap);
-  }
+  onLayout(function () { fitFont(); layoutBoard(); visLayout(); });
+  bindLayoutLoop();
 
   els.btn_recite.onclick = startRecite;
   els.btn_replay.onclick = startReplay;
@@ -16594,6 +16664,7 @@ function layKey() { return 'gbcalc.layout.v8'; }
 // from the measured row means the panels only collapse when they really squeeze.
 var LAY_SIDE = 'L';
 var _dockMode = 'wide';
+var _dockMemoW = -1;
 function stageChromeX() {
   var st = document.getElementById('stage');
   if (!st) return 16;
@@ -16607,13 +16678,18 @@ function dockBaseWidth() {
   return (isFinite(v) && v > 0) ? v : 324;
 }
 function dockMode() {
+  var w = window.innerWidth || document.documentElement.clientWidth || 0;
+  // isCompactLayout()/isTightDocks() are called per mousemove while a card is dragged; the
+  // answer cannot change without a width, font or card-visibility change, all of which bump
+  // _dockMemoW (see minWinInvalidate).
+  if (w === _dockMemoW) return _dockMode;
   var f = document.getElementById('boardFoot');
   var need = f ? Math.ceil(f.getBoundingClientRect().width) : 0;
   if (!need) return _dockMode;
   var base = dockBaseWidth(), chrome = stageChromeX();
   var wide = need + base * 2 + chrome;
   var tight = need + base * 1.6 + chrome;
-  var w = window.innerWidth || document.documentElement.clientWidth || 0;
+  _dockMemoW = w;
   // 12 px dead band so dragging along a boundary cannot flap between layouts
   if (w < tight - 12) _dockMode = 'single';
   else if (w > tight + 12 && w < wide - 12) _dockMode = 'tight';
@@ -16768,7 +16844,15 @@ function syncResponsiveDock() {
   if (!els.dockL || !els.dockR) return;
   var mode = dockMode();
   var compact = mode === 'single';
+  var tight = mode === 'tight';
   var was = document.body.classList.contains('compactDock');
+  var wasTight = document.body.classList.contains('docksTight');
+  // A resize frame that does not cross a stage boundary has nothing to do here: rebuilding
+  // the card menu and re-syncing the docks on every tick was pure work with no visible effect.
+  if (compact === was && tight === wasTight) {
+    if (!compact) return;
+    if (!(els.dockL.querySelector('.card') && els.dockR.querySelector('.card'))) return;
+  }
   if (compact) {
     // merge whenever the columns are split (or the class was stale), not only when the right
     // dock holds a card: a right-side merge must also catch cards left on the other side
@@ -16795,7 +16879,9 @@ function syncResponsiveDock() {
     }
   }
   document.body.classList.toggle('compactDock', compact);
-  document.body.classList.toggle('docksTight', mode === 'tight');
+  document.body.classList.toggle('docksTight', tight);
+  // The dock count changed, so the window floor (and the cached stage geometry) is stale.
+  minWinInvalidate();
   syncDocks();
   buildCardMenu();
 }
@@ -17464,6 +17550,7 @@ function computeColorVars() {
 function applyColorVars(vars) {
   COLOR_VARS.forEach(function (n) { document.body.style.removeProperty(n); });
   if (vars) for (var k in vars) document.body.style.setProperty(k, vars[k]);
+  cssInvalidate();
 }
 // 2026-10-31 (user): sky-blue option labels, but never blue-on-blue.
 function _colRGB(str) {
@@ -18146,6 +18233,8 @@ function applyCardVis() {
   });
   buildCardMenu();
   syncDocks();
+  // Show/hide changes the dock widths, which is exactly what the window floor is made of.
+  try { minWinInvalidate(); } catch (eCV2) {}
 
   syncPinKeys();
 }
@@ -19323,6 +19412,8 @@ function toggleLangNow() {
   save();
   applyLang();
   if (SET_MODE) { syncSetLabels(); syncSetKeys(); try { syncSetSetup(); } catch (eL1) {} return; }
+  // Button labels change width with the language, so the key row (and the floor) moved.
+  try { minWinInvalidate(); } catch (eL2) {}
   refreshUI();
 }
 
@@ -21169,7 +21260,11 @@ function vcxSolveAsync(b, rule, mode) {
     var ex1 = exactFiveFor(rule, 1), ex2 = exactFiveFor(rule, 2);
     VCX_EXACT_1 = ex1; VCX_EXACT_2 = ex2;
     var tOut = tOutArg || ((mode === 'auto') ? VCX_WORKER_TIMEOUT : VCX_WORKER_DEEP);
-    var nCore = Math.min(4, Math.max(2, (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2));
+    // VCF/VCT saturates every worker it starts, and the renderer lives on the same cores: four
+    // workers on a four-core laptop is what made the window freeze solid while a kill-search ran.
+    // Keep one core for the UI, never fewer than two workers.
+    var hw = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+    var nCore = Math.max(2, Math.min(4, hw - 1));
     var src = 'var N=' + N + ',VCX_BUDGET=' + VCX_BUDGET + ',VCX_VCF_DEPTH=' + VCX_VCF_DEPTH +
               ',VCX_VCT_DEPTH=' + VCX_VCT_DEPTH + ',VCX_VCT_ATK_MAX=' + VCX_VCT_ATK_MAX +
               ',VCX_FORBID=' + (rj ? 'true' : 'false') +
@@ -22659,10 +22754,10 @@ function boot() {
   });
   bindBoardHover();
   rtWheelIsolate();
-  window.addEventListener('resize', function () {
+  onLayout(function () {
     fitFont(); syncResponsiveDock(); layoutBoard(); visLayout();
   });
-  if (window.ResizeObserver) new ResizeObserver(function () { fitFont(); layoutBoard(); }).observe(els.boardWrap);
+  bindLayoutLoop();
 
   if (els.btn_lang) els.btn_lang.onclick = function () { toggleLangNow(); };
 
@@ -23848,17 +23943,31 @@ function applyFontVars() {
   NUM_WEIGHT = f.numWeight;
   NUM_ITALIC = !!f.numItalic;
   STONE_STYLE = stoneStyleOf(f.stone);
+  // Font metrics move the key row, so the cached window floor has to be measured again.
+  try { minWinInvalidate(); } catch (eFI) {}
 }
+var __hdrH = -1;
 function syncAppHeaderVar() {
   try {
     var h = document.getElementById('hdr');
     if (!h) return;
-    var r = h.getBoundingClientRect();
-    if (r.height > 0) document.documentElement.style.setProperty('--appHdrH', r.height + 'px');
+    var v = Math.round(h.getBoundingClientRect().height);
+    if (!(v > 0) || v === __hdrH) return;
+    __hdrH = v;
+    document.documentElement.style.setProperty('--appHdrH', v + 'px');
   } catch (eH) {}
 }
+var __fitKey = '';
 function fitFont() {
-  document.documentElement.style.fontSize = fontRootPx() + 'px';
+  // Nothing here depends on the window size. The key makes the call a no-op unless the font
+  // preference really changed - it used to restyle the whole document on every resize tick.
+  var px = fontRootPx();
+  var cfg = fontCfg();
+  var key = px + '|' + (cfg ? [cfg.ui, cfg.uiWeight, cfg.uiItalic, cfg.log, cfg.logWeight,
+                               cfg.logItalic, cfg.num, cfg.numSize, cfg.numWeight].join(',') : '');
+  if (key === __fitKey) { syncAppHeaderVar(); return; }
+  __fitKey = key;
+  document.documentElement.style.fontSize = px + 'px';
   syncAppHeaderVar();
   try { applyFontVars(); } catch (eFF) {}
 }

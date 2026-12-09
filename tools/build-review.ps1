@@ -11,7 +11,7 @@ $ROOT = Split-Path -Parent $PSScriptRoot
 $SRC  = Join-Path $ROOT 'desktop-connect\src'
 $W2   = Join-Path $ROOT 'webview2'
 $OBJ  = Join-Path $ROOT 'build\obj'
-$PUB  = Join-Path (Split-Path -Parent $ROOT) 'Meter Gomoku generation 2'
+$PUB  = Join-Path $ROOT 'Meter Gomoku generation 2'
 $EXE  = Join-Path $PUB 'Review and analyze.exe'
 
 $MSVC = 'C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.52.37025'
