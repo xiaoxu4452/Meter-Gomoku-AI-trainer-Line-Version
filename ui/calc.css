@@ -2666,7 +2666,8 @@ body.setwin .sp-page-fill #colorPop .cp-body::-webkit-scrollbar-thumb{background
    media query: with the query the 80% width could apply to a window that was actually
    wide (different CSS-vs-window widths), so narrow looked full-size and wide looked
    shrunk. Class on = narrow = 80%, class off = wide = full width. */
-body.compactDock .dock.has{
+body.compactDock .dock.has,
+body.docksTight .dock.has{
   flex-basis:calc(var(--dock-w,324px) * .8);
   width:calc(var(--dock-w,324px) * .8);
 }

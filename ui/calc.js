@@ -16586,13 +16586,47 @@ function ingestExternal(text) {
 var LAY_KEY = 'gbcalc.layout.v7';
 function layKey() { return 'gbcalc.layout.v8'; }
 
-// Two 324 px docks + the board column + the key row only fit side by side above
-// roughly 1240 CSS px. Below that the cards merge into one dock (compact), which is
-// what keeps the board at least as wide as its button row at every window size.
-var COMPACT_W = 1240;    var LAY_SIDE = 'L';
+// Dock layout has three stages, decided by the same measurement the window floor uses:
+//   wide   - two docks at full width (room for 2 x dock + the full key row)
+//   tight  - two docks at 80% (the keys still fit; the panels give way first)
+//   single - one dock (even 80% + 80% would squeeze the board below its key row)
+// A fixed threshold merged while the window was still comfortably wide; deriving it
+// from the measured row means the panels only collapse when they really squeeze.
+var LAY_SIDE = 'L';
+var _dockMode = 'wide';
+function stageChromeX() {
+  var st = document.getElementById('stage');
+  if (!st) return 16;
+  var cs = getComputedStyle(st);
+  return (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) +
+         (parseFloat(cs.columnGap) || 0) * 2;
+}
+function dockBaseWidth() {
+  var d = els.dockL || document.getElementById('dockL');
+  var v = d ? parseFloat(getComputedStyle(d).getPropertyValue('--dock-w')) : NaN;
+  return (isFinite(v) && v > 0) ? v : 324;
+}
+function dockMode() {
+  var f = document.getElementById('boardFoot');
+  var need = f ? Math.ceil(f.getBoundingClientRect().width) : 0;
+  if (!need) return _dockMode;
+  var base = dockBaseWidth(), chrome = stageChromeX();
+  var wide = need + base * 2 + chrome;
+  var tight = need + base * 1.6 + chrome;
+  var w = window.innerWidth || document.documentElement.clientWidth || 0;
+  // 12 px dead band so dragging along a boundary cannot flap between layouts
+  if (w < tight - 12) _dockMode = 'single';
+  else if (w > tight + 12 && w < wide - 12) _dockMode = 'tight';
+  else if (w > wide + 12) _dockMode = 'wide';
+  return _dockMode;
+}
 function isCompactLayout() {
   if (SET_MODE || LINK_MODE || RV_MODE || VIS_MODE) return false;
-  return (window.innerWidth || document.documentElement.clientWidth || 0) < COMPACT_W;
+  return dockMode() === 'single';
+}
+function isTightDocks() {
+  if (SET_MODE || LINK_MODE || RV_MODE || VIS_MODE) return false;
+  return dockMode() === 'tight';
 }
 function dockBySide(side) { return (side === 'R') ? els.dockR : els.dockL; }
 function otherSide(side) { return (side === 'R') ? 'L' : 'R'; }
@@ -16687,9 +16721,11 @@ function applyLayout() {
   restoreWideOrder(l);
   if (fresh) { if (linkSessionOn()) defaultLayoutLink(); else defaultLayout(); }
 
-  var compact = isCompactLayout();
+  var mode = dockMode();
+  var compact = mode === 'single';
   if (compact) mergeCardsToSide(LAY_SIDE);
   document.body.classList.toggle('compactDock', compact);
+  document.body.classList.toggle('docksTight', mode === 'tight');
 
   var col = l.collapsed || {};
   [].forEach.call(document.querySelectorAll('.card'), function (card) {
@@ -16730,7 +16766,8 @@ function persistLayout() {
 function syncResponsiveDock() {
   if (SET_MODE || LINK_MODE || RV_MODE || VIS_MODE) return;
   if (!els.dockL || !els.dockR) return;
-  var compact = isCompactLayout();
+  var mode = dockMode();
+  var compact = mode === 'single';
   var was = document.body.classList.contains('compactDock');
   if (compact) {
     // merge whenever the columns are split (or the class was stale), not only when the right
@@ -16758,6 +16795,7 @@ function syncResponsiveDock() {
     }
   }
   document.body.classList.toggle('compactDock', compact);
+  document.body.classList.toggle('docksTight', mode === 'tight');
   syncDocks();
   buildCardMenu();
 }
