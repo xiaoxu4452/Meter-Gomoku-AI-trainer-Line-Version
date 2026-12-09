@@ -1576,10 +1576,29 @@ function reportMinWinWidth() {
   // exist yet, and caching then would suppress every later retry (min floor stuck).
   try {
     if (!window.chrome || !window.chrome.webview) return;
-    window.chrome.webview.postMessage({ type: 'minWinW', w: minCss });
+    // Send innerWidth as well: the host derives the real device-per-CSS ratio from
+    // it instead of trusting the DPI value, so a mis-scaled conversion can no longer
+    // let the window shrink until the last key is clipped.
+    window.chrome.webview.postMessage({ type: 'minWinW', w: minCss, inner: inner });
     window.__minWinCssW = minCss;
   } catch (e) {}
 }
+// Report on window resize as well as on layout: the drag can move the window faster
+// than a layout pass, and the floor must follow every step so no key is ever cut.
+(function () {
+  if (window.__minWinHooked) return;
+  window.__minWinHooked = 1;
+  var kick = function () { try { reportMinWinWidth(); } catch (e) {} };
+  window.addEventListener('resize', function () {
+    clearTimeout(window.__mwT);
+    window.__mwT = setTimeout(kick, 90);
+  });
+  try {
+    if (document.fonts && document.fonts.ready && document.fonts.ready.then)
+      document.fonts.ready.then(kick);
+  } catch (e) {}
+  [400, 1500, 3500].forEach(function (t) { setTimeout(kick, t); });
+})();
 var _footObs = null;
 function closeAiSidePop() {
   if (els.aiSidePop) els.aiSidePop.hidden = true;

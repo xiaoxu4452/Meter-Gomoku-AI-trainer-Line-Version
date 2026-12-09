@@ -1905,6 +1905,18 @@ static int GbDpiFor(HWND h) {
 
 static int GbPx(HWND h, int css) { return MulDiv(css, GbDpiFor(h), 96); }
 
+// Device pixels per CSS pixel measured from the page itself (clientWidth/innerWidth,
+// stored as thousandths; 0 = not measured yet). The host DPI and the scaling the
+// WebView actually uses can disagree - DPI virtualisation, a per-monitor switch, or
+// a runtime zoom - and then converting a CSS floor with DPI alone lets the window
+// shrink past the point where the key row still fits, which clips the last button.
+static std::atomic<int> g_pxPerCssMilli{ 0 };
+static int GbCssToPx(HWND h, int css) {
+  int m = g_pxPerCssMilli.load();
+  if (m > 0) return (int)((long long)css * m / 1000);
+  return GbPx(h, css);
+}
+
 // Window frame (non-client area) in device pixels. The UI reports a floor for the
 // CLIENT width, while ptMinTrackSize / SetWindowPos take the whole window: without
 // adding the frame back the client ends up narrower than the button row and the
@@ -4673,16 +4685,29 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     }
 
                 if (s.find("\"minWinW\"") != std::string::npos) {
-      // Dynamic window floor from the UI: board column width + one full button
-      // row. Converted with the live window DPI on every WM_GETMINMAXINFO, so
-      // low/high-density screens keep the same visual proportions.
+      // Dynamic window floor from the UI: the full key row plus a small margin, in
+      // CSS pixels. The page also sends its innerWidth so the host can measure the
+      // real device-per-CSS ratio instead of trusting the DPI value alone.
       int w = JsonIntAfter(s, "\"w\":");
+      int inner = JsonIntAfter(s, "\"inner\":");
       if (w >= 520 && w <= 2400) {
         g_dynMinCssW.store(w);
-        LogMsg("[ui] dynamic min width " + std::to_string(w) + " css px");
+        if (g_hwnd && IsWindow(g_hwnd) && inner > 0) {
+          RECT cr = {}; GetClientRect(g_hwnd, &cr);
+          int cw = cr.right - cr.left;
+          if (cw > 0 && inner > 0) {
+            int milli = (int)((long long)cw * 1000 / inner);
+            if (milli >= 500 && milli <= 8000) g_pxPerCssMilli.store(milli);
+          }
+        }
+        int milli = g_pxPerCssMilli.load();
+        LogMsg("[ui] dynamic min width " + std::to_string(w) + " css px (inner " +
+               std::to_string(inner) + ", scale " +
+               std::to_string(milli / 1000) + "." +
+               std::to_string((milli % 1000) / 10) + ")");
         if (g_hwnd && IsWindow(g_hwnd)) {
           RECT cr = {}; GetClientRect(g_hwnd, &cr);
-          int minPx = GbPx(g_hwnd, w);
+          int minPx = GbCssToPx(g_hwnd, w);
           if (cr.right - cr.left < minPx) {
             RECT wr = {}; GetWindowRect(g_hwnd, &wr);
             // Window width already contains the frame; the delta is client-only.
@@ -9825,7 +9850,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       MINMAXINFO* mm = (MINMAXINFO*)l;
       int dyn = g_dynMinCssW.load();
       int cssW = dyn > 0 ? dyn : kMainMinCssW;
-      int mw = GbPx(h, cssW) + GbFrameW(h), mh = GbPx(h, kMainMinCssH);
+      int mw = GbCssToPx(h, cssW) + GbFrameW(h), mh = GbPx(h, kMainMinCssH);
       GbClampToWorkArea(h, mw, mh);
       mm->ptMinTrackSize.x = mw;
       mm->ptMinTrackSize.y = mh;
@@ -9992,7 +10017,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     // hold the UI floor (board column == full key row), otherwise the keys would
     // overflow the board column right after the first paint.
     int dynW = g_dynMinCssW.load();
-    int minClient = GbPx(g_hwnd, dynW > 0 ? dynW : kMainMinCssW);
+    int minClient = GbCssToPx(g_hwnd, dynW > 0 ? dynW : kMainMinCssW);
     RECT cr = {}; GetClientRect(g_hwnd, &cr);
     if (cr.right - cr.left < minClient) {
       RECT wr = {}; GetWindowRect(g_hwnd, &wr);
