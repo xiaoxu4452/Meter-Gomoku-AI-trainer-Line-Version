@@ -42,6 +42,7 @@
 #include <cstring>
 #include <condition_variable>
 #include <deque>
+#include <map>
 #include <intrin.h>   
 #include <immintrin.h> 
 #include <mutex>
@@ -64,6 +65,17 @@ static ICoreWebView2Controller* g_controller = nullptr;
 static ICoreWebView2Environment* g_env = nullptr;
 static std::atomic<bool> g_running{true};
 static std::atomic<int> g_wvFailKind{-1};
+// ★ 2026-12-10：沙箱降级标志。实测（火绒/联想杀毒引擎在跑）会拦掉 Chromium 的渲染进程沙箱，
+// 表现是 controller 建得起来、渲染进程一创建就退出（kind=1），页面永远打不开；加 --no-sandbox
+// 立刻恢复 PAGE READY。默认始终先用完整沙箱，只有连续失败到预算才降级一次，并写日志留痕。
+static std::atomic<bool> g_wvNoSandbox{false};
+// 刻意发起的重建（阶梯里的第 2/3 步）要能绕过 RecoverMainWebView 的 3s 节流，
+// 否则「先重建、再降级」这两步间隔只有几百毫秒，第二步会被节流直接吞掉 —— 等于没降级。
+static std::atomic<bool> g_wvRebuildUrgent{false};
+// 已经「整棵重建」过几次（页面真正 ready 时清零）。ProcFailHandler 的重试计数是**每个
+// webview 实例各自一份**，而重建会 new 一个新 handler ⇒ 局部计数永远停在 1~2，
+// 降级这一步根本走不到（实测过：会无限「重建 → 又死 → 重建」）。所以升级判据必须是全局的。
+static std::atomic<int> g_wvRebuilds{0};
 
 static HANDLE g_job = nullptr;
 
@@ -347,6 +359,8 @@ static void LogMsg(const std::string& s) {
   fclose(f);
 }
 
+// 工作线程可能在主窗关闭/重建 WebView 的同时投递消息。先原子取走并 AddRef，
+// 用完再 Release，避免 g_webview 被别的线程 Release 后出现 use-after-free。
 static ICoreWebView2* WebviewAcquire() {
   ICoreWebView2* p = reinterpret_cast<ICoreWebView2*>(
       InterlockedCompareExchangePointer(reinterpret_cast<PVOID*>(&g_webview), nullptr, nullptr));
@@ -718,6 +732,7 @@ static std::wstring PickDbPath(HWND owner, bool forSave, const std::wstring& sug
 struct DbJob {
   std::string action, path, name, coord;
   std::string mark, label;     int rule = 0;
+  // YixinBoard 全套 DB 操作：TVD 写值 / 批量删除类型 / 导出路径。
   int mask = 1, value = 0, depth = 0;
   std::string delType, outPath;
   bool recursive = false;  // YXDELETEDATABASEALL <type>RECURSIVE ...
@@ -802,10 +817,10 @@ struct DbProc {
             if (!ReadFile(outR, rb, avail, &n, nullptr) || !n) break;
             pending.append(rb, n);
           }
-          consume();
+          consume();  // 子进程可能写完 token 立刻退出，尾包也要判定成功
           break;
         }
-        Sleep(2);
+        Sleep(2);   // 让出 CPU：空转等 120s 会把整个主线程拖慢
         continue;
       }
       DWORD n = 0, want = avail > (DWORD)sizeof(rb) ? (DWORD)sizeof(rb) : avail;
@@ -835,7 +850,9 @@ static std::wstring DbAsciiTempPath() {
          L"-" + std::to_wstring(GetTickCount64()) + L"-" + std::to_wstring(++seq) + L".db";
 }
 
-
+/* YixinBoard 把打开的库同时交给搜索引擎（Rapfi setDatabase 会 attach 到 Engine）。
+   我们给主引擎一份稳定的 ASCII 镜像：中文真路径不能直发，且查询 worker 的临时库
+   每次重载都会换名字，主引擎必须一直指着同一份文件。 */
 static std::wstring DbEngineBookPath() {
   wchar_t buf[MAX_PATH] = {0};
   DWORD n = GetTempPathW(MAX_PATH, buf);
@@ -844,7 +861,8 @@ static std::wstring DbEngineBookPath() {
   return base + L"gbcalc-engine-book-" + std::to_wstring(GetCurrentProcessId()) + L".db";
 }
 
-
+/* 与 Rapfi YXDBStorage::flush() 的 num_backups_on_save=2 同款轮转：
+   _bak2 <- _bak1 <- 当前文件，然后当前文件才被新库替换。 */
 static void DbRotateBackups(const std::wstring& target) {
   if (!FileExists(target)) return;
   size_t slash = target.find_last_of(L"\\/");
@@ -938,7 +956,9 @@ static bool DbLoad(DbProc& proc, const std::wstring& target, int rule, bool read
   return true;
 }
 
-
+/* YixinDB 的 key 里带着 rule，同一本库在错误规则下查询会「什么都查不到」。
+   参考 Rapfi/YixinBoard 的做法：打开后对 0/1/2 三种规则各查一次根节点，
+   按「带 boardText 的点数 × 1000 + 子节点数」打分，得分最高的就是库规则。 */
 static int DbProbeRule(DbProc& proc, const std::string& coord) {
   int bestRule = -1, bestScore = -1;
   for (int r = 0; r <= 2; ++r) {
@@ -969,6 +989,7 @@ static int DbProbeRule(DbProc& proc, const std::string& coord) {
     if (score > bestScore) { bestScore = score; bestRule = r; }
   }
   if (bestRule < 0) bestRule = 0;
+  // 探测循环最后一条 INFO RULE 2 会留在引擎里；收尾恢复，否则后续查询用错规则。
   proc.send("INFO RULE " + std::to_string(bestRule) + "\n");
   return bestRule;
 }
@@ -1042,12 +1063,16 @@ static void DbWorkerLoop() {
       continue;
     }
 
+    // YixinBoard: yxquerydatabaseone / yxquerydatabasetext。回包走 dbInfo，
+    // 由页面把局面值或注释显示在状态行，不挂到棋盘标注层。
     if (j.action == "queryOne" || j.action == "queryText" || j.action == "queryAllText") {
       if (!proc.alive() || proc.target != target || proc.rule != j.rule) {
         int c = 0; std::string e;
         if (!DbLoad(proc, target, j.rule, true, c, e)) { DbPostResult(j, false, 0, e); continue; }
       }
       bool one = (j.action == "queryOne");
+      // YXQUERYDATABASEALLT = queryDatabaseAll + queryDatabaseText(getPosition=false)，
+      // 先吐局面标注再给一条 DATABASE TEXT "<全库文本>"，所以 token 仍是 DATABASE TEXT。
       const char* cmdName = (j.action == "queryAllText") ? "YXQUERYDATABASEALLT "
                             : (one ? "YXQUERYDATABASEONE " : "YXQUERYDATABASETEXT ");
       std::string out;
@@ -1072,6 +1097,8 @@ static void DbWorkerLoop() {
       continue;
     }
 
+    // YixinBoard: yxedittvddatabase / yxedittextdatabase / yxdeletedatabaseone|all。
+    // 写完必须落盘真路径、轮转备份、再让主引擎重新挂库。
     if (j.action == "editComment" || j.action == "editTVD" ||
         j.action == "deleteOne" || j.action == "deleteAll") {
       int cnt = 0; std::string e;
@@ -1093,6 +1120,7 @@ static void DbWorkerLoop() {
         script = "YXDELETEDATABASEONE " + pos + "DONE\n";
       } else {
         // Rapfi: YXDELETEDATABASEALL <type>[RECURSIVE] <pos>DONE
+        // RECURSIVE 让不匹配记录的后续分支也不再遍历（NoDeleteRecursive）。
         std::string typ = j.delType;
         if (j.recursive && !typ.empty()) typ += "RECURSIVE";
         script = "YXDELETEDATABASEALL " +
@@ -1113,6 +1141,8 @@ static void DbWorkerLoop() {
       continue;
     }
 
+    // YixinBoard: yxdbtotxt / yxdbtolib / yxdbtsplit。引擎只认窄字符路径，
+    // 先写 ASCII 临时文件再 CopyFileW 回用户选中的真路径。
     if (j.action == "exportTxt" || j.action == "exportTxtAll" ||
         j.action == "exportLib" || j.action == "split") {
       if (!proc.alive() || proc.target != target || proc.rule != j.rule) {
@@ -1135,6 +1165,7 @@ static void DbWorkerLoop() {
       continue;
     }
 
+    // YixinBoard: yxlibtodb / yxdbmerge。导入后必须落盘 + 轮转备份 + 主引擎重挂。
     if (j.action == "importLib" || j.action == "merge") {
       int cnt = 0; std::string e;
       bool have = proc.alive() && proc.target == target && proc.rule == j.rule &&
@@ -1202,6 +1233,7 @@ static void DbWorkerLoop() {
           DbPostResult(j, false, 0, err); continue;
         }
       }
+      // 探测库本身使用的规则，探测到不同规则就用它重新装载（汉字标注全靠这个）。
       int realRule = DbProbeRule(proc, "");
       if (realRule >= 0 && realRule != j.rule) {
         int n2 = 0; std::string e2;
@@ -1209,6 +1241,7 @@ static void DbWorkerLoop() {
           count = n2; j.rule = realRule;
         }
       }
+      // 与 YixinBoard 的 setDatabase 对齐：主搜索引擎也挂上这本库，查库着法参与搜索。
       DbPublishEngineBook(target, j.rule);
       DbPostResult(j, true, count, "");
       continue;
@@ -3901,10 +3934,21 @@ class ResHandler : public Cb<ICoreWebView2WebResourceRequestedEventHandler> {
     std::vector<uint8_t> content;
     bool ok = false;
     const char* how = "none";
+    // ★ pak 内容进程内缓存：calc.js 817KB + calc.css 137KB 每导航一次都要「整包读入 → 扫目录 →
+    // FNV 校验 → 解密」，而 rv / set / rva 三个窗口各自导航一次，等于同一份字节白解好几遍
+    // （启动日志里 [res] serve calc.js how=pak 会连着出现 3 次，合计 2.4MB 无效 IO）。
+    // pak 在运行期只读，所以 key 带上「文件大小 + 最后写时间」当版本号：
+    // pak 被换掉（重装/热更）时 key 自动变化，缓存失效，绝不会喂出陈旧 UI。
+    const std::string name8 = WideToUtf8(path);
+    const std::string ck = PakStamp() + "|" + name8;
+    if (PakCached(ck, content)) { ok = true; how = "pak-cache"; }
             std::wstring enc = Join(UiDir(), path + L".enc");
-    if (gbCalcReadUiPak(Join(UiDir(), L"ui.pak"), WideToUtf8(path), content)) { ok = true; how = "pak"; }
-    else if (FileExists(enc) && gbCalcReadEncFile(enc, content)) { ok = true; how = "enc"; }
-    else if (FileExists(enc)) { how = "enc-decrypt-FAILED"; }
+    if (!ok && gbCalcReadUiPak(Join(UiDir(), L"ui.pak"), name8, content)) {
+      ok = true; how = "pak";
+      StorePak(ck, content);
+    }
+    else if (!ok && FileExists(enc) && gbCalcReadEncFile(enc, content)) { ok = true; how = "enc"; }
+    else if (!ok && FileExists(enc)) { how = "enc-decrypt-FAILED"; }
     if (!ok) {
       std::wstring plain = Join(UiDir(), path);
       if (FileExists(plain)) {
@@ -3932,6 +3976,34 @@ class ResHandler : public Cb<ICoreWebView2WebResourceRequestedEventHandler> {
     RespondMem(args, 200, L"OK", UiMimeFor(path), L"Cache-Control", L"no-store", content);
     return S_OK;
   }
+
+ private:
+  // ui.pak 的版本戳（大小 + 最后写时间）。一次 GetFileAttributesEx 就能拿到，代价可忽略。
+  static std::string PakStamp() {
+    WIN32_FILE_ATTRIBUTE_DATA fa = {};
+    const std::wstring p = Join(UiDir(), L"ui.pak");
+    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &fa)) return "none";
+    char b[80];
+    snprintf(b, sizeof(b), "%lu.%lu:%lu.%lu",
+             (unsigned long)fa.nFileSizeLow, (unsigned long)fa.nFileSizeHigh,
+             (unsigned long)fa.ftLastWriteTime.dwLowDateTime,
+             (unsigned long)fa.ftLastWriteTime.dwHighDateTime);
+    return b;
+  }
+  bool PakCached(const std::string& key, std::vector<uint8_t>& out) {
+    std::lock_guard<std::mutex> lk(pakMu_);
+    auto it = pakCache_.find(key);
+    if (it == pakCache_.end()) return false;
+    out = it->second;
+    return true;
+  }
+  void StorePak(const std::string& key, const std::vector<uint8_t>& v) {
+    if (v.empty()) return;
+    std::lock_guard<std::mutex> lk(pakMu_);
+    if (pakCache_.size() < 64) pakCache_[key] = v;   // 一个 pak 至多 64 条，绝不让它无限长
+  }
+  std::mutex pakMu_;
+  std::map<std::string, std::vector<uint8_t>> pakCache_;
 };
 
 static ResHandler g_resHandler;   
@@ -4752,6 +4824,7 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       g_uiDark = (JsonStrAfterDecoded(s, JKey("theme").c_str()) != "light");
       ApplyDarkTitleBar(g_hwnd, g_uiDark);
       KillTimer(g_hwnd, kMainTimerReload);
+      g_wvRebuilds.store(0);            // 页面真的活了 ⇒ 重建预算归零，下次偶发崩溃还是先走「重载」
       LogBoot("PAGE READY");
       LogMsg("[ui] main page ready - splash stays until the first UI frame is painted");
             SetTimer(g_hwnd, kMainTimerRevealFallback, 600, nullptr);
@@ -5414,13 +5487,57 @@ class ProcFailHandler : public Cb<ICoreWebView2ProcessFailedEventHandler> {
     }
     if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE ||
         k == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
-      LogMsg("[wv2] render process died (kind=" + std::to_string((int)k) + ") - re-navigating");
-      if (sender) sender->Navigate(url_.c_str());
+      // ★ 重试预算：渲染进程连续崩溃时**绝不能无限重导航**。
+      // 2026-12-10 真机上出过一次：UDF 被另一份实例/残留进程独占，渲染进程一起来就被打死，
+      // 旧逻辑每 8 秒重导航一轮、连刷 6 分钟，用户只看到永久遮罩，日志也被刷爆（126 行 [boot]，
+      // 全是 navigation FAILED err=9），完全看不出病根。现在的阶梯是：
+      //   1~2 次：立即重来（瞬时抖动/GC 崩溃这种最常见，代价最低）
+      //   3 次  ：退避 1.2s 并升级为**全控制器重建**（换掉坏掉的浏览器进程，
+      //           而不是反复往同一棵已经死掉的树上挂）
+      //   4 次  ：最后再试一次
+      //   >5 次 ：停手，把原因写进日志，交给上层/用户，而不是继续刷屏
+      const int n = ++fails_;
+      char b[192];
+      snprintf(b, sizeof(b), "[wv2] render process died (kind=%d) attempt %d/%d",
+               (int)k, n, kRenderRetryBudget);
+      LogMsg(b);
+      if (n == 1) {                      // 瞬时抖动：一次重载通常就回来了，代价最低
+        if (sender) sender->Navigate(url_.c_str());
+        return S_OK;
+      }
+      if (!g_wvNoSandbox.load()) {
+        if (g_wvRebuilds.load() < 1) {
+          // 第二次死：整棵重建一次（换掉坏掉的浏览器进程），**仍然带完整沙箱**。
+          // 注意必须先登记 kind —— RecoverMainWebView 开头 exchange(-1) 后 <0 会直接返回，
+          // 只 SetTimer 不 store 等于白触发（这个坑踩过一次）。
+          g_wvRebuilds.fetch_add(1);
+          LogMsg("[wv2] rebuilding browser process (sandbox kept, rebuild #1)");
+          g_wvFailKind.store((int)COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED);
+          g_wvRebuildUrgent.store(true);
+          if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerRecoverWv, 700, nullptr);
+          return S_OK;
+        }
+        // 重建过（全沙箱）还是死 ⇒ 极可能是安全软件（火绒/联想杀毒、360 等）拦了渲染子进程
+        // 的沙箱，实测加 --no-sandbox 立刻恢复 PAGE READY。降级一次并把原因写进日志。
+        g_wvNoSandbox.store(true);
+        LogMsg("[wv2] sandbox appears blocked by a security product -> rebuilding WITHOUT sandbox "
+               "(auto fallback; whitelist this app in your AV to restore full isolation)");
+        g_wvFailKind.store((int)COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED);
+        g_wvRebuildUrgent.store(true);
+        if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerRecoverWv, 300, nullptr);
+        return S_OK;
+      }
+      LogMsg("[wv2] render process keeps dying even without sandbox - giving up auto-retry "
+             "(check WebView2 UDF lock / ui.pak integrity)");
+      g_wvFailKind.store((int)k);
+      return S_OK;
     }
     return S_OK;
   }
  private:
+  static constexpr int kRenderRetryBudget = 3;
   std::wstring url_;
+  int fails_ = 0;
 };
 
 static std::wstring UiBaseUrl(const char* tag) {
@@ -5554,6 +5671,9 @@ static std::wstring GbWv2BrowserArgs() {
       L" --disable-default-apps --disable-breakpad --disable-crash-reporter"
       L" --metrics-recording-only --disable-domain-reliability"
       L" --disable-client-side-phishing-detection";
+  // 沙箱被安全产品拦掉时才降级（见 g_wvNoSandbox 注释）。本 app 只渲染自家 ui.pak，
+  // NavGuardHandler 又把一切外部导航打死，降级后的攻击面很小；正常机器上这一行不会生效。
+  if (g_wvNoSandbox.load()) a += L" --no-sandbox";
   std::wstring extra = getenvW("GB_WV2_ARGS_EXTRA");
   if (!extra.empty()) { a += L" "; a += extra; }
   return a;
@@ -5745,15 +5865,22 @@ static void RecoverMainWebView() {
   if (kind < 0) return;
   static DWORD lastRecover = 0;
   DWORD now = GetTickCount();
-  if (lastRecover && now - lastRecover < 3000) return;
+  // 刻意发起的那几步（第 2 步重建 / 第 3 步降级）要走 urgent 通道；节流只用来挡
+  // 「同一轮里反复 Recover」这种自动风暴 —— 现在 fails_ 计数已经把风暴堵死了。
+  const bool urgent = g_wvRebuildUrgent.exchange(false);
+  if (!urgent && lastRecover && now - lastRecover < 3000) return;
   lastRecover = now;
   if (kind == (int)COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
     LogMsg("[wv2] browser process exited -> rebuild environment/controller");
     WebviewReleaseCurrent();
     if (g_controller) { g_controller->Release(); g_controller = nullptr; }
     if (g_env) { g_env->Release(); g_env = nullptr; }
+    // ★ 重建时也要带上 GbWv2BrowserArgs()：原来传 nullptr，等于把首次启动的
+    // throttle-free / GPU 光栅化参数全丢了（恢复后界面反而更卡），而且降级用的
+    // --no-sandbox 根本传不进去 —— 那这条自愈路径就白建了。
     HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
-        nullptr, WebView2UserDataDir().c_str(), nullptr, new EnvHandler(true));
+        nullptr, WebView2UserDataDir().c_str(), new EnvOptions(GbWv2BrowserArgs()),
+        new EnvHandler(true));
     if (FAILED(hr)) {
       char b[48] = {0};
       sprintf_s(b, "0x%08X", (unsigned)hr);
@@ -9929,6 +10056,23 @@ static std::wstring WebView2UserDataDir() {
       else
         LogMsg("[boot] old WebView2 dir in use, migration skipped (will retry next start)");
     }
+  }
+  // ★ 启动前点名「UDF 是否还被别人攥着」。Chromium 会在 UDF 根下建 SingletonLock / LOCK 并独占持有；
+  // 若另一个实例（另一份安装、上次被强杀后残留的浏览器进程）还开着同一个 UDF，WebView2 创建
+  // controller 时渲染进程会被直接打死，表现出来的就是「窗口出来了、但永远卡在遮罩」。
+  // 换数据目录能绕过去，但会丢 localStorage（主题/布局偏好），所以这里只做**探测 + 日志点名**，
+  // 不擅自改路径 —— 下次真出问题，日志第一屏就能看到病根，而不是对着 err=9 猜。
+  {
+    auto lockedByOther = [](const std::wstring& p) {
+      HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, 0 /* share=0：独占探测 */, nullptr,
+                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return false; }
+      const DWORD e = GetLastError();
+      return e == ERROR_SHARING_VIOLATION || e == ERROR_LOCK_VIOLATION;
+    };
+    const std::wstring udfRoot = Join(nu, L"EBWebView");
+    if (lockedByOther(Join(udfRoot, L"SingletonLock")) || lockedByOther(Join(udfRoot, L"LOCK")))
+      LogMsg("[boot] WARN WebView2 user data dir is held by another process: " + WideToUtf8(nu));
   }
   return nu;
 }
