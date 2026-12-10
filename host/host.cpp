@@ -72,10 +72,6 @@ static std::atomic<bool> g_wvNoSandbox{false};
 // 刻意发起的重建（阶梯里的第 2/3 步）要能绕过 RecoverMainWebView 的 3s 节流，
 // 否则「先重建、再降级」这两步间隔只有几百毫秒，第二步会被节流直接吞掉 —— 等于没降级。
 static std::atomic<bool> g_wvRebuildUrgent{false};
-// 已经「整棵重建」过几次（页面真正 ready 时清零）。ProcFailHandler 的重试计数是**每个
-// webview 实例各自一份**，而重建会 new 一个新 handler ⇒ 局部计数永远停在 1~2，
-// 降级这一步根本走不到（实测过：会无限「重建 → 又死 → 重建」）。所以升级判据必须是全局的。
-static std::atomic<int> g_wvRebuilds{0};
 
 static HANDLE g_job = nullptr;
 
@@ -4824,7 +4820,6 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       g_uiDark = (JsonStrAfterDecoded(s, JKey("theme").c_str()) != "light");
       ApplyDarkTitleBar(g_hwnd, g_uiDark);
       KillTimer(g_hwnd, kMainTimerReload);
-      g_wvRebuilds.store(0);            // 页面真的活了 ⇒ 重建预算归零，下次偶发崩溃还是先走「重载」
       LogBoot("PAGE READY");
       LogMsg("[ui] main page ready - splash stays until the first UI frame is painted");
             SetTimer(g_hwnd, kMainTimerRevealFallback, 600, nullptr);
@@ -5506,19 +5501,10 @@ class ProcFailHandler : public Cb<ICoreWebView2ProcessFailedEventHandler> {
         return S_OK;
       }
       if (!g_wvNoSandbox.load()) {
-        if (g_wvRebuilds.load() < 1) {
-          // 第二次死：整棵重建一次（换掉坏掉的浏览器进程），**仍然带完整沙箱**。
-          // 注意必须先登记 kind —— RecoverMainWebView 开头 exchange(-1) 后 <0 会直接返回，
-          // 只 SetTimer 不 store 等于白触发（这个坑踩过一次）。
-          g_wvRebuilds.fetch_add(1);
-          LogMsg("[wv2] rebuilding browser process (sandbox kept, rebuild #1)");
-          g_wvFailKind.store((int)COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED);
-          g_wvRebuildUrgent.store(true);
-          if (g_hwnd && IsWindow(g_hwnd)) SetTimer(g_hwnd, kMainTimerRecoverWv, 700, nullptr);
-          return S_OK;
-        }
-        // 重建过（全沙箱）还是死 ⇒ 极可能是安全软件（火绒/联想杀毒、360 等）拦了渲染子进程
-        // 的沙箱，实测加 --no-sandbox 立刻恢复 PAGE READY。降级一次并把原因写进日志。
+        // 第二次还死 ⇒ 不是偶发：实测两次相邻失败只隔 80~120ms，都是「创建即死」。
+        // 沙箱是**环境属性**，用同样参数再重建必然同样失败；而 WebView2 的 ProcessFailed
+        // 事件最长要等 ~8s 才上报（旧日志里"每 8 秒一轮"就是这个延迟），多那一轮纯属白等。
+        // 所以直接降级并点名原因，把启动耗时从 4~13s 压到 ~2s。
         g_wvNoSandbox.store(true);
         LogMsg("[wv2] sandbox appears blocked by a security product -> rebuilding WITHOUT sandbox "
                "(auto fallback; whitelist this app in your AV to restore full isolation)");
