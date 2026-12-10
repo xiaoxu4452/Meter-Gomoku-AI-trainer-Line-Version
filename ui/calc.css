@@ -341,7 +341,9 @@ body.rv :is(#hdr,#dockL,#dockR){display:none}
 #aiSidePop .tglbtn .tgl-txt{font-size:.84rem}
 
 
-
+/* 复盘器思路：弹窗悬浮在按钮行上方，不占用行内宽度、不隐藏任何按钮。
+   只能做纯透明度淡入：spIn 的 transform 会覆盖 translateX(-50%)，让弹窗
+   开场偏右、结束瞬间跳回中线（用户看到的“从右向左抖动”）。 */
 @keyframes popFade{from{opacity:0}to{opacity:1}}
 #boardFoot > #aiSidePop,
 #boardFoot > #shiftPop,
@@ -1261,8 +1263,13 @@ body.vis #visDrawer:not([hidden]){
 }
 .vd-head{display:flex; align-items:center; gap:.45rem}
 .vd-head .ttl{font-weight:700; color:var(--ink)}
-.vd-list{flex:1 1 auto; min-height:0; overflow-y:auto; display:grid;
-  grid-template-columns:1fr 1fr; gap:.4rem; align-content:start}
+.vd-list{flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; display:grid;
+  grid-template-columns:1fr 1fr; grid-auto-rows:min-content; gap:.4rem; align-content:start;
+  overscroll-behavior:contain; scrollbar-gutter:stable}
+/* ★ 2026-12-10：149 张图会堆成一条条细线 —— 根因是 grid 的隐式行在受限高度里被压扁
+   （行高 auto 参与压缩），于是内容"恰好塞得下"，overflow-y:auto 永远不会出现滚动条。
+   用 grid-auto-rows:min-content 把行钉在内容高度，再给 item 一个下限，双保险。 */
+.vd-item{min-height:5.2rem}
 .vd-item{position:relative; margin:0; padding:0; border:1px solid var(--border);
   border-radius:9px; background:var(--page, var(--card)); cursor:pointer; overflow:hidden}
 .vd-item img{display:block; width:100%; height:4.8rem; object-fit:contain; background:var(--card)}
