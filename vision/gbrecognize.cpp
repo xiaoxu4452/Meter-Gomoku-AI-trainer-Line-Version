@@ -1065,6 +1065,19 @@ Json recognizeCore(const cv::Mat& img, const cv::Mat& gray, int size) {
     cv::Mat svc = boardToService(picked.board);
     out.set("black", stonesJson(svc, 1));
     out.set("white", stonesJson(svc, 2));
+
+    // ★ 2026-12-09：这条自适应识图路径原来**完全不读手数** —— 同步定位失败退回这里
+    //   的几张题面截图因此只有黑白列表、moves 为空（识图等于没用）。几何本来就在手上
+    //   （xsI/ysI/step），直接复用同一套读子流程即可。
+    {
+        GeoLike g;
+        g.size = size;
+        g.spacing = step;
+        g.x_lines.assign(xsI.begin(), xsI.end());
+        g.y_lines.assign(ysI.begin(), ysI.end());
+        cv::Mat mvBoard = picked.board.clone();
+        out.set("moves", readStoneMoveNumbers(img, g, mvBoard, /*strict=*/true));
+    }
     return out;
 }
 
