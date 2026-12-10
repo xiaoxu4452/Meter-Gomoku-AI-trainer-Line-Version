@@ -659,6 +659,23 @@ static std::vector<unsigned char> Base64Decode(const std::string& in) {
   return out;
 }
 
+// 识图 dll 兜底用（见 VisDllRecognize）：dll 的 GbvRecognizeJson 要 base64 图，不吃文件路径。
+static std::string Base64Encode(const unsigned char* p, size_t n) {
+  static const char* T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string o;
+  o.reserve((n + 2) / 3 * 4);
+  for (size_t i = 0; i < n; i += 3) {
+    const unsigned v = ((unsigned)p[i] << 16) |
+                       ((i + 1 < n) ? ((unsigned)p[i + 1] << 8) : 0u) |
+                       ((i + 2 < n) ? (unsigned)p[i + 2] : 0u);
+    o.push_back(T[(v >> 18) & 63]);
+    o.push_back(T[(v >> 12) & 63]);
+    o.push_back((i + 1 < n) ? T[(v >> 6) & 63] : '=');
+    o.push_back((i + 2 < n) ? T[v & 63] : '=');
+  }
+  return o;
+}
+
 static std::wstring PickSavePathAs(const std::wstring& suggested, HWND owner,
                                    const wchar_t* filter, const wchar_t* defExt,
                                    const wchar_t* title) {
@@ -3136,6 +3153,60 @@ static std::string VisResultSummary(const std::string& js) {
   return out;
 }
 
+// ★ 进程内识图（dll）——安全软件拦子进程时的兜底路径。
+// 为什么需要：GomokuVision.exe 要抓屏/读屏，在 360、火绒这类 HIPS 眼里是"屏幕监控"，
+// 常驻服务和一次性 spawn 都可能被拦；一旦被拦，识图功能就整块失效。
+// 而 GomokuVision.dll 是静态链 OpenCV 的独立产物（Vision/ 目录下没有别的 dll，实测可单独加载），
+// 它和 exe 走同一条 scanOnce(forceSync)，读子口径一致；同进程调用不创建新进程、不碰屏幕，
+// 是最不容易被拦的路径。定位：**只在命名管道失败后**才加载，正常路径一行不受影响。
+static bool VisDllRecognize(const std::vector<unsigned char>& img, int boardSize, bool nosnap,
+                            const std::string& recogJson, bool scanMode, std::string& out) {
+  typedef int (*RecogFn)(const char*, int, char*, int);
+  typedef int (*ScanFn)(const char*, int, int, char*, int);
+  static HMODULE mod = nullptr;
+  static RecogFn pRecog = nullptr;
+  static ScanFn  pScan = nullptr;
+  static bool tried = false;
+  if (!tried) {
+    tried = true;
+    std::wstring p = Join(Join(ExeDir(), L"Vision"), L"GomokuVision.dll");
+    mod = LoadLibraryW(p.c_str());
+    if (!mod) {
+      LogMsg("[vis] dll fallback: LoadLibrary failed err=" + std::to_string((int)GetLastError()));
+      return false;
+    }
+    pRecog = (RecogFn)GetProcAddress(mod, "GbvRecognizeJson");
+    pScan  = (ScanFn)GetProcAddress(mod, "GbvScanImage");
+    LogMsg(std::string("[vis] dll fallback ready (recog=") + (pRecog ? "1" : "0") +
+           ", scan=" + (pScan ? "1" : "0") + ")");
+  }
+  if (img.empty()) return false;
+  std::vector<char> buf((size_t)1 << 18);          // 256 KB：识图 JSON 通常 << 100 KB
+  int r = 0;
+  if (scanMode) {
+    if (!pScan) return false;
+    r = pScan((const char*)img.data(), (int)img.size(), 1, buf.data(), (int)buf.size());
+    if (r < 0 && -r >= (int)buf.size()) {
+      buf.resize((size_t)(-r) + 64);
+      r = pScan((const char*)img.data(), (int)img.size(), 1, buf.data(), (int)buf.size());
+    }
+  } else {
+    if (!pRecog) return false;
+    const std::string req = std::string("{\"mode\":\"image\",\"size\":") + std::to_string(boardSize) +
+        ",\"algo\":\"sync\"" + (nosnap ? ",\"nosnap\":true" : "") +
+        ",\"recog\":" + (recogJson.empty() ? "{}" : recogJson) +
+        ",\"image\":\"data:image/png;base64," + Base64Encode(img.data(), img.size()) + "\"}";
+    r = pRecog(req.data(), (int)req.size(), buf.data(), (int)buf.size());
+    if (r < 0 && -r >= (int)buf.size()) {
+      buf.resize((size_t)(-r) + 64);
+      r = pRecog(req.data(), (int)req.size(), buf.data(), (int)buf.size());
+    }
+  }
+  if (r <= 0) { LogMsg("[vis] dll recognize returned " + std::to_string(r)); return false; }
+  out.assign(buf.data(), (size_t)r);
+  return true;
+}
+
 static void RunVisionForVis(std::string req) {
   std::string mode = JsonStrAfter(req, "\"mode\":");
   std::string data = JsonStrAfter(req, "\"data\":");
@@ -3204,6 +3275,16 @@ static void RunVisionForVis(std::string req) {
         return;
       }
       LogMsg("[vis] pipe path unavailable -> spawn fallback (mode=" + mode + ")");
+      // ★ 先试进程内 dll，再去 spawn：被安全软件拦掉子进程时，spawn 一定失败，
+      //   而 dll 同进程调用通常不受影响。成功就直接返回，连临时图文件都不用落盘。
+      if (VisDllRecognize(bytes, boardSize, skipSnap, recogJson, mode == "scan", js)) {
+        LogMsg("[vis] recognize ok (" + std::to_string(js.size()) +
+               " bytes, mode=" + mode + ", via in-process dll)" + VisResultSummary(js));
+        PostToVisPageSoon("{\"type\":\"visResult\",\"mode\":\"" + mode +
+                          (seq.empty() ? "" : "\",\"seq\":" + seq) +
+                          "\",\"result\":" + js + "}");
+        return;
+      }
     } else {
       LogMsg("[vis] test model (Vision-test) -> one-shot CLI recognizer (mode=" + mode + ")");
     }
@@ -3249,7 +3330,30 @@ static void RunVisionForVis(std::string req) {
   BOOL ok = CreateProcessW(nullptr, cmdBuf.data(), nullptr, nullptr, TRUE,
                            CREATE_NO_WINDOW, nullptr, cwd.c_str(), &si, &pi);
   CloseHandle(wr);                       
-  if (!ok) { CloseHandle(rd); fail("spawn failed"); DeleteFileW(imgPath.c_str()); return; }
+  if (!ok) {
+    const DWORD spawnErr = GetLastError();
+    CloseHandle(rd);
+    DeleteFileW(imgPath.c_str());
+    // CreateProcessW 返回 FALSE（错误码常见 5=拒绝访问 / 225=AV 拦截）基本就是被安全软件拦了。
+    // 这是最后一道兜底：走进程内 dll（不创建任何新进程），让识图在强力查杀下仍可用。
+    {
+      int bs = JsonIntAfter(req, "\"size\":");
+      if (bs < 9 || bs > 25) bs = 15;
+      std::string dj;
+      if (VisDllRecognize(bytes, bs, skipSnap, recogJson, mode == "scan", dj)) {
+        LogMsg("[vis] recognize ok (" + std::to_string(dj.size()) +
+               " bytes, mode=" + mode + ", via in-process dll after spawn failed)" +
+               VisResultSummary(dj));
+        PostToVisPageSoon("{\"type\":\"visResult\",\"mode\":\"" + mode +
+                          (seq.empty() ? "" : "\",\"seq\":" + seq) +
+                          "\",\"result\":" + dj + "}");
+        return;
+      }
+    }
+    LogMsg("[vis] spawn failed err=" + std::to_string((int)spawnErr));
+    fail("spawn failed");
+    return;
+  }
   CloseHandle(pi.hThread);
   ApplyVisionAffinity(pi.hProcess);      
   if (g_job) AssignProcessToJobObject(g_job, pi.hProcess);   

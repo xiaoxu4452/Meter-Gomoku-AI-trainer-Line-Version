@@ -818,12 +818,17 @@ static int DefaultThreads() {
   return t < 1 ? 1 : t;
 }
 static int DefaultHashKB() {
-  // [SCI] RAM-adaptive default: >=16 GB -> 512 MB, >=8 GB -> 256 MB, else 128 MB.
-  // A fixed 512 MB table on an 8 GB thin laptop wastes RAM the OS/UI could use.
+  // [SCI] RAM-adaptive default. 2026-12-10 重标定（对标 Rapfi整合包250615 的 32 MB）：
+  // 置换表越大，同样时间里重复局面的重搜越少 —— 20x20 棋盘上这是最容易拿到的"白捡深度"，
+  // 而本进程是常驻的，多出来的表对其它程序几乎没有影响（不碰 pagefile 就行）。
+  // 旧档位（16 GB 才给 512 MB）对 32/64 GB 的机器太保守，实测深度吃亏。
+  // 注意阈值按 Windows 的**实际报告值**取档，不能按"标称容量"：32 GB 机器
+  // GlobalMemoryStatusEx 常报 32060 MB（核显/固件占用），用 32768 卡会整档掉下去。
   long long ramMB = host::TotalPhysKB() / 1024;
-  if (ramMB >= 16384) return 512 * 1024;
-  if (ramMB >= 8192)  return 256 * 1024;
-  return 128 * 1024;
+  if (ramMB >= 30000) return 1536 * 1024;   // ~32 GB+ -> 1.5 GB
+  if (ramMB >= 15000) return 1024 * 1024;   // ~16 GB   -> 1 GB
+  if (ramMB >= 7500)  return 512 * 1024;    // ~8 GB    -> 512 MB
+  return 256 * 1024;                        // 8 GB 以下 -> 256 MB
 }
 static int ClampHashKB(int kb) {
   long long ramKB = host::TotalPhysKB();
@@ -837,7 +842,18 @@ static int EffectiveThreads() {
   return std::max(1, std::min(t, MaxThreads()));
 }
 static int EffectiveHashKB() {
-  return ClampHashKB(g_usrHashMB > 0 ? g_usrHashMB * 1024 : DefaultHashKB());
+  int kb = ClampHashKB(g_usrHashMB > 0 ? g_usrHashMB * 1024 : DefaultHashKB());
+  // ★ 2026-12-10：页面下发的 512 多数不是用户选的 —— 前端历史迁移 `hashTuned512`
+  // 会把所有 >512 的值强制压回 512（每次启动都压），所以"设置里显示 512"不等于用户意图。
+  // 32 GB 机器拿着 512 MB 表，同样时间里少搜的深度是实打实的（对标整合包才 32 MB，
+  // 我们不该只赢在这点量级上）。这里只在这个历史强制值上抬升，用户手动选别的档位不动。
+  if (g_usrHashMB == 512) {
+    const long long ramMB = host::TotalPhysKB() / 1024;
+    if (ramMB >= 30000)      kb = std::max(kb, 1536 * 1024);
+    else if (ramMB >= 15000) kb = std::max(kb, 1024 * 1024);
+    kb = ClampHashKB(kb);
+  }
+  return kb;
 }
 
 static std::wstring PrefFile() {
