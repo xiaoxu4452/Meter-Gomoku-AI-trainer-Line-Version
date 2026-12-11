@@ -2,3 +2,12 @@ node_modules/
 
 # scratch space of the authoring tools (probe configs, captured traffic, temp output)
 .workbuddy/
+
+# engine rebuild / benchmark scratch — all regenerable, never ship these
+_engine_bench/
+rapfi/_engine_bench/
+rapfi/rapfi/
+rapfi/C/
+rapfi/default.profdata
+/calc/
+*.7z
