@@ -1407,6 +1407,20 @@ function evalToView(ev, sideMove, c) {
   if (b == null || !isFinite(b)) return null;
   return (c === 2) ? -b : b;
 }
+// One score convention for every panel: the number is shown from the view colour's side
+// (the AI's colour, or Black when neither side is the AI), which is what the "·黑 / ·白"
+// label and the black/white curve already promise. The analysis badges and the PV list
+// used to print the raw engine value instead, i.e. from the side to move - so the same
+// position could read +300 on the board and -300 in the gauge, and on White's turn every
+// badge flipped sign.
+function viewEval(ev, side) {
+  var v = evalToView(ev, side, evalViewColor(side));
+  return (v == null || !isFinite(v)) ? null : v;
+}
+function viewEvalText(ev, side) {
+  var v = viewEval(ev, side);
+  return (v == null) ? fmtEval(ev) : scoreTxt(v);
+}
 // Display dead band for the eval readout.
 // Lazy SMP is not deterministic: within one search the eval walks from the first
 // iteration to the last (-3 -> -45 -> -28 measured on one position) and the dashboard is

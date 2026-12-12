@@ -20,19 +20,19 @@ function anaLiveRun(kind, topN, tagKey) {
       var c0 = cs[0];
       G.lastStat = { x: c0.x, y: c0.y, depth: depth, eval: c0.eval, speed: res.speed || 0,
                      nodes: res.nodes || 0, timeMs: null, line: c0.line || [], side: side };
-      G.ana.marks = [{ live: true, x: c0.x, y: c0.y, wr: c0.winrate, ev: fmtEval(c0.eval),
+      G.ana.marks = [{ live: true, x: c0.x, y: c0.y, wr: c0.winrate, ev: viewEvalText(c0.eval, side),
                        rank: 0, depth: depth }];
       G.ana.rows = [{ i: 0, badge: '1', coord: coordName(c0.x, c0.y),
-                      eval: fmtEval(c0.eval), pv: pvText(c0.line) }];
+                      eval: viewEvalText(c0.eval, side), pv: pvText(c0.line) }];
       setPvLine(c0.line || [], side);
       rtSet([c0], side);
     } else {
       G.ana.marks = []; G.ana.rows = [];
       cs.slice(0, topN).forEach(function (c, i) {
-        G.ana.marks.push({ x: c.x, y: c.y, badge: String(i + 1), label: fmtEval(c.eval),
+        G.ana.marks.push({ x: c.x, y: c.y, badge: String(i + 1), label: viewEvalText(c.eval, side),
                            tier: anaTierOf(i), inline: true });
         G.ana.rows.push({ i: i, badge: String(i + 1), coord: coordName(c.x, c.y),
-                          eval: fmtEval(c.eval), pv: pvText(c.line) });
+                          eval: viewEvalText(c.eval, side), pv: pvText(c.line) });
       });
       setPvLine((cs[0] && cs[0].line) || [], side);
       rtSet(cs.slice(0, topN), side);

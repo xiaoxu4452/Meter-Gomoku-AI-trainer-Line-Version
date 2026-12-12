@@ -128,7 +128,7 @@ function liveAnaApply(res) {
   var cs = ((res && res.candidates) || []).filter(function (c) {
     return c && c.x >= 0 && c.y >= 0 && !(G.board[c.y] && G.board[c.y][c.x]);
   }).map(function (c, i) {
-    return { x: c.x, y: c.y, ev: fmtEval(c.eval), raw: c.eval,
+    return { x: c.x, y: c.y, ev: viewEvalText(c.eval, liveAnaSide()), raw: c.eval,
              wr: (typeof c.winrate === 'number') ? c.winrate : 0.5,
              wrKnown: !!c.wrKnown,
              depth: c.depth || 0, rank: i, line: c.line || [] };
@@ -186,7 +186,7 @@ function rtSet(cands, side) {
     return {
       coord: [c.x, c.y], depth: c.depth || 0,
       wr: (typeof c.winrate === "number") ? c.winrate : (typeof c.wr === "number" ? c.wr : null),
-      ev: (c.eval != null) ? c.eval : (c.ev || ""),
+      ev: (c.eval != null) ? viewEvalText(c.eval, side || curColor()) : (c.ev || ""),
       line: line.map(function (q) { return [q[0] | 0, q[1] | 0]; }),
       side: side || curColor(),
     };
