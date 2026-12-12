@@ -30,6 +30,10 @@ const RULE = +argOf('rule', 2);
 const OUT = argOf('out', '');
 const MAXDEPTH = +argOf('maxdepth', 0);  // >0: deterministic fixed-depth probe (1 thread)
 const NODES = +argOf('nodes', 0);        // >0: deterministic fixed-node probe (1 thread)
+const VCT = argOf('vct', '');            // non-empty: enable INFO VCT_RECON at the root
+const VCTDEPTH = +argOf('vctdepth', 10);
+const VCTNODES = +argOf('vctnodes', 2000000);
+const NBEST = +argOf('nbest', 0);        // >0: YXNBEST N instead of the YXSEARCHDEFEND full scan
 
 if (!EXE || !POSFILE) { console.error('need --exe and --positions'); process.exit(1); }
 const POS = JSON.parse(fs.readFileSync(POSFILE, 'utf8'));
@@ -93,8 +97,9 @@ function probe(pos) {
       'INFO TIMEOUT_TURN ' + MS,
       ...(MAXDEPTH > 0 ? ['INFO MAX_DEPTH ' + MAXDEPTH] : []),
       ...(NODES > 0 ? ['INFO MAX_NODE ' + NODES] : []),
+      ...(VCT ? ['INFO VCT_RECON ' + VCT, 'INFO VCT_RECON_DEPTH ' + VCTDEPTH, 'INFO VCT_RECON_NODES ' + VCTNODES] : []),
       'YXBOARD ' + body + ' DONE',
-      'YXSEARCHDEFEND',
+      (NBEST > 0 ? 'YXNBEST ' + NBEST : 'YXSEARCHDEFEND'),
     ].join('\n') + '\n');
     setTimeout(finish, (MAXDEPTH > 0 || NODES > 0 ? MS : MS + 30000));
   });

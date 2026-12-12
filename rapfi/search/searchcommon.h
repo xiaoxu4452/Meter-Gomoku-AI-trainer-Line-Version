@@ -139,6 +139,14 @@ struct SearchOptions
     bool     maxDepthSet = false;
     int      startDepth = 2;
 
+    /// VCT/VCF threat-space reconnaissance run once at the root, before the regular
+    /// search. A proven forced win is returned directly (the rest of the search would
+    /// only have to rediscover it). Off by default: the host enables it explicitly with
+    /// `INFO VCT_RECON 1` where the extra root cost is acceptable.
+    bool     vctRecon      = false;
+    int      vctReconDepth = 12;       ///< Attacker moves in the deepest line tried.
+    uint64_t vctReconNodes = 2000000;  ///< Attack-node cap for the reconnaissance.
+
     /// MultiPV mode, normally set to 1
     uint16_t multiPV = 1;
     /// Playing strength control (0~100, 100 for maximum strength level)

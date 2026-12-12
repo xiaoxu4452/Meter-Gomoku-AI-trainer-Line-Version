@@ -31,6 +31,18 @@ default_tt_size_kb = 524288
 
 [model]
 binary_file = "model260809.bin"
+# Official winrate calibration knots for model260809 (rapfi-networks config-example).
+# These are the values the shipped application has always used; the benchmark tree lost
+# them in a 2026-12-04 rewrite, which made local A/B runs measure a slightly different
+# engine than the one that actually ships (readout feeds the classical-eval switching
+# margin, so it changes pruning and node counts, not just the displayed winrate).
+# Measured 2026-12-11 (corpus-50, 1M nodes, 46 valid positions): without the knots the
+# meanPp is 0.31 pp better (CI [-0.16, +0.74], P(better)=9.6%) - inside noise, so this is
+# a test-fidelity fix, not a strength change. Keep these lines and the shipping copy in sync.
+value_readout_knots = [0.0, 0.6655556577647762, 1.3147595695713945, 2.6539860186512536, 4.91760799866031, 7.3644430081849706]
+value_readout_knots_standard = [0.0, 0.5376945460648732, 1.2355266357499173, 2.82156114592412, 5.68564079623083, 7.323674507742356]
+value_readout_knots_renju_black = [0.0, 0.5396545700569862, 1.1969488359289335, 2.773769303482245, 5.6805632983918555, 8.580906646954922]
+value_readout_knots_renju_white = [0.0, 0.5407858527740186, 1.1381487167274864, 2.721783913646255, 5.6300009341782165, 8.7169953036721]
 
 [model.evaluator]
 type = "mix9svq"

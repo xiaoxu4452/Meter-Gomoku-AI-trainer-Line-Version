@@ -57,7 +57,7 @@ try {
     "database\dbclient.cpp","database\dbconfig.cpp","database\dbutils.cpp","database\dbtypes.cpp","database\renlib.cpp","database\yxdbstorage.cpp",
     "eval\classicalpolicy.cpp","eval\eval.cpp","eval\evalconfig.cpp","eval\evaluator.cpp","eval\mix9svqnnue.cpp","eval\mix10nnue.cpp",
     "game\board.cpp","game\movegen.cpp","game\pattern.cpp",
-    "search\hashtable.cpp","search\movepick.cpp","search\opening.cpp","search\searchcommon.cpp","search\searchconfig.cpp","search\searchengine.cpp","search\searchoutput.cpp","search\searchthread.cpp","search\timecontrol.cpp",
+    "search\hashtable.cpp","search\movepick.cpp","search\opening.cpp","search\searchcommon.cpp","search\searchconfig.cpp","search\searchengine.cpp","search\searchoutput.cpp","search\searchthread.cpp","search\timecontrol.cpp","search\vct.cpp",
     "search\ab\history.cpp","search\ab\search.cpp","search\mcts\node.cpp","search\mcts\search.cpp",
     "config.cpp","internalConfig.cpp","main.cpp"
   )
@@ -66,7 +66,7 @@ try {
   # are left to the compiler so a tier can never claim an instruction set the
   # /arch switch does not enable.
   switch ($Isa) {
-    "sse"     { $defs = @("/DUSE_SSE","/D__SSE3__","/D__SSSE3__","/D__SSE4_1__"); $arch = @("/arch:SSE2") }
+    "sse"     { $defs = @("/DUSE_SSE","/D__SSE3__","/D__SSSE3__","/D__SSE4_1__"); $arch = @("/arch:SSE2", "/clang:-msse3", "/clang:-mssse3", "/clang:-msse4.1") }
     "avx2"    { $defs = @("/DUSE_SSE", "/DUSE_AVX2");                      $arch = @("/arch:AVX2") }
     "avxvnni" { $defs = @("/DUSE_SSE", "/DUSE_AVX2", "/DUSE_VNNI");        $arch = @("/arch:AVX2", "/clang:-mavxvnni") }
     "avx512"  { $defs = @("/DUSE_SSE", "/DUSE_AVX2", "/DUSE_AVX512");      $arch = @("/arch:AVX512", "/clang:-mavx512vl") }

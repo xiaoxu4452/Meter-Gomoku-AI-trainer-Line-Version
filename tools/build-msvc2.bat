@@ -27,7 +27,7 @@ cl /nologo /c /std:c++17 /O2 /GL /EHsc /MT /DNDEBUG /DNO_COMMAND_MODULES /DMULTI
  database\dbclient.cpp database\dbconfig.cpp database\dbutils.cpp database\dbtypes.cpp database\renlib.cpp database\yxdbstorage.cpp ^
  eval\classicalpolicy.cpp eval\eval.cpp eval\evalconfig.cpp eval\evaluator.cpp eval\mix9svqnnue.cpp eval\mix10nnue.cpp ^
  game\board.cpp game\movegen.cpp game\pattern.cpp ^
- search\hashtable.cpp search\movepick.cpp search\opening.cpp search\searchcommon.cpp search\searchconfig.cpp search\searchengine.cpp search\searchoutput.cpp search\searchthread.cpp search\timecontrol.cpp ^
+ search\hashtable.cpp search\movepick.cpp search\opening.cpp search\searchcommon.cpp search\searchconfig.cpp search\searchengine.cpp search\searchoutput.cpp search\searchthread.cpp search\timecontrol.cpp search\vct.cpp ^
  search\ab\history.cpp search\ab\search.cpp search\mcts\node.cpp ^
  config.cpp internalConfig.cpp main.cpp ^
  external\lz4\src\lz4_all.c external\lz4\src\xxhash.c %* || exit /b 1
