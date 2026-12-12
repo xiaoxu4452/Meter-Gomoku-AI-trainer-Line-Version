@@ -1356,10 +1356,45 @@ function scoreTxt(v) {
     return fmtMatePly(v > 0 ? '+' : '-', RAPFI_MATE - Math.abs(v));
   return (v > 0 ? '+' : '') + Math.round(v);
 }
+// ---------------------------------------------------------------- eval scale
+// The engine reports WINRATE = sigmoid(eval / ScalingFactor). That factor is NOT the
+// classical default 200: the NNUE weights carry their own value and the loader
+// overrides it (config.cpp readEvaluator -> setScalingFactor). Measured on the shipped
+// mix9svq weights (2026-12-12): the implied factor is exactly 116.4 at every depth and
+// on every position. Deriving winrate with 200 instead made the numbers we compute
+// disagree with the engine's own WINRATE by up to 11 points (eval -310: engine 6.5%,
+// ours 17.4%), so the gauge jumped whenever one of the two sources replaced the other.
+// The factor below is learned from replies that carry both eval and winrate, which also
+// keeps it correct if the weights change (e.g. a future mix10).
+var RAPFI_EVAL_SCALE_DEF = 116.4;
+var RAPFI_EVAL_SCALE = (function () {
+  try {
+    var v = +(localStorage.getItem('gb_evalScale') || 0);
+    if (v >= 40 && v <= 400) return v;
+  } catch (e) {}
+  return RAPFI_EVAL_SCALE_DEF;
+})();
+function evalScaleSet(v) {
+  if (!(v >= 40 && v <= 400)) return;
+  RAPFI_EVAL_SCALE = v;
+  try { localStorage.setItem('gb_evalScale', v.toFixed(2)); } catch (e) {}
+}
+// Slow EMA: one reply must not swing the factor, but a genuinely different weight set
+// converges within a few dozen samples. Samples far from the middle of the curve carry
+// little information (winrate saturates), so they are skipped.
+function evalScaleLearn(ev, wr) {
+  if (typeof ev !== 'number' || !isFinite(ev)) return;
+  if (typeof wr !== 'number' || !isFinite(wr) || wr <= 0.02 || wr >= 0.98) return;
+  var a = Math.abs(ev);
+  if (a < 60 || a > 2500) return;
+  var s = -ev / Math.log(1 / wr - 1);
+  if (!(s >= 40 && s <= 400)) return;
+  evalScaleSet(RAPFI_EVAL_SCALE * 0.85 + s * 0.15);
+}
 function scoreWin(v) {
   if (v == null || !isFinite(v)) return null;
   if (Math.abs(v) > RAPFI_EVAL_MAX) return v > 0 ? 1 : 0;
-  return 1 / (1 + Math.exp(-v / 200));
+  return 1 / (1 + Math.exp(-v / RAPFI_EVAL_SCALE));
 }
 
 function evalViewColor(sideMove) {
@@ -1372,10 +1407,36 @@ function evalToView(ev, sideMove, c) {
   if (b == null || !isFinite(b)) return null;
   return (c === 2) ? -b : b;
 }
+// Display dead band for the eval readout.
+// Lazy SMP is not deterministic: within one search the eval walks from the first
+// iteration to the last (-3 -> -45 -> -28 measured on one position) and the dashboard is
+// repainted on every tick, which makes the number look unstable even though the search is
+// refining normally. The readout therefore only moves when the value changes by a
+// meaningful amount (8% of its magnitude, at least 5 points), when its sign flips, when it
+// crosses into/out of a mate score, or when the best move changes (a different move is a
+// different position, so the gate resets). Nothing is hidden: the next accepted value
+// still carries the real number.
+var EV_DISP = { key: '', ev: null };
+function evalDisplayGate(raw) {
+  if (raw == null || !isFinite(raw)) { EV_DISP.key = ''; EV_DISP.ev = null; return raw; }
+  var st = G.lastStat;
+  var key = (st && st.x != null && st.y != null) ? (st.x + ',' + st.y) : '';
+  var prev = EV_DISP.ev;
+  if (key !== EV_DISP.key || prev == null) { EV_DISP.key = key; EV_DISP.ev = raw; return raw; }
+  var matePrev = Math.abs(prev) > RAPFI_EVAL_MAX, mateNow = Math.abs(raw) > RAPFI_EVAL_MAX;
+  var signFlip = (prev > 0) !== (raw > 0);
+  var eps = Math.max(5, Math.abs(prev) * 0.08);
+  if (matePrev !== mateNow || signFlip || Math.abs(raw - prev) >= eps) {
+    EV_DISP.ev = raw;
+    return raw;
+  }
+  return prev;
+}
+
 function dashEvalSet(ev, sideMove) {
   if (!els.st_eval) return;
   var c = evalViewColor(sideMove);
-  var v = evalToView(ev, sideMove, c);
+  var v = evalDisplayGate(evalToView(ev, sideMove, c));
   els.st_eval.textContent = (v == null) ? '-' : scoreTxt(v);
   if (els.t_eval) {
     var suf = (c === 1) ? '·黑' : (c === 2 ? '·白' : '');

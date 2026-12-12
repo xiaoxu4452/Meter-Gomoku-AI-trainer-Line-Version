@@ -155,7 +155,7 @@ var I18N = {
       ]},
       { t: '三、计算评估', ps: [
         '「计算」= 单路深搜当前局面并把最佳点标在棋盘上（再点一次 = 停止计算）；「多点分析」按「分析点数」一次给出 2~8 个候选，圆圈里是名次与评估分。',
-        '「平衡点」= 官方平衡搜索（引擎原生 **YXBALANCETWO 成对**，**不是**对弈引擎的搜索）按你选的「点数」给出黑白双方都没有明显优势的候选点，并把引擎给的评估分一并报出来；棋盘上的平衡点是一个细实线圆环，黑方淡紫、白方天蓝半透明填充，环里写胜率 / 评分 / 序号（|评估| ≤ 50 才是官方平衡窗口内的「平」；评估刻度 ScalingFactor=200 ⇒ 胜率 = sigmoid(评估/200)）；「点数」可在 1~6 之间切换（空盘固定 3 个：黑 1 固定天元，白 2 / 黑 3 由一次**成对**平衡搜索联合给出 —— 成对搜索才是官方口径的「平」，单点搜索在近乎空盘上评估会到 −350~−470，那是「一眼看出谁占优」的根源）；点数为奇数时**收尾那手也走成对搜索、只取这一对的第 1 手**，所以报出的评估分同样在 0 附近；「扫描分析」= 引擎原生 **YXSEARCHDEFEND**（Rapfi 整合包同一算法，宿主**不再补 PASS**）：候选范围临时放全盘，对每一个空点持续深算 —— 每个点的 % 就是「**轮到的一方**落在这里」的胜率（轮到黑是黑子的胜率，轮到白是白子的胜率）；圆环大小**固定**，只按「相对本帧最高胜率」分四档上色：最高一段是原本的蓝，之后依次海蓝、浅天蓝、白蓝，透明度随档位下降，最低一档也只减 25%（仍保留 75%）；搜索越算越深、越算越准，点「停止分析」后**最后一帧保留在棋盘上**，落子或「清除计算」才消失。',
+        '「平衡点」= 官方平衡搜索（引擎原生 **YXBALANCETWO 成对**，**不是**对弈引擎的搜索）按你选的「点数」给出黑白双方都没有明显优势的候选点，并把引擎给的评估分一并报出来；棋盘上的平衡点是一个细实线圆环，黑方淡紫、白方天蓝半透明填充，环里写胜率 / 评分 / 序号（|评估| ≤ 50 才是官方平衡窗口内的「平」；胜率按引擎自身刻度换算 —— mix9svq 权重为 ScalingFactor≈116.4，不是经典评估的 200，程序会从「评估+胜率」成对回包里自校准）；「点数」可在 1~6 之间切换（空盘固定 3 个：黑 1 固定天元，白 2 / 黑 3 由一次**成对**平衡搜索联合给出 —— 成对搜索才是官方口径的「平」，单点搜索在近乎空盘上评估会到 −350~−470，那是「一眼看出谁占优」的根源）；点数为奇数时**收尾那手也走成对搜索、只取这一对的第 1 手**，所以报出的评估分同样在 0 附近；「扫描分析」= 引擎原生 **YXSEARCHDEFEND**（Rapfi 整合包同一算法，宿主**不再补 PASS**）：候选范围临时放全盘，对每一个空点持续深算 —— 每个点的 % 就是「**轮到的一方**落在这里」的胜率（轮到黑是黑子的胜率，轮到白是白子的胜率）；圆环大小**固定**，只按「相对本帧最高胜率」分四档上色：最高一段是原本的蓝，之后依次海蓝、浅天蓝、白蓝，透明度随档位下降，最低一档也只减 25%（仍保留 75%）；搜索越算越深、越算越准，点「停止分析」后**最后一帧保留在棋盘上**，落子或「清除计算」才消失。',
         '「AI 视图」= AI 思考期间在棋盘上铺它的候选点（圆形、格内是评估分），AI 一落子就撤掉。',
         '「分析计算」= 棋盘下方的开关型功能键：开启后在**主车道**持续深算当前局面，铺出引擎当前榜单（最佳点+候选，最多 8 个）；随搜索加深自然微变并收敛，用户落子 / 悔棋自动重开会话，仪表盘用时跨轮累加；再点一次 = 停止。摆盘 / 残局 / 双人手动对弈同样可用。',
         '「清除计算」与「计算」并排：一键擦掉**本卡里任意项目**留在棋盘上的标记 —— 计算 / 多点分析 / 平衡点的徽标与评估分、扫描分析的固定圆环与百分比，以及前瞻 · VCF · VCT 的序号、虚线与代码链；只清标记，不动局面本身。',
@@ -3168,6 +3168,9 @@ var LocalAI = (function () {
     var cands = (r.candidates || []).map(function (c) {
       var wrKnown = (typeof c.winrateBp === 'number' && c.winrateBp >= 0 && c.winrateBp <= 10000);
       var wr = wrKnown ? c.winrateBp / 10000 : 0.5;
+      // Feed the eval->winrate calibration only when both numbers came from the same
+      // reply; that pair is the only honest sample of the engine's own value scale.
+      if (wrKnown) { try { evalScaleLearn(evalNum(c.eval || ''), wr); } catch (eSL) {} }
       return { x: c.x, y: c.y, winrate: wr, wrKnown: wrKnown, eval: c.eval || '', depth: c.depth || 0,
                speed: r.speed || 0, nodes: r.nodes || 0,
                line: (c.pv || []).map(function (p) { return [p[0], p[1]]; }) };
@@ -4926,10 +4929,45 @@ function scoreTxt(v) {
     return fmtMatePly(v > 0 ? '+' : '-', RAPFI_MATE - Math.abs(v));
   return (v > 0 ? '+' : '') + Math.round(v);
 }
+// ---------------------------------------------------------------- eval scale
+// The engine reports WINRATE = sigmoid(eval / ScalingFactor). That factor is NOT the
+// classical default 200: the NNUE weights carry their own value and the loader
+// overrides it (config.cpp readEvaluator -> setScalingFactor). Measured on the shipped
+// mix9svq weights (2026-12-12): the implied factor is exactly 116.4 at every depth and
+// on every position. Deriving winrate with 200 instead made the numbers we compute
+// disagree with the engine's own WINRATE by up to 11 points (eval -310: engine 6.5%,
+// ours 17.4%), so the gauge jumped whenever one of the two sources replaced the other.
+// The factor below is learned from replies that carry both eval and winrate, which also
+// keeps it correct if the weights change (e.g. a future mix10).
+var RAPFI_EVAL_SCALE_DEF = 116.4;
+var RAPFI_EVAL_SCALE = (function () {
+  try {
+    var v = +(localStorage.getItem('gb_evalScale') || 0);
+    if (v >= 40 && v <= 400) return v;
+  } catch (e) {}
+  return RAPFI_EVAL_SCALE_DEF;
+})();
+function evalScaleSet(v) {
+  if (!(v >= 40 && v <= 400)) return;
+  RAPFI_EVAL_SCALE = v;
+  try { localStorage.setItem('gb_evalScale', v.toFixed(2)); } catch (e) {}
+}
+// Slow EMA: one reply must not swing the factor, but a genuinely different weight set
+// converges within a few dozen samples. Samples far from the middle of the curve carry
+// little information (winrate saturates), so they are skipped.
+function evalScaleLearn(ev, wr) {
+  if (typeof ev !== 'number' || !isFinite(ev)) return;
+  if (typeof wr !== 'number' || !isFinite(wr) || wr <= 0.02 || wr >= 0.98) return;
+  var a = Math.abs(ev);
+  if (a < 60 || a > 2500) return;
+  var s = -ev / Math.log(1 / wr - 1);
+  if (!(s >= 40 && s <= 400)) return;
+  evalScaleSet(RAPFI_EVAL_SCALE * 0.85 + s * 0.15);
+}
 function scoreWin(v) {
   if (v == null || !isFinite(v)) return null;
   if (Math.abs(v) > RAPFI_EVAL_MAX) return v > 0 ? 1 : 0;
-  return 1 / (1 + Math.exp(-v / 200));
+  return 1 / (1 + Math.exp(-v / RAPFI_EVAL_SCALE));
 }
 
 function evalViewColor(sideMove) {
@@ -4942,10 +4980,36 @@ function evalToView(ev, sideMove, c) {
   if (b == null || !isFinite(b)) return null;
   return (c === 2) ? -b : b;
 }
+// Display dead band for the eval readout.
+// Lazy SMP is not deterministic: within one search the eval walks from the first
+// iteration to the last (-3 -> -45 -> -28 measured on one position) and the dashboard is
+// repainted on every tick, which makes the number look unstable even though the search is
+// refining normally. The readout therefore only moves when the value changes by a
+// meaningful amount (8% of its magnitude, at least 5 points), when its sign flips, when it
+// crosses into/out of a mate score, or when the best move changes (a different move is a
+// different position, so the gate resets). Nothing is hidden: the next accepted value
+// still carries the real number.
+var EV_DISP = { key: '', ev: null };
+function evalDisplayGate(raw) {
+  if (raw == null || !isFinite(raw)) { EV_DISP.key = ''; EV_DISP.ev = null; return raw; }
+  var st = G.lastStat;
+  var key = (st && st.x != null && st.y != null) ? (st.x + ',' + st.y) : '';
+  var prev = EV_DISP.ev;
+  if (key !== EV_DISP.key || prev == null) { EV_DISP.key = key; EV_DISP.ev = raw; return raw; }
+  var matePrev = Math.abs(prev) > RAPFI_EVAL_MAX, mateNow = Math.abs(raw) > RAPFI_EVAL_MAX;
+  var signFlip = (prev > 0) !== (raw > 0);
+  var eps = Math.max(5, Math.abs(prev) * 0.08);
+  if (matePrev !== mateNow || signFlip || Math.abs(raw - prev) >= eps) {
+    EV_DISP.ev = raw;
+    return raw;
+  }
+  return prev;
+}
+
 function dashEvalSet(ev, sideMove) {
   if (!els.st_eval) return;
   var c = evalViewColor(sideMove);
-  var v = evalToView(ev, sideMove, c);
+  var v = evalDisplayGate(evalToView(ev, sideMove, c));
   els.st_eval.textContent = (v == null) ? '-' : scoreTxt(v);
   if (els.t_eval) {
     var suf = (c === 1) ? '·黑' : (c === 2 ? '·白' : '');

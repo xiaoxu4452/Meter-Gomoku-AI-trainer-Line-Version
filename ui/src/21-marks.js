@@ -23,6 +23,9 @@ var LocalAI = (function () {
     var cands = (r.candidates || []).map(function (c) {
       var wrKnown = (typeof c.winrateBp === 'number' && c.winrateBp >= 0 && c.winrateBp <= 10000);
       var wr = wrKnown ? c.winrateBp / 10000 : 0.5;
+      // Feed the eval->winrate calibration only when both numbers came from the same
+      // reply; that pair is the only honest sample of the engine's own value scale.
+      if (wrKnown) { try { evalScaleLearn(evalNum(c.eval || ''), wr); } catch (eSL) {} }
       return { x: c.x, y: c.y, winrate: wr, wrKnown: wrKnown, eval: c.eval || '', depth: c.depth || 0,
                speed: r.speed || 0, nodes: r.nodes || 0,
                line: (c.pv || []).map(function (p) { return [p[0], p[1]]; }) };
