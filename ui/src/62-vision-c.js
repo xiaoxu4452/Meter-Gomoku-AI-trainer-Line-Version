@@ -1178,6 +1178,10 @@ function rvaBuildDocx() {
     } else {
       anaTxt = rvaRepT('未分析', 'Not analyzed');
     }
+    if (d && d.kind && d.kline && d.kline.length >= 2) {
+      anaTxt += (anaTxt && anaTxt !== '—' ? ' · ' : '') + d.kind + ' ' +
+                rvaRepT(d.kline.length + ' 手杀', 'mate in ' + d.kline.length);
+    }
     if (ms && ms.bestTxt && ms.loss != null && ms.loss >= 0.05) {
       anaTxt += rvaRepT(' · 更优 ', ' · better ') + ms.bestTxt;
     }
@@ -1204,6 +1208,35 @@ function rvaBuildDocx() {
   tbl.push('</w:tbl>');
   body.push(tbl.join(''));
   body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
+
+  // Kill scan summary: positions where the engine proved a forced VCF/VCT win.
+  var killRows = [];
+  for (var ki = 1; ki <= n; ki++) {
+    var kd = RVA.res[ki];
+    if (kd && kd.kind && kd.kline && kd.kline.length >= 2) killRows.push(ki);
+  }
+  if (killRows.length) {
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('算杀扫描（VCF / VCT）', 'Kill scan (VCF / VCT)'),
+                                      { bold: true, size: 24, color: '1F3A5F' })],
+                          { spaceBefore: 200, spaceAfter: 60 }));
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT(
+      '只扫描一方明显占优或出现明显失误的位置：这些位置存在可执行的强制杀（VCF = 连续冲四，VCT = 冲四 + 活三）。',
+      'Only positions where one side is clearly ahead or a clear blunder occurred: a forced kill exists there (VCF = continuous fours, VCT = fours plus open threes).'),
+      { size: 19, color: '666666' })], { spaceAfter: 40 }));
+    killRows.forEach(function (kr) {
+      var kx = RVA.res[kr], kmv = G.moves[kr - 1];
+      var kwho = kmv.c === 1 ? rvaRepT('黑方', 'Black') : rvaRepT('白方', 'White');
+      var katk = kmv.c === 1 ? rvaRepT('黑方', 'Black') : rvaRepT('白方', 'White');
+      body.push(rvaDocxPara([
+        rvaDocxRun(rvaRepT('第 ' + kr + ' 手 · ' + kwho + ' · ', 'Move ' + kr + ' · ' + kwho + ' · '),
+                   { bold: true, size: 19, color: kmv.c === 1 ? BLACK_C : WHITE_C }),
+        rvaDocxRun(kx.kind + ' · ' + rvaRepT(kx.kline.length + ' 手杀', 'mate in ' + kx.kline.length),
+                   { size: 19, color: 'C0392B' }),
+        rvaDocxRun(rvaRepT('（进攻方 ' + katk + '）', ' (attacker ' + katk + ')'),
+                   { size: 18, color: '555555' })
+      ], { spaceAfter: 20 }));
+    });
+  }
 
     body.push(rvaDocxPara([rvaDocxRun(rvaRepT('双方表现与建议', 'Performance and advice'),
                                     { bold: true, size: 30, color: '1F3A5F' })],
@@ -2541,6 +2574,33 @@ function rvaJobBudget(job, pos, secs) {
   job.savedMs = (job.savedMs || 0) + Math.max(0, base - ms);
   return { ms: ms, decided: true };
 }
+// VCT / VCF reconnaissance for one reviewed position. VCF (fours only) is tried first: it is
+// cheap and unambiguous, so a hit is labelled VCF; otherwise the VCT superset (fours + open
+// threes) runs. Returns { kind: 'VCF'|'VCT', line: [[x,y],...] } or null.
+async function rvaKillScan(b, side, rule, nodes) {
+  if (!HOST || !LocalAI || !LocalAI.vct) return null;
+  var atk = (side === 1 || side === 2) ? side : 1;
+  function ask(mode) {
+    return LocalAI.vct({
+      board: b, side: atk, rule: rule, turnMs: 3000, key: 0,
+      mode: mode, depth: mode === 5 ? 18 : 10,
+      nodes: nodes || 500000, noPonder: true, noTick: true, exclusive: true
+    }, 9000);
+  }
+  function lineOf(r) {
+    if (!r || !r.candidates || !r.candidates.length) return null;
+    var ln = r.candidates[0].line;
+    return (ln && ln.length >= 2) ? ln : null;
+  }
+  try {
+    var ln = lineOf(await ask(5));
+    if (ln) return { kind: 'VCF', line: ln };
+    ln = lineOf(await ask(4));
+    if (ln) return { kind: 'VCT', line: ln };
+  } catch (e) { /* engine unavailable: review continues without the kill scan */ }
+  return null;
+}
+
 async function rvaJobRun(job) {
   if (!job) return;
   var moves = job.moves, n = moves.length, from = job.from, secs = job.secs;
@@ -2636,6 +2696,23 @@ async function rvaJobRun(job) {
         var rr = rvaBuildMoveResCtx(pos, moves, job.pos, job.rule);
         if (rr) {
           job.res[pos] = rr;
+          // Kill scan: only where one side is clearly winning or the move itself was a
+          // blunder -- a VCF/VCT line in a dead-equal position is not informative, and the
+          // engine call is not free.
+          var evAbs = isFinite(+rr.ev) ? Math.abs(+rr.ev) : 0;
+          var bigLoss = (rr.lossWr != null && rr.lossWr >= 0.10);
+          if (!job.stop && (evAbs >= 300 || bigLoss)) {
+            // Scan the position *before* the move: the kill belongs to the player who moved,
+            // so a hit means he either executed or missed a forced win.
+            var bpre = newBoard();
+            for (var qp = 1; qp < pos; qp++) {
+              var mp = moves[qp - 1];
+              if (mp) bpre[mp.y][mp.x] = mp.c;
+            }
+            var vs = await rvaKillScan(bpre, moves[pos - 1] ? moves[pos - 1].c : 1,
+                                       rvaJobEngineRule(job.rule), 500000);
+            if (vs) { rr.kind = vs.kind; rr.kline = vs.line; }
+          }
           job.doneCount++;
           if (ui()) {
             try {
@@ -2760,7 +2837,13 @@ function rvaJobRebuildRes(job) {
   if (!job || !job.res || !job.pos) return;
   for (var i = Math.max(1, job.from); i <= job.moves.length; i++) {
     var rr = rvaBuildMoveResCtx(i, job.moves, job.pos, job.rule);
-    if (rr) job.res[i] = rr;
+    if (rr) {
+      // A kill scan survives the refine/spot rebuild: the flag is about the position,
+      // not about the search that produced the win rates.
+      var old = job.res[i];
+      if (old && old.kind) { rr.kind = old.kind; rr.kline = old.kline; }
+      job.res[i] = rr;
+    }
   }
   rvaJobApplyGaps(job);
 }

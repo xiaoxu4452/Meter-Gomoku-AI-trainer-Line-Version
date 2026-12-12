@@ -125,6 +125,13 @@ var LocalAI = (function () {
                   q.topN = Math.max(1, Math.min(24, b.topN | 0));
       q.pondering = !b.noPonder;
       if (b.scan) q.mode = 3;
+      // VCT (4) / VCF-only (5) reconnaissance: depth = attacker moves, nodes = threat-node cap.
+      if (b.mode === 4 || b.mode === 5) {
+        q.mode = b.mode;
+        q.depth = Math.max(2, Math.min(32, b.depth | 0 || 12));
+        q.nodes = Math.max(200000, b.nodes | 0 || 1200000);
+        q.noTick = true;
+      }
     }
     if (op === 'live' || b.live) { q.live = true; q.pondering = false; }
         if (b.clearHash) q.clearHash = true;
@@ -280,6 +287,12 @@ var LocalAI = (function () {
       if (window.__GB_TEST__) return Promise.reject(new Error('stub: no engine in test'));
       if (!HOST) return Promise.reject(new Error('engine unavailable'));
       return ask(body, Math.max(9000, ms || 20000));
+    },
+    // VCT / VCF reconnaissance (mode 4 = VCT, 5 = VCF-only). Returns the usual mapped result;
+    // candidates[0].line is the forced-win line (attacker/defender alternating).
+    vct: function (body, ms) {
+      if (window.__GB_TEST__ || !HOST) return Promise.reject(new Error('engine unavailable'));
+      return ask(body, Math.max(9000, ms || 12000));
     },
     live: function (body, onTick, onEnd) {
       if (window.__GB_TEST__ || !HOST) {

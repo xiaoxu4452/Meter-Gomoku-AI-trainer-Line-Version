@@ -3270,6 +3270,13 @@ var LocalAI = (function () {
                   q.topN = Math.max(1, Math.min(24, b.topN | 0));
       q.pondering = !b.noPonder;
       if (b.scan) q.mode = 3;
+      // VCT (4) / VCF-only (5) reconnaissance: depth = attacker moves, nodes = threat-node cap.
+      if (b.mode === 4 || b.mode === 5) {
+        q.mode = b.mode;
+        q.depth = Math.max(2, Math.min(32, b.depth | 0 || 12));
+        q.nodes = Math.max(200000, b.nodes | 0 || 1200000);
+        q.noTick = true;
+      }
     }
     if (op === 'live' || b.live) { q.live = true; q.pondering = false; }
         if (b.clearHash) q.clearHash = true;
@@ -3425,6 +3432,12 @@ var LocalAI = (function () {
       if (window.__GB_TEST__) return Promise.reject(new Error('stub: no engine in test'));
       if (!HOST) return Promise.reject(new Error('engine unavailable'));
       return ask(body, Math.max(9000, ms || 20000));
+    },
+    // VCT / VCF reconnaissance (mode 4 = VCT, 5 = VCF-only). Returns the usual mapped result;
+    // candidates[0].line is the forced-win line (attacker/defender alternating).
+    vct: function (body, ms) {
+      if (window.__GB_TEST__ || !HOST) return Promise.reject(new Error('engine unavailable'));
+      return ask(body, Math.max(9000, ms || 12000));
     },
     live: function (body, onTick, onEnd) {
       if (window.__GB_TEST__ || !HOST) {
@@ -13497,6 +13510,10 @@ function rvaBuildDocx() {
     } else {
       anaTxt = rvaRepT('未分析', 'Not analyzed');
     }
+    if (d && d.kind && d.kline && d.kline.length >= 2) {
+      anaTxt += (anaTxt && anaTxt !== '—' ? ' · ' : '') + d.kind + ' ' +
+                rvaRepT(d.kline.length + ' 手杀', 'mate in ' + d.kline.length);
+    }
     if (ms && ms.bestTxt && ms.loss != null && ms.loss >= 0.05) {
       anaTxt += rvaRepT(' · 更优 ', ' · better ') + ms.bestTxt;
     }
@@ -13523,6 +13540,35 @@ function rvaBuildDocx() {
   tbl.push('</w:tbl>');
   body.push(tbl.join(''));
   body.push(rvaDocxPara([rvaDocxRun(' ', { size: 12 })], { spaceAfter: 0 }));
+
+  // Kill scan summary: positions where the engine proved a forced VCF/VCT win.
+  var killRows = [];
+  for (var ki = 1; ki <= n; ki++) {
+    var kd = RVA.res[ki];
+    if (kd && kd.kind && kd.kline && kd.kline.length >= 2) killRows.push(ki);
+  }
+  if (killRows.length) {
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT('算杀扫描（VCF / VCT）', 'Kill scan (VCF / VCT)'),
+                                      { bold: true, size: 24, color: '1F3A5F' })],
+                          { spaceBefore: 200, spaceAfter: 60 }));
+    body.push(rvaDocxPara([rvaDocxRun(rvaRepT(
+      '只扫描一方明显占优或出现明显失误的位置：这些位置存在可执行的强制杀（VCF = 连续冲四，VCT = 冲四 + 活三）。',
+      'Only positions where one side is clearly ahead or a clear blunder occurred: a forced kill exists there (VCF = continuous fours, VCT = fours plus open threes).'),
+      { size: 19, color: '666666' })], { spaceAfter: 40 }));
+    killRows.forEach(function (kr) {
+      var kx = RVA.res[kr], kmv = G.moves[kr - 1];
+      var kwho = kmv.c === 1 ? rvaRepT('黑方', 'Black') : rvaRepT('白方', 'White');
+      var katk = kmv.c === 1 ? rvaRepT('黑方', 'Black') : rvaRepT('白方', 'White');
+      body.push(rvaDocxPara([
+        rvaDocxRun(rvaRepT('第 ' + kr + ' 手 · ' + kwho + ' · ', 'Move ' + kr + ' · ' + kwho + ' · '),
+                   { bold: true, size: 19, color: kmv.c === 1 ? BLACK_C : WHITE_C }),
+        rvaDocxRun(kx.kind + ' · ' + rvaRepT(kx.kline.length + ' 手杀', 'mate in ' + kx.kline.length),
+                   { size: 19, color: 'C0392B' }),
+        rvaDocxRun(rvaRepT('（进攻方 ' + katk + '）', ' (attacker ' + katk + ')'),
+                   { size: 18, color: '555555' })
+      ], { spaceAfter: 20 }));
+    });
+  }
 
     body.push(rvaDocxPara([rvaDocxRun(rvaRepT('双方表现与建议', 'Performance and advice'),
                                     { bold: true, size: 30, color: '1F3A5F' })],
@@ -14860,6 +14906,33 @@ function rvaJobBudget(job, pos, secs) {
   job.savedMs = (job.savedMs || 0) + Math.max(0, base - ms);
   return { ms: ms, decided: true };
 }
+// VCT / VCF reconnaissance for one reviewed position. VCF (fours only) is tried first: it is
+// cheap and unambiguous, so a hit is labelled VCF; otherwise the VCT superset (fours + open
+// threes) runs. Returns { kind: 'VCF'|'VCT', line: [[x,y],...] } or null.
+async function rvaKillScan(b, side, rule, nodes) {
+  if (!HOST || !LocalAI || !LocalAI.vct) return null;
+  var atk = (side === 1 || side === 2) ? side : 1;
+  function ask(mode) {
+    return LocalAI.vct({
+      board: b, side: atk, rule: rule, turnMs: 3000, key: 0,
+      mode: mode, depth: mode === 5 ? 18 : 10,
+      nodes: nodes || 500000, noPonder: true, noTick: true, exclusive: true
+    }, 9000);
+  }
+  function lineOf(r) {
+    if (!r || !r.candidates || !r.candidates.length) return null;
+    var ln = r.candidates[0].line;
+    return (ln && ln.length >= 2) ? ln : null;
+  }
+  try {
+    var ln = lineOf(await ask(5));
+    if (ln) return { kind: 'VCF', line: ln };
+    ln = lineOf(await ask(4));
+    if (ln) return { kind: 'VCT', line: ln };
+  } catch (e) { /* engine unavailable: review continues without the kill scan */ }
+  return null;
+}
+
 async function rvaJobRun(job) {
   if (!job) return;
   var moves = job.moves, n = moves.length, from = job.from, secs = job.secs;
@@ -14955,6 +15028,23 @@ async function rvaJobRun(job) {
         var rr = rvaBuildMoveResCtx(pos, moves, job.pos, job.rule);
         if (rr) {
           job.res[pos] = rr;
+          // Kill scan: only where one side is clearly winning or the move itself was a
+          // blunder -- a VCF/VCT line in a dead-equal position is not informative, and the
+          // engine call is not free.
+          var evAbs = isFinite(+rr.ev) ? Math.abs(+rr.ev) : 0;
+          var bigLoss = (rr.lossWr != null && rr.lossWr >= 0.10);
+          if (!job.stop && (evAbs >= 300 || bigLoss)) {
+            // Scan the position *before* the move: the kill belongs to the player who moved,
+            // so a hit means he either executed or missed a forced win.
+            var bpre = newBoard();
+            for (var qp = 1; qp < pos; qp++) {
+              var mp = moves[qp - 1];
+              if (mp) bpre[mp.y][mp.x] = mp.c;
+            }
+            var vs = await rvaKillScan(bpre, moves[pos - 1] ? moves[pos - 1].c : 1,
+                                       rvaJobEngineRule(job.rule), 500000);
+            if (vs) { rr.kind = vs.kind; rr.kline = vs.line; }
+          }
           job.doneCount++;
           if (ui()) {
             try {
@@ -15079,7 +15169,13 @@ function rvaJobRebuildRes(job) {
   if (!job || !job.res || !job.pos) return;
   for (var i = Math.max(1, job.from); i <= job.moves.length; i++) {
     var rr = rvaBuildMoveResCtx(i, job.moves, job.pos, job.rule);
-    if (rr) job.res[i] = rr;
+    if (rr) {
+      // A kill scan survives the refine/spot rebuild: the flag is about the position,
+      // not about the search that produced the win rates.
+      var old = job.res[i];
+      if (old && old.kind) { rr.kind = old.kind; rr.kline = old.kline; }
+      job.res[i] = rr;
+    }
   }
   rvaJobApplyGaps(job);
 }
@@ -21388,6 +21484,39 @@ function fwdFindUi() {
 async function fwdTryVcx(b, kind, budgetMs) {
   var bb = b.map(function (row) { return row.slice(); });
   var k = (kind === 'auto') ? 'auto' : String(kind).toLowerCase();
+
+  // 1) Engine threat-space reconnaissance (one process, no worker spawn): VCT/VCF lines are
+  //    proven by the same rules the engine plays, and the cost is a bounded threat-node cap.
+  //    A miss falls through to the local worker solver (which also covers the no-host case).
+  if (HOST) {
+    var total = 0;
+    for (var sy = 0; sy < bb.length; sy++) for (var sx = 0; sx < bb.length; sx++) if (bb[sy][sx]) total++;
+    var atk = G.fwd.atk || ((total % 2 === 0) ? 1 : 2);
+    try {
+      // Step probes run on a tight 2.5 s clock; the full 前瞻 solve gets the deeper cap.
+      var tight = (budgetMs || 0) < 4000;
+      var er = await LocalAI.vct({
+        board: bb, side: atk, rule: engineRule(), turnMs: 4000,
+        key: 0, mode: (k === 'vcf') ? 5 : 4,
+        depth: (k === 'vcf') ? (tight ? 14 : 20) : (tight ? 8 : 12),
+        nodes: tight ? 400000 : 1600000, noPonder: true, noTick: true
+      }, Math.max(9000, budgetMs || 12000));
+      if (er) {
+        var pv = (er.candidates && er.candidates.length) ? (er.candidates[0].line || []) : [];
+        if (pv.length >= 2) {
+          var side = (er.side === 1 || er.side === 2) ? er.side : atk;
+          var line = pv.map(function (p, i) {
+            return { x: p[0], y: p[1], c: (i % 2) ? (3 - side) : side };
+          });
+          return { kind: (k === 'vcf' ? 'VCF' : 'VCT'), line: line };
+        }
+        // The engine answered and proved no forced line. Trust it instead of spending the
+        // local worker's smaller budget on the same question.
+        return null;
+      }
+    } catch (e) { /* engine unavailable or timed out: local solver below */ }
+  }
+
   var r = await vcxSolveAsync(bb, engineRule(), k, G.fwd.atk, budgetMs);
   return (r && r.line && r.line.length) ? r : null;
 }
@@ -21855,9 +21984,18 @@ function renderFwdSeq() {
   if (!line.length && !G.fwd.busy && els.fwdMsg) els.fwdMsg.textContent = T('fwdIdle');
 }
 
+function fwdDeselect() {
+  if (!G.fwd.on) return;
+  G.fwd.sel = -1;
+  G.fwd.idx = G.fwd.committed >= 0 ? G.fwd.committed : -1;
+  fwdHoverCancel();
+  fwdOkUI(); renderFwdSeq(); paint();
+}
 function fwdSelect(i) {
   if (!G.fwd.on || !G.fwd.line.length) return;
   if (i < 0 || i >= G.fwd.line.length) return;
+
+  if (G.fwd.sel === i || (G.fwd.sel < 0 && G.fwd.idx === i)) { fwdDeselect(); return; }
   if (G.fwd.committed >= 0 && i <= G.fwd.committed) {
 
     G.fwd.sel = -1; G.fwd.idx = i; fwdOkUI(); renderFwdSeq(); paint(); return;
@@ -21870,7 +22008,9 @@ function fwdStep(d) {
   var len = G.fwd.line.length;
   var cur = (G.fwd.idx >= 0) ? G.fwd.idx : len - 1;
   G.fwd.idx = Math.max(-1, Math.min(len - 1, cur + d));
-  fwdHoverCancel();
+
+  G.fwd.sel = -1;
+  fwdHoverCancel(); fwdOkUI();
   renderFwdSeq(); paint();
 }
 
@@ -22418,6 +22558,7 @@ function balSetMarks(arr) {
   }
 }
 
+var fwdDeselectWired = false;
 function wireAnalysis() {
   wireCurveHover();
   if (!els.btn_an_calc) return;
@@ -22434,6 +22575,18 @@ function wireAnalysis() {
 
   if (els.btn_fwd_clear) els.btn_fwd_clear.onclick = function () { clearAllMarks(); };
   if (els.vcxPop_close) els.vcxPop_close.onclick = function () { if (els.vcxPop) els.vcxPop.hidden = true; };
+
+  // 走势路线上选中某个坐标后，点棋盘 / 面板空白 / 其它按键都取消选择；
+  // 「确定」要留给 fwdCommit，所以按在它身上时不清。（按下即处理，早于按键自己的 click）
+  if (!fwdDeselectWired) {
+    fwdDeselectWired = true;
+    document.addEventListener('pointerdown', function (e) {
+      if (!G.fwd || !G.fwd.on || G.fwd.sel < 0) return;
+      var t = e.target;
+      if (t && t.closest && (t.closest('#fwdSeq') || t.closest('#btn_fwd_ok'))) return;
+      fwdDeselect();
+    }, true);
+  }
 
   window.addEventListener('keydown', function (e) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;

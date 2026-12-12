@@ -788,6 +788,39 @@ function fwdFindUi() {
 async function fwdTryVcx(b, kind, budgetMs) {
   var bb = b.map(function (row) { return row.slice(); });
   var k = (kind === 'auto') ? 'auto' : String(kind).toLowerCase();
+
+  // 1) Engine threat-space reconnaissance (one process, no worker spawn): VCT/VCF lines are
+  //    proven by the same rules the engine plays, and the cost is a bounded threat-node cap.
+  //    A miss falls through to the local worker solver (which also covers the no-host case).
+  if (HOST) {
+    var total = 0;
+    for (var sy = 0; sy < bb.length; sy++) for (var sx = 0; sx < bb.length; sx++) if (bb[sy][sx]) total++;
+    var atk = G.fwd.atk || ((total % 2 === 0) ? 1 : 2);
+    try {
+      // Step probes run on a tight 2.5 s clock; the full 前瞻 solve gets the deeper cap.
+      var tight = (budgetMs || 0) < 4000;
+      var er = await LocalAI.vct({
+        board: bb, side: atk, rule: engineRule(), turnMs: 4000,
+        key: 0, mode: (k === 'vcf') ? 5 : 4,
+        depth: (k === 'vcf') ? (tight ? 14 : 20) : (tight ? 8 : 12),
+        nodes: tight ? 400000 : 1600000, noPonder: true, noTick: true
+      }, Math.max(9000, budgetMs || 12000));
+      if (er) {
+        var pv = (er.candidates && er.candidates.length) ? (er.candidates[0].line || []) : [];
+        if (pv.length >= 2) {
+          var side = (er.side === 1 || er.side === 2) ? er.side : atk;
+          var line = pv.map(function (p, i) {
+            return { x: p[0], y: p[1], c: (i % 2) ? (3 - side) : side };
+          });
+          return { kind: (k === 'vcf' ? 'VCF' : 'VCT'), line: line };
+        }
+        // The engine answered and proved no forced line. Trust it instead of spending the
+        // local worker's smaller budget on the same question.
+        return null;
+      }
+    } catch (e) { /* engine unavailable or timed out: local solver below */ }
+  }
+
   var r = await vcxSolveAsync(bb, engineRule(), k, G.fwd.atk, budgetMs);
   return (r && r.line && r.line.length) ? r : null;
 }
@@ -1255,9 +1288,18 @@ function renderFwdSeq() {
   if (!line.length && !G.fwd.busy && els.fwdMsg) els.fwdMsg.textContent = T('fwdIdle');
 }
 
+function fwdDeselect() {
+  if (!G.fwd.on) return;
+  G.fwd.sel = -1;
+  G.fwd.idx = G.fwd.committed >= 0 ? G.fwd.committed : -1;
+  fwdHoverCancel();
+  fwdOkUI(); renderFwdSeq(); paint();
+}
 function fwdSelect(i) {
   if (!G.fwd.on || !G.fwd.line.length) return;
   if (i < 0 || i >= G.fwd.line.length) return;
+
+  if (G.fwd.sel === i || (G.fwd.sel < 0 && G.fwd.idx === i)) { fwdDeselect(); return; }
   if (G.fwd.committed >= 0 && i <= G.fwd.committed) {
 
     G.fwd.sel = -1; G.fwd.idx = i; fwdOkUI(); renderFwdSeq(); paint(); return;
@@ -1270,7 +1312,9 @@ function fwdStep(d) {
   var len = G.fwd.line.length;
   var cur = (G.fwd.idx >= 0) ? G.fwd.idx : len - 1;
   G.fwd.idx = Math.max(-1, Math.min(len - 1, cur + d));
-  fwdHoverCancel();
+
+  G.fwd.sel = -1;
+  fwdHoverCancel(); fwdOkUI();
   renderFwdSeq(); paint();
 }
 

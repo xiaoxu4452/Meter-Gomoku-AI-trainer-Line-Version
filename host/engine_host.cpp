@@ -246,6 +246,10 @@ struct Cur {
   bool       noTick = false;    // Review batches and other requests that only need the final reply: skip the progress ticks
   int        outstanding = 0;   // Number of YXNBEST moves issued but not yet answered with a bare coordinate
   bool       drainBooked = false;  // Whether this invalidation has already been accounted for (avoid double counting on op and teardown paths)
+  // VCT/VCF reconnaissance (`YXVCT`) replies with a single YXVCTLINE/YXVCTNONE line and emits
+  // no INFO blocks on purpose. The "no INFO for 1.5 s" silence watchdog must not mistake that
+  // for a swallowed ask and restart the engine under it.
+  bool       expectVct = false;
   ParseState ps;
   DWORD      t0 = 0;
   DWORD      lastTick = 0;
@@ -1272,6 +1276,42 @@ static void CommitRound(ParseState& st) {
     if (c.x >= 0 && c.depth > st.maxDepth) st.maxDepth = c.depth;
 }
 
+void ParseVctLine(const std::string& line, ParseState& st) {
+  Candidate cand;
+  st.pend.assign(1, cand);
+  if (line.compare(0, 9, "YXVCTLINE") == 0) {
+    // Format: `YXVCTLINE <depth> <x,y> <x,y> ...`; the coordinate list is page coordinates
+    // (the engine already applied its own axis conversion).
+    std::string rest = line.substr(9);
+    // Skip leading blanks, read the depth token, then the coordinate list. (A plain
+    // find(' ') would land on the leading blank and feed "1 10,7 ..." to the parser.)
+    size_t p0 = rest.find_first_not_of(" \t");
+    int    depth = p0 == std::string::npos ? 0 : atoi(rest.c_str() + p0);
+    size_t p1 = p0 == std::string::npos ? std::string::npos : rest.find_first_of(" \t", p0);
+    if (p1 != std::string::npos)
+      st.pend[0].pv = ParseCoordList(rest.substr(p1 + 1));
+    st.pend[0].depth = depth;
+    st.pend[0].selDepth = depth * 2;
+    if (!st.pend[0].pv.empty()) {
+      st.pend[0].x = st.pend[0].pv[0].first;
+      st.pend[0].y = st.pend[0].pv[0].second;
+      st.pend[0].winrateBp = 10000;     // proven forced win
+      st.pend[0].eval = "+M" + std::to_string(st.pend[0].pv.size());
+    }
+  }
+  // YXVCTNONE: no forced line; leave the candidate empty (x/y = -1) and still finish the round.
+  st.cands = st.pend;
+  st.pend.clear();
+  st.numPv = 1;
+  st.pendNumPv = 1;
+  if (!st.cands.empty() && st.cands[0].x >= 0) {
+    st.bestX = st.cands[0].x;
+    st.bestY = st.cands[0].y;
+  }
+  if (!st.cands.empty() && st.cands[0].depth > st.maxDepth) st.maxDepth = st.cands[0].depth;
+  st.finished = true;
+}
+
 void ParseLine(const std::string& line, ParseState& st) {
   if (line.empty()) return;
   if (line.compare(0, 5, "INFO ") == 0) {
@@ -1622,7 +1662,13 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
     c += tb;
   } else {
     c += board;
-    if (req.mode == 3) {
+    if (req.mode == 4 || req.mode == 5) {
+      // VCT (4) / VCF-only (5) threat-space reconnaissance: one-shot, no search, no pondering.
+      // `YXVCT`/`YXVCF <depth>` replies with `YXVCTLINE ...` or `YXVCTNONE ...`.
+      c += "INFO VCT_RECON_NODES " + std::to_string(req.vctNodes ? req.vctNodes : 2000000ULL) + "\n";
+      c += (req.mode == 5 ? "YXVCF " : "YXVCT ") +
+           std::to_string(req.vctDepth > 0 ? req.vctDepth : 12) + "\n";
+    } else if (req.mode == 3) {
       // Official balance: YXBALANCEONE / YXBALANCETWO <bias> (see rapfi command/gomocup.cpp balance()).
       c += "YXSEARCHDEFEND\n";
     } else if (req.mode == 0) {
@@ -1680,6 +1726,7 @@ static void TickThreadMain() {
 
 // The YXHASHCLEAR ack is `MESSAGE Transposition table cleared.`.
 static void OnEngineLine(const std::string& line) {
+  { static const bool dbg = getenv("GB_ENGINE_LINE") != nullptr; if (dbg) ELOG("<< " + line); }
   bool postTick = false, fromLink = false, justDone = false;
   int id = 0;
   DWORD tickBase = 0;
@@ -1716,7 +1763,10 @@ static void OnEngineLine(const std::string& line) {
       else if (line.compare(0, 6, "ERROR ") == 0) ELOG("engine ERROR(欠账): " + line.substr(6));
       return;
     }
-    ParseLine(line, g_cur.ps);
+    if (line.compare(0, 9, "YXVCTLINE") == 0 || line.compare(0, 9, "YXVCTNONE") == 0)
+      ParseVctLine(line, g_cur.ps);
+    else
+      ParseLine(line, g_cur.ps);
     //!g_cur.done idempotence gate: the engine may emit the terminal move more than once (timeout + teardown);
     if (line.compare(0, 5, "INFO ") == 0 && g_cur.tWriteMs && !g_cur.firstInfoMs)
       g_cur.firstInfoMs = NowMs() - g_cur.tWriteMs;
@@ -1872,6 +1922,7 @@ static void DoAsk(const AskRequest& req, int id, bool fromLink) {
     g_cur.opName = req.opName;
     g_cur.scan = (req.mode == 3);
     g_cur.noTick = req.noTick;
+    g_cur.expectVct = (req.mode == 4 || req.mode == 5);
     // Fallback: reset on abnormal accumulation to avoid permanent misalignment
     // A previous STOPped search may not have really finished (terminal move not yet arrived); the engine is still thinking,
     g_cur.ps.sortPv = (req.mode == 0);
@@ -2016,11 +2067,13 @@ static void DoAsk(const AskRequest& req, int id, bool fromLink) {
       }
     } else {
       int budget = req.budgetMs < 200 ? 200 : (req.budgetMs > 100000 ? 100000 : req.budgetMs);
-      auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(budget + 1500);
+      auto deadline = std::chrono::steady_clock::now()
+                      + std::chrono::milliseconds(budget + (g_cur.expectVct ? 12000 : 1500));
       int healed = 0;
       while (!g_cur.done && !g_cur.superseded && g_cur.alive) {
         // The same watchdog (non-live): if not a single INFO line arrives within budget, self-heal instead of waiting for timeout.
-        if (g_cur.ps.cands.empty() && g_cur.ps.totalNodes == 0 && !g_cur.firstInfoMs &&
+        // VCT asks are exempt: their only reply is YXVCTLINE/NONE, so silence is expected until the solve ends.
+        if (!g_cur.expectVct && g_cur.ps.cands.empty() && g_cur.ps.totalNodes == 0 && !g_cur.firstInfoMs &&
             NowMs() - g_cur.tWriteMs > 1500) {
           if (healed >= 2) { g_cur.fail = "engine silent"; break; }
           int n = ++healed;
@@ -2256,6 +2309,8 @@ void HandleOp(const std::string& op, int id, const std::string& q, bool fromLink
     req.noTick    = QBool(q, "noTick");
     req.deep      = QBool(q, "deep");
     req.key       = (uint64_t)QI64(q, "key");
+    if (QHas(q, "depth")) req.vctDepth = QInt(q, "depth");
+    if (QHas(q, "nodes")) req.vctNodes = (uint64_t)QI64(q, "nodes");
     // Official balance (YXBALANCEONE / YXBALANCETWO): one-shot, stops when done, no pondering.
     // Restore the 4.46 engine logic: back to the original semantics - **a new ask immediately preempts the in-flight search
     if (op != "balance") req.mode = QInt(q, "mode");

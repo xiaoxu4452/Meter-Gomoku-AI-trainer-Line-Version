@@ -396,6 +396,7 @@ function balSetMarks(arr) {
   }
 }
 
+var fwdDeselectWired = false;
 function wireAnalysis() {
   wireCurveHover();
   if (!els.btn_an_calc) return;
@@ -412,6 +413,18 @@ function wireAnalysis() {
 
   if (els.btn_fwd_clear) els.btn_fwd_clear.onclick = function () { clearAllMarks(); };
   if (els.vcxPop_close) els.vcxPop_close.onclick = function () { if (els.vcxPop) els.vcxPop.hidden = true; };
+
+  // 走势路线上选中某个坐标后，点棋盘 / 面板空白 / 其它按键都取消选择；
+  // 「确定」要留给 fwdCommit，所以按在它身上时不清。（按下即处理，早于按键自己的 click）
+  if (!fwdDeselectWired) {
+    fwdDeselectWired = true;
+    document.addEventListener('pointerdown', function (e) {
+      if (!G.fwd || !G.fwd.on || G.fwd.sel < 0) return;
+      var t = e.target;
+      if (t && t.closest && (t.closest('#fwdSeq') || t.closest('#btn_fwd_ok'))) return;
+      fwdDeselect();
+    }, true);
+  }
 
   window.addEventListener('keydown', function (e) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;

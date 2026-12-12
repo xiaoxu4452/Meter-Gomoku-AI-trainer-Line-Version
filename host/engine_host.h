@@ -97,6 +97,9 @@ struct AskRequest {
   int      mode = 0;                     // 0 = normal ask (YXNBEST) / 1 = BALANCE_ONE / 2 = BALANCE_TWO
                                          // 3 = defend scan (YXSEARCHDEFEND, full-point multi-PV)
   int      bias = 0;                     // balanceBias passed to YXBALANCE* (in TWO mode the engine negates it internally)
+  // -- VCT / VCF threat-space reconnaissance (mode 4 = VCT, mode 5 = VCF-only) --
+  int      vctDepth = 12;                // `YXVCT <depth>`: attacker moves in the deepest line
+  uint64_t vctNodes = 2000000;           // `INFO VCT_RECON_NODES`: attack-node cap
   std::string opName = "ask";            // Ack op name ("ask" / "balance")
 };
 
@@ -143,6 +146,14 @@ const std::string& Diag();    // Reason for the most recent unavailability (for 
 // All pushes are done in this module (acks via host::PostPage/PostLink, ticks through the same channel).
 void HandleOp(const std::string& op, int id, const std::string& qJson, bool fromLink);
 
+// ---------------------------------------------------------------- YixinBoard book attach
+// Mirrors Rapfi's setDatabase(): mutates DatabaseCfg.url and attaches the storage
+// to the *search* engine, so database moves take part in every search. The path
+// must be pure ASCII on Windows (Rapfi reads YXSETDATABASE through a narrow path).
+// Empty path = INFO USEDATABASE 0 (detach). Call only when no ask owns the engine;
+// Rapfi's INFO/YXSETDATABASE dispatch stops an in-flight search.
+void BookAttach(const std::string& asciiPathUtf8, int rule, bool readonly);
+
 // ---------------------------------------------------------------- Config / preferences
 Caps GetCaps();
 void SetUserPrefs(int threads, int hashMB);   // 0 = auto; persist immediately and apply
@@ -187,6 +198,9 @@ struct ParseState {
   std::vector<std::pair<int, int>> forbid;
 };
 void ParseLine(const std::string& line, ParseState& st);
+/// Parse a `YXVCTLINE <depth> <x,y> ...` / `YXVCTNONE <depth> <aborted>` reconnaissance reply
+/// into a single-candidate terminal state (finished = true).
+void ParseVctLine(const std::string& line, ParseState& st);
 
 }  // namespace eng
 
