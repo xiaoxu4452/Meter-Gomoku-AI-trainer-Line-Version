@@ -18,22 +18,13 @@ var LocalAI = (function () {
     return { candidates: [], best: null, timeout: false, elapsed: 0, nodeCount: 0,
              superseded: !!sup, error: err || '' };
   }
-  function mapRes(r, job) {
+  function mapRes(r) {
     r = r || {};
-    // Side to move at the root. The engine's EVAL/WINRATE are from this side's point of
-    // view, so every consumer that wants a colour-relative score needs it. The host does
-    // not emit it in the ack, but the request does (`q.side`), and that is the same side
-    // the position was built for.
-    var qSide = (job && job.q) ? job.q.side : 0;
-    var side = (r.side === 1 || r.side === 2) ? r.side : ((qSide === 1 || qSide === 2) ? qSide : 0);
     var cands = (r.candidates || []).map(function (c) {
       var wrKnown = (typeof c.winrateBp === 'number' && c.winrateBp >= 0 && c.winrateBp <= 10000);
       var wr = wrKnown ? c.winrateBp / 10000 : 0.5;
-      // Feed the eval->winrate calibration only when both numbers came from the same
-      // reply; that pair is the only honest sample of the engine's own value scale.
-      if (wrKnown) { try { evalScaleLearn(evalNum(c.eval || ''), wr); } catch (eSL) {} }
       return { x: c.x, y: c.y, winrate: wr, wrKnown: wrKnown, eval: c.eval || '', depth: c.depth || 0,
-               speed: r.speed || 0, nodes: r.nodes || 0, side: side,
+               speed: r.speed || 0, nodes: r.nodes || 0,
                line: (c.pv || []).map(function (p) { return [p[0], p[1]]; }) };
     });
     var best = (r.bestX >= 0 && r.bestY >= 0) ? [r.bestX, r.bestY]
@@ -243,16 +234,16 @@ var LocalAI = (function () {
         endJob(job, { superseded: (er === 'superseded'), stopped: true, error: er });
       } else if (er === 'superseded') job.res(emptyRes(true));
       else if (er === 'search timeout') {
-        var tr = (m.res && (m.res.candidates || []).length) ? mapRes(m.res, job)
+        var tr = (m.res && (m.res.candidates || []).length) ? mapRes(m.res)
                                                             : emptyRes(false, 'search timeout');
         tr.timeout = true;
         job.res(tr);
       }
       else job.rej(new Error(er));
     } else if (job.op === 'live' || job.onEnd) {
-      endJob(job, mapRes(m.res, job));
+      endJob(job, mapRes(m.res));
     } else {
-      job.res(mapRes(m.res, job));
+      job.res(mapRes(m.res));
     }
     pump();
   }
@@ -262,7 +253,7 @@ var LocalAI = (function () {
     if (!job) return;
     if (m.res) {
       job.last = m.res;
-      if (job.onTick) { try { job.onTick(mapRes(m.res, job)); } catch (e) {} }
+      if (job.onTick) { try { job.onTick(mapRes(m.res)); } catch (e) {} }
     }
     emitLive(job, m.res);
   }

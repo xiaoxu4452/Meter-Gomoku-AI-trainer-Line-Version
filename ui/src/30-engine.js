@@ -1356,50 +1356,18 @@ function scoreTxt(v) {
     return fmtMatePly(v > 0 ? '+' : '-', RAPFI_MATE - Math.abs(v));
   return (v > 0 ? '+' : '') + Math.round(v);
 }
-// ---------------------------------------------------------------- eval scale
-// The engine reports WINRATE = sigmoid(eval / ScalingFactor). That factor is NOT the
-// classical default 200: the NNUE weights carry their own value and the loader
-// overrides it (config.cpp readEvaluator -> setScalingFactor). Measured on the shipped
-// mix9svq weights (2026-12-12): the implied factor is exactly 116.4 at every depth and
-// on every position. Deriving winrate with 200 instead made the numbers we compute
-// disagree with the engine's own WINRATE by up to 11 points (eval -310: engine 6.5%,
-// ours 17.4%), so the gauge jumped whenever one of the two sources replaced the other.
-// The factor below is learned from replies that carry both eval and winrate, which also
-// keeps it correct if the weights change (e.g. a future mix10).
-var RAPFI_EVAL_SCALE_DEF = 116.4;
-var RAPFI_EVAL_SCALE = (function () {
-  try {
-    var v = +(localStorage.getItem('gb_evalScale') || 0);
-    if (v >= 40 && v <= 400) return v;
-  } catch (e) {}
-  return RAPFI_EVAL_SCALE_DEF;
-})();
-function evalScaleSet(v) {
-  if (!(v >= 40 && v <= 400)) return;
-  RAPFI_EVAL_SCALE = v;
-  try { localStorage.setItem('gb_evalScale', v.toFixed(2)); } catch (e) {}
-}
-// Slow EMA: one reply must not swing the factor, but a genuinely different weight set
-// converges within a few dozen samples. Samples far from the middle of the curve carry
-// little information (winrate saturates), so they are skipped.
-function evalScaleLearn(ev, wr) {
-  if (typeof ev !== 'number' || !isFinite(ev)) return;
-  if (typeof wr !== 'number' || !isFinite(wr) || wr <= 0.02 || wr >= 0.98) return;
-  var a = Math.abs(ev);
-  if (a < 60 || a > 2500) return;
-  var s = -ev / Math.log(1 / wr - 1);
-  if (!(s >= 40 && s <= 400)) return;
-  evalScaleSet(RAPFI_EVAL_SCALE * 0.85 + s * 0.15);
-}
 function scoreWin(v) {
   if (v == null || !isFinite(v)) return null;
   if (Math.abs(v) > RAPFI_EVAL_MAX) return v > 0 ? 1 : 0;
-  return 1 / (1 + Math.exp(-v / RAPFI_EVAL_SCALE));
+  return 1 / (1 + Math.exp(-v / 200));
 }
 
 function evalViewColor(sideMove) {
   if (aiVsAi()) return (sideMove === 1 || sideMove === 2) ? sideMove : curColor();
-  if (!!S.aiB === !!S.aiW) return 0;
+  // 双人 / 分析（两侧都不是 AI）时没有人可以「站在他那边」：仪表盘按**行棋方**显示，
+  // 与棋盘徽标、路线列表里的分数同源（旧写法返回 0，再被 evalToView 换成黑方视角，
+  // 于是白方行棋的那一手会同时出现「评估 +M38」和「徽标 -M39」两个相反的数）。
+  if (!!S.aiB === !!S.aiW) return (sideMove === 1 || sideMove === 2) ? sideMove : 0;
   return S.aiB ? 1 : 2;
 }
 function evalToView(ev, sideMove, c) {
@@ -1407,56 +1375,16 @@ function evalToView(ev, sideMove, c) {
   if (b == null || !isFinite(b)) return null;
   return (c === 2) ? -b : b;
 }
-// One score convention for every panel: the number is shown from the view colour's side
-// (the AI's colour, or Black when neither side is the AI), which is what the "·黑 / ·白"
-// label and the black/white curve already promise. The analysis badges and the PV list
-// used to print the raw engine value instead, i.e. from the side to move - so the same
-// position could read +300 on the board and -300 in the gauge, and on White's turn every
-// badge flipped sign.
-function viewEval(ev, side) {
-  var v = evalToView(ev, side, evalViewColor(side));
-  return (v == null || !isFinite(v)) ? null : v;
-}
-function viewEvalText(ev, side) {
-  var v = viewEval(ev, side);
-  return (v == null) ? fmtEval(ev) : scoreTxt(v);
-}
-// Display dead band for the eval readout.
-// Lazy SMP is not deterministic: within one search the eval walks from the first
-// iteration to the last (-3 -> -45 -> -28 measured on one position) and the dashboard is
-// repainted on every tick, which makes the number look unstable even though the search is
-// refining normally. The readout therefore only moves when the value changes by a
-// meaningful amount (8% of its magnitude, at least 5 points), when its sign flips, when it
-// crosses into/out of a mate score, or when the best move changes (a different move is a
-// different position, so the gate resets). Nothing is hidden: the next accepted value
-// still carries the real number.
-var EV_DISP = { key: '', ev: null };
-function evalDisplayGate(raw) {
-  if (raw == null || !isFinite(raw)) { EV_DISP.key = ''; EV_DISP.ev = null; return raw; }
-  var st = G.lastStat;
-  var key = (st && st.x != null && st.y != null) ? (st.x + ',' + st.y) : '';
-  var prev = EV_DISP.ev;
-  if (key !== EV_DISP.key || prev == null) { EV_DISP.key = key; EV_DISP.ev = raw; return raw; }
-  var matePrev = Math.abs(prev) > RAPFI_EVAL_MAX, mateNow = Math.abs(raw) > RAPFI_EVAL_MAX;
-  var signFlip = (prev > 0) !== (raw > 0);
-  var eps = Math.max(5, Math.abs(prev) * 0.08);
-  if (matePrev !== mateNow || signFlip || Math.abs(raw - prev) >= eps) {
-    EV_DISP.ev = raw;
-    return raw;
-  }
-  return prev;
-}
-
 function dashEvalSet(ev, sideMove) {
   if (!els.st_eval) return;
   var c = evalViewColor(sideMove);
-  var v = evalDisplayGate(evalToView(ev, sideMove, c));
+  var v = evalToView(ev, sideMove, c);
   els.st_eval.textContent = (v == null) ? '-' : scoreTxt(v);
   if (els.t_eval) {
     var suf = (c === 1) ? '·黑' : (c === 2 ? '·白' : '');
     if (S.lang === 'en') suf = (c === 1) ? ' ·B' : (c === 2 ? ' ·W' : '');
     els.t_eval.textContent = T('eval') + suf;
-    var who = aiVsAi() ? '行棋方' : 'AI';
+    var who = (aiVsAi() || !!S.aiB === !!S.aiW) ? '行棋方' : 'AI';
     els.t_eval.title = (c === 0) ? '' : (who + '执' + (c === 1 ? '黑' : '白') + '（正值 = 该方有利）');
   }
 }
