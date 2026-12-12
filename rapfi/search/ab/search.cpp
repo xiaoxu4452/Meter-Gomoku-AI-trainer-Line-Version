@@ -31,6 +31,7 @@
 #include "../searchconfig.h"
 #include "../searchthread.h"
 #include "../skill.h"
+#include "../vct.h"
 #include "parameter.h"
 #include "searcher.h"
 #include "searchstack.h"
@@ -329,6 +330,32 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
         if (bestMove) {
             ctx.bestMove = bestMove;
             ctx.printer.printBestmoveWithoutSearch(th, bestMove, bestMoveValue, 0, nullptr);
+            return nullptr;
+        }
+    }
+
+    // VCT / VCF root reconnaissance (opt-in via INFO VCT_RECON 1).
+    // A proven forced win ends the search here: every root move that is not the first
+    // move of a winning threat sequence loses, and the regular search would only spend
+    // its budget rediscovering the same line. The board is left untouched by solve().
+    if (opts.vctRecon && !opts.pondering && opts.multiPV == 1
+        && opts.balanceMode == SearchOptions::BALANCE_NONE
+        && !SkillMovePicker(opts.strengthLevel).enabled() && !th.engine.isTerminating()) {
+        VCT::Limits vctLimits;
+        vctLimits.maxDepth = std::max(2, opts.vctReconDepth);
+        vctLimits.maxNodes = opts.vctReconNodes;
+
+        VCT::Result vctResult = VCT::solve(*th.board, opts.rule.rule, vctLimits);
+        if (vctResult.win && !vctResult.line.empty()) {
+            std::vector<Pos> pv  = vctResult.line;
+            Pos              best = pv.front();
+            ctx.bestMove     = best;
+            ctx.resultAction = ActionType::Move;
+            ctx.printer.printBestmoveWithoutSearch(th,
+                                                   best,
+                                                   mate_in(int(pv.size())),
+                                                   vctResult.depth,
+                                                   &pv);
             return nullptr;
         }
     }

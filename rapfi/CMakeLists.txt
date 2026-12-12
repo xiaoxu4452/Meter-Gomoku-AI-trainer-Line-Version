@@ -199,6 +199,7 @@ set(CORE_SOURCES
     search/searchoutput.cpp
     search/searchthread.cpp
     search/timecontrol.cpp
+    search/vct.cpp
     search/ab/history.cpp
     search/ab/search.cpp
     search/mcts/node.cpp
@@ -311,6 +312,7 @@ set(HEADERS
     search/searcher.h
     search/searchoutput.h
     search/searchthread.h
+    search/vct.h
     search/skill.h
     search/timecontrol.h
     search/ab/history.h

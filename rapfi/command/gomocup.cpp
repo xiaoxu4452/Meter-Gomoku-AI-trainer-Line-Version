@@ -29,6 +29,7 @@
 #include "../search/opening.h"
 #include "../search/searcher.h"
 #include "../search/searchthread.h"
+#include "../search/vct.h"
 #include "../tuning/tunemap.h"
 #include "command.h"
 #include "dbcommand.h"
@@ -265,6 +266,17 @@ void getOption()
         std::cin >> options.maxNodes;
         if (options.maxNodes == ULLONG_MAX)
             options.maxNodes = 0;
+    }
+    else if (token == "VCT_RECON") {
+        std::cin >> val;
+        options.vctRecon = val != 0;
+    }
+    else if (token == "VCT_RECON_DEPTH") {
+        std::cin >> val;
+        options.vctReconDepth = std::clamp<int>(int(val), 2, 32);
+    }
+    else if (token == "VCT_RECON_NODES") {
+        std::cin >> options.vctReconNodes;
     }
     else if (token == "SHOW_DETAIL") {
         std::cin >> val;
@@ -696,6 +708,42 @@ void searchDefend()
     think(*board, std::max<uint16_t>(options.multiPV, 1));
 }
 
+/// VCT / VCF threat-space reconnaissance for the current position.
+/// Protocol: `YXVCT <maxDepth>` -> `YXVCTLINE <depth> <x,y> <x,y> ...` or `YXVCTNONE <depth> <aborted>`.
+/// The line alternates attacker / defender and ends with the attacker's winning five.
+void searchVct(bool foursOnly)
+{
+    int depth = 0;
+    std::cin >> depth;
+    if (!std::cin || depth <= 0)
+        depth = options.vctReconDepth;
+    depth = std::clamp(depth, 2, 32);
+
+    Search::Engine.waitForIdle();
+
+    Search::VCT::Limits limits;
+    limits.maxDepth  = depth;
+    limits.maxNodes  = std::max<uint64_t>(options.vctReconNodes, 200000);
+    limits.foursOnly = foursOnly;
+
+    const Time            t0     = now();
+    Search::VCT::Result result = Search::VCT::solve(*board, options.rule.rule, limits);
+    if (std::getenv("GB_VCT_STAT"))
+        MESSAGEL("VCTSTAT win=" << (result.win ? 1 : 0) << " len=" << result.line.size()
+                                << " nodes=" << result.nodes << " depth=" << result.depth
+                                << " aborted=" << (result.aborted ? 1 : 0)
+                                << " ms=" << (now() - t0));
+    if (result.win && !result.line.empty()) {
+        std::cout << "YXVCTLINE " << result.depth << ' '
+                  << MovesText {result.line, true, true, board->size(), Config::GeneralCfg.ioCoordMode}
+                  << std::endl;
+    }
+    else {
+        std::cout << "YXVCTNONE " << result.depth << ' ' << (result.aborted ? 1 : 0)
+                  << std::endl;
+    }
+}
+
 void swap2board()
 {
     options.rule.opRule = GameRule::SWAP2;
@@ -910,6 +958,8 @@ bool runProtocol()
     else if (cmd == "YXDELETEDATABASEONE") CheckBoardOK([] { auto ctx = dbCommandContext(); deleteDatabaseOne(ctx, true); });
     else if (cmd == "YXDELETEDATABASEALL") CheckBoardOK([] { auto ctx = dbCommandContext(); deleteDatabaseAll(ctx, true); });
     else if (cmd == "YXSEARCHDEFEND")      CheckBoardOK(searchDefend);
+    else if (cmd == "YXVCT")               CheckBoardOK([] { searchVct(false); });
+    else if (cmd == "YXVCF")               CheckBoardOK([] { searchVct(true); });
     else if (cmd == "YXDBSPLIT")           CheckBoardOK([] { auto ctx = dbCommandContext(); splitDatabase(ctx); });
     else if (cmd == "YXDBMERGE")           CheckBoardOK([] { auto ctx = dbCommandContext(); mergeDatabase(ctx); });
     else if (cmd == "SWAP2BOARD")          CheckBoardOK(swap2board);
