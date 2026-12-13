@@ -574,7 +574,10 @@ top:
         stage = ALLMOVES;
         [[fallthrough]];
 
-    case ALLMOVES: return pickNextMove<Next>([]() { return true; });
+    case ALLMOVES: {
+        GBPROF_SCOPE(pickOne);
+        return pickNextMove<Next>([]() { return true; });
+    }
     }
 
     // This should never be reached, unless a bug occurs
