@@ -287,13 +287,10 @@ void getOption()
         switch (Search::Tune::set(knob.c_str(), int(val))) {
         case Search::Tune::SetResult::Ok: break;
         case Search::Tune::SetResult::UnknownKnob:
-            MESSAGEL("TUNE: unknown knob '" << knob << "', expected one of lmr, razor, futility, "
-                                            "aspiration, polred, lmp");
+            MESSAGEL("TUNE: unknown knob '" << knob << "', expected one of " << Search::Tune::names());
             break;
         case Search::Tune::SetResult::OutOfRange:
-            MESSAGEL("TUNE: " << knob << " = " << val << " is outside ["
-                              << Search::Tune::MinPercent << ", " << Search::Tune::MaxPercent
-                              << "] percent");
+            MESSAGEL("TUNE: " << knob << " = " << val << " is outside the knob's accepted range");
             break;
         }
     }

@@ -1527,11 +1527,29 @@ inline Value scaledRazorMargin(Depth d)
     return pct == 100 ? m : Value(std::max(0, int(int(m) * (pct / 100.0f))));
 }
 
+/// Futility (reverse-futility) margin with an optional shape override.
+///
+/// The shipped shape is `(scale - penalty) * (d - improving)`: a straight line through the
+/// origin, so the margin at depth 12 is >= 500 and this cutoff stops firing exactly where the
+/// tree is widest. momoku's measurement of the same cutoff (PR #105, 8,100 games) found that
+/// shape leaves depth on the table: it replaces it with `base + perPly * (d - shift)` and
+/// reported +6 Elo at STC. Those three numbers are the knobs here, and all of them at their
+/// defaults reproduce the shipped table bit-for-bit.
 template <Rule R>
 inline Value scaledFutilityMargin(Depth d, bool noTTCutNode, bool improving)
 {
-    const Value m   = futilityMargin<R>(d, noTTCutNode, improving);
-    const int   pct = Tune::get(Tune::FUTILITY);
+    Value m   = futilityMargin<R>(d, noTTCutNode, improving);
+    const int slopePct = Tune::get(Tune::FUT_SLOPE);
+    const int baseVal  = Tune::get(Tune::FUT_BASE);
+    const int shift    = Tune::get(Tune::FUT_SHIFT);
+
+    if (slopePct != 100 || baseVal != 0 || shift != 0) {
+        const int   s   = FutilityScale[R] - FutilityNoTTPenalty[R] * int(noTTCutNode);
+        const float eff = std::max(0.0f, float(d) - float(int(improving)) - float(shift));
+        m = Value(std::max(0, baseVal + int(float(s) * eff * (slopePct / 100.0f))));
+    }
+
+    const int pct = Tune::get(Tune::FUTILITY);
     return pct == 100 ? m : Value(std::max(0, int(int(m) * (pct / 100.0f))));
 }
 
@@ -2551,8 +2569,16 @@ moves_loop:
 
     // Don't save partial result in singular extension, multi pv at root or balance mode.
     if (!skipMove
-        && !(RootNode && (searchData->pvIdx || options.balanceMode || options.blockMoves.size())))
-        TT.store(posKey, bestValue, ss->staticEval, ss->ttPv, bound, bestMove, (int)depth, ss->ply);
+        && !(RootNode && (searchData->pvIdx || options.balanceMode || options.blockMoves.size()))) {
+        // A node facing an opponent four or five never evaluates itself: step 6 gives it the
+        // parent's evaluation, negated. That is a proxy, not a static evaluation, and the
+        // table hands its eval back to the pruning margins on a later probe -- so storing it
+        // prices razoring and futility off a number that was never measured for this position.
+        // Keep whatever real evaluation the entry already had, or record "none" (the probe
+        // path treats VALUE_NONE as a miss and evaluates for real).
+        const Value storeEval = oppo4 ? (ttHit ? ttEval : VALUE_NONE) : ss->staticEval;
+        TT.store(posKey, bestValue, storeEval, ss->ttPv, bound, bestMove, (int)depth, ss->ply);
+    }
 
     assert(bestValue > -VALUE_INFINITE && bestValue < VALUE_INFINITE);
     return bestValue;
