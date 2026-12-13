@@ -44,7 +44,7 @@ namespace Tune {
             Knob        knob;
         };
 
-        // Order matters only for diagnostics; lookup is a linear scan over six entries.
+        // Order matters only for diagnostics; lookup is a linear scan over the table.
         constexpr Entry entries[] = {
             {"lmr", LMR},
             {"razor", RAZOR},
@@ -56,13 +56,18 @@ namespace Tune {
             {"hquiet", H_QUIET},
             {"hcounter", H_COUNTER},
             {"hbonus", H_BONUS},
+            {"futslope", FUT_SLOPE},
+            {"futbase", FUT_BASE},
+            {"futshift", FUT_SHIFT},
         };
 
         /// Restore the shipped tuning. Runs at static-init time through the lambda below.
+        /// Each knob's identity comes from DefaultValues, because the shape knobs are
+        /// absolute quantities whose identity is 0, not 100.
         void reset()
         {
             for (int i = 0; i < KNOB_NB; ++i)
-                values[i].store(100, std::memory_order_relaxed);
+                values[i].store(DefaultValues[i], std::memory_order_relaxed);
         }
 
         const bool initialised = []() {
@@ -72,17 +77,31 @@ namespace Tune {
 
     }  // namespace
 
-    SetResult set(const char *name, int percent) noexcept
+    SetResult set(const char *name, int value) noexcept
     {
-        if (!name || percent < MinPercent || percent > MaxPercent)
-            return SetResult::OutOfRange;
+        if (!name)
+            return SetResult::UnknownKnob;
 
         for (const Entry &e : entries)
             if (std::strcmp(e.name, name) == 0) {
-                values[e.knob].store(percent, std::memory_order_relaxed);
+                const Range &r = Ranges[e.knob];
+                if (value < r.lo || value > r.hi)
+                    return SetResult::OutOfRange;
+                values[e.knob].store(value, std::memory_order_relaxed);
                 return SetResult::Ok;
             }
         return SetResult::UnknownKnob;
+    }
+
+    std::string names()
+    {
+        std::string out;
+        for (const Entry &e : entries) {
+            if (!out.empty())
+                out += ", ";
+            out += e.name;
+        }
+        return out;
     }
 
     std::string describe()
@@ -90,7 +109,7 @@ namespace Tune {
         std::string out;
         for (int i = 0; i < KNOB_NB; ++i) {
             const int pct = values[i].load(std::memory_order_relaxed);
-            if (pct == 100)
+            if (pct == DefaultValues[i])
                 continue;
             if (!out.empty())
                 out += ' ';

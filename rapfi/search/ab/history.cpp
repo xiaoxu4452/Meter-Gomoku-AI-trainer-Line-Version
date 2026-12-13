@@ -40,12 +40,13 @@ int statBonus(Rule rule, Depth d)
     return pct == 100 ? bonus : bonus * pct / 100;
 }
 
-// Freestyle's entry is 492 * 80 / 100 = 393: a 16-position, depth-13 ordering sweep of
-// `INFO TUNE hattack` found 80% to finish the same depth on 5.1% fewer nodes, with the
-// points-against-oracle difference inside the noise band (-0.10 pp, CI [-0.50, +0.29]).
-// 75% and 85% were both worse, so this is a real (if narrow) optimum, not a monotone trend.
-// The other rules keep the shipped values: nothing has validated a rescale for them yet.
-constexpr int MainHistoryAttackWeight[RULE_NB + 1] = {393, 531, 511, 520};
+// All four entries are the shipped tuning. A sweep of `INFO TUNE hattack` did report 80%
+// finishing depth 13 on 5.1% fewer nodes over 16 positions, but the effect did not survive
+// held-out data: on the other 34 positions of the same corpus it costs +0.2% nodes with
+// identical quality (-0.05 pp). Picking the best of a dozen variants on a set where the
+// per-position spread is ~12% is a winner's-curse selection, not an improvement, so the
+// default stays. The corpus needs ~150 positions to resolve a 2% effect.
+constexpr int MainHistoryAttackWeight[RULE_NB + 1] = {492, 531, 511, 520};
 constexpr int MainHistoryQuietWeight[RULE_NB + 1]  = {265, 270, 270, 268};
 constexpr int CounterMoveBonus[RULE_NB + 1]        = {38, 33, 31, 33};
 

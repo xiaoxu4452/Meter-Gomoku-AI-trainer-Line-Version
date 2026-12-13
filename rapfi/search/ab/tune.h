@@ -23,11 +23,13 @@
 
 /// Runtime scale factors for a parameter sweep of the search heuristics.
 ///
-/// Every knob is a *percentage* of the shipped, tuned value. 100 is the default and means
-/// "exactly as tuned", so an engine that never sees `INFO TUNE` is bit-identical to the
-/// release build: each call site is a `!= 100` compare away from the original expression.
-/// A sweep then costs one build instead of one build per value, which also removes compiler
-/// layout noise from the measurement.
+/// Most knobs are a *percentage* of the shipped, tuned value, with 100 meaning "exactly as
+/// tuned". A few are absolute quantities (a margin floor, a ply shift) whose identity value is
+/// 0 rather than 100; `DefaultValues` below holds the identity for every knob. An engine that
+/// never sees `INFO TUNE` is bit-identical to the release build: each call site is one
+/// compile-time compare against the default away from the original expression, which also
+/// means a sweep costs one build instead of one build per value and carries no compiler
+/// layout noise.
 ///
 /// Threading: a knob is written only from the protocol thread between searches (the Gomocup
 /// command loop is single-threaded while the engine is idle) and read by every worker inside
@@ -48,14 +50,53 @@ enum Knob {
     H_QUIET,    ///< Main-history weight for quiet moves in the move-ordering score.
     H_COUNTER,  ///< Counter-move bonus in the move-ordering score.
     H_BONUS,    ///< History *update* bonus (statBonus), i.e. how fast history saturates.
+    FUT_SLOPE,  ///< Percent of the futility margin's per-ply slope.
+    FUT_BASE,   ///< Absolute futility margin floor, in eval units (0 = shipped shape).
+    FUT_SHIFT,  ///< Plies of depth that are free before the slope starts counting.
     KNOB_NB
 };
 
-/// Smallest / largest accepted percentage. The band keeps every knob inside the region
-/// where it still means the same thing (positive margins, non-negative reduction, a
-/// threshold that can still prune something).
-constexpr int MinPercent = 20;
-constexpr int MaxPercent = 400;
+/// Identity value of each knob: what "the shipped engine" means for that knob. Call sites
+/// compare against this rather than a literal, so a knob whose identity is 0 stays correct.
+inline constexpr int DefaultValues[KNOB_NB] = {
+    100,  // LMR
+    100,  // RAZOR
+    100,  // FUTILITY
+    100,  // ASPIRATION
+    100,  // POLICY_RED
+    100,  // LMP
+    100,  // H_ATTACK
+    100,  // H_QUIET
+    100,  // H_COUNTER
+    100,  // H_BONUS
+    100,  // FUT_SLOPE
+    0,    // FUT_BASE
+    0,    // FUT_SHIFT
+};
+
+/// Accepted range per knob. The band keeps every knob inside the region where it still means
+/// the same thing: margins stay positive, reductions stay non-negative, a limit can still
+/// prune something, and the shape knobs stay in a form whose behaviour is interpretable.
+struct Range {
+    int lo;
+    int hi;
+};
+
+inline constexpr Range Ranges[KNOB_NB] = {
+    {20, 400},  // LMR
+    {20, 400},  // RAZOR
+    {20, 400},  // FUTILITY
+    {20, 400},  // ASPIRATION
+    {20, 400},  // POLICY_RED
+    {20, 400},  // LMP
+    {20, 400},  // H_ATTACK
+    {20, 400},  // H_QUIET
+    {20, 400},  // H_COUNTER
+    {20, 400},  // H_BONUS
+    {10, 200},  // FUT_SLOPE
+    {0, 400},   // FUT_BASE
+    {0, 4},     // FUT_SHIFT
+};
 
 /// Backing storage, defined once in searchconfig.cpp. Indexed by Knob.
 extern std::atomic<int> values[KNOB_NB];
@@ -69,17 +110,20 @@ inline int get(Knob k) noexcept
 enum class SetResult {
     Ok,
     UnknownKnob,  ///< The name is not part of the sweep.
-    OutOfRange,   ///< The percentage is outside [MinPercent, MaxPercent].
+    OutOfRange,   ///< The value is outside the knob's accepted range.
 };
 
 /// Apply one knob by name. `name` is matched case-sensitively, so the sweep script and the
 /// engine cannot disagree about what was set.
-SetResult set(const char *name, int percent) noexcept;
+SetResult set(const char *name, int value) noexcept;
 
 /// Knob name for diagnostics, or nullptr for an out-of-range index.
 const char *knobName(Knob k) noexcept;
 
-/// Human-readable list of the knobs that differ from 100, e.g. "lmr=120 lmp=90".
+/// All knob names, comma separated, for diagnostics.
+std::string names();
+
+/// Human-readable list of the knobs that differ from their default, e.g. "lmr=120 lmp=90".
 /// Empty when the tuning is untouched. The protocol prints it once per search so a
 /// stored match log always says which parameters produced it.
 std::string describe();
