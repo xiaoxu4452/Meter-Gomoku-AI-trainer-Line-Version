@@ -27,6 +27,7 @@
 #include "../search/hashtable.h"
 #include "../search/movepick.h"
 #include "../search/opening.h"
+#include "../search/ab/tune.h"
 #include "../search/searcher.h"
 #include "../search/searchthread.h"
 #include "../search/vct.h"
@@ -118,6 +119,11 @@ void think(Board                             &board,
 
     if (Config::GeneralCfg.reloadConfigEachMove)
         loadConfig();
+
+    // Record any sweep override in the log: a stored match always names the parameters
+    // that produced it, so a result can never be attributed to the wrong build.
+    if (const std::string tune = Search::Tune::describe(); !tune.empty())
+        MESSAGEL("Tune overrides " << tune);
 
     thinking = true;
     Search::Engine.startThinking(board, options, false, [startTime = now()]() {
@@ -270,6 +276,26 @@ void getOption()
     else if (token == "VCT_RECON") {
         std::cin >> val;
         options.vctRecon = val != 0;
+    }
+    else if (token == "TUNE") {
+        // Sweep interface: `INFO TUNE <knob> <percent>`. The command loop only runs while
+        // the engine is idle, so the relaxed store in Tune::set() has no reader to race.
+        // Errors are reported by name so a mistyped sweep is visible in the log instead of
+        // silently measuring the default build.
+        std::string knob;
+        std::cin >> knob >> val;
+        switch (Search::Tune::set(knob.c_str(), int(val))) {
+        case Search::Tune::SetResult::Ok: break;
+        case Search::Tune::SetResult::UnknownKnob:
+            MESSAGEL("TUNE: unknown knob '" << knob << "', expected one of lmr, razor, futility, "
+                                            "aspiration, polred, lmp");
+            break;
+        case Search::Tune::SetResult::OutOfRange:
+            MESSAGEL("TUNE: " << knob << " = " << val << " is outside ["
+                              << Search::Tune::MinPercent << ", " << Search::Tune::MaxPercent
+                              << "] percent");
+            break;
+        }
     }
     else if (token == "POLICY_ORDER") {
         std::cin >> val;

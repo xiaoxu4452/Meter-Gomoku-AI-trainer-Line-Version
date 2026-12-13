@@ -34,6 +34,7 @@
 #include "../vct.h"
 #include "parameter.h"
 #include "searcher.h"
+#include "tune.h"
 #include "searchstack.h"
 
 #include <algorithm>
@@ -708,6 +709,11 @@ void aspirationSearch(Rule rule, Board &board, SearchStack *ss, Value prevValue,
     if (depth >= ASPIRATION_DEPTH && SearchCfg.aspirationWindow && prevValue != VALUE_NONE
         && !thisThread->options().balanceMode) {
         delta = nextAspirationWindowDelta(rule, prevValue);
+        // Sweep hook: only the initial width is scaled -- the expansion rule below already
+        // reacts to how far the value fell outside. A value of at least 1 keeps the window
+        // a real window even at the smallest accepted percentage.
+        if (const int pct = Tune::get(Tune::ASPIRATION); pct != 100)
+            delta = Value(std::max(1, int(int(delta) * (pct / 100.0f))));
         alpha = std::max(prevValue - delta, -VALUE_INFINITE);
         beta  = std::min(prevValue + delta, VALUE_INFINITE);
     }
@@ -1507,6 +1513,35 @@ MoveTraits classifyMove(SearchStack *ss, Pos move, Color self, Color oppo)
     return mt;
 }
 
+/// Sweep wrappers. With the knob at 100 each one returns exactly the tuned value, so the
+/// shipped path differs from the original expression only by one predictable compare.
+/// Percentages are applied in float and truncated back to the integer domain the search
+/// works in, which keeps the scaled value inside the type's range.
+template <Rule R>
+inline Value scaledRazorMargin(Depth d)
+{
+    const Value m = razorMargin<R>(d);
+    if (m == MARGIN_INFINITE)
+        return m;
+    const int pct = Tune::get(Tune::RAZOR);
+    return pct == 100 ? m : Value(std::max(0, int(int(m) * (pct / 100.0f))));
+}
+
+template <Rule R>
+inline Value scaledFutilityMargin(Depth d, bool noTTCutNode, bool improving)
+{
+    const Value m   = futilityMargin<R>(d, noTTCutNode, improving);
+    const int   pct = Tune::get(Tune::FUTILITY);
+    return pct == 100 ? m : Value(std::max(0, int(int(m) * (pct / 100.0f))));
+}
+
+inline int scaledFutilityMoveCount(Depth d, bool improving)
+{
+    const int m   = futilityMoveCount(d, improving);
+    const int pct = Tune::get(Tune::LMP);
+    return pct == 100 ? m : std::max(1, int(m * (pct / 100.0f)));
+}
+
 /// Step 15 of search<Rule,NT>: compute the LMR reduction for the current move.
 /// Also updates ss->statScore. Called after the move has been made on board, so
 /// the node's move/self/oppo must be passed in rather than derived from board.
@@ -1541,11 +1576,19 @@ Depth computeLmrReduction(Board            &board,
                                       improvement,
                                       beta - alpha,
                                       searchData->rootDelta);
+    // Sweep hook: scales the LMR shape term only. The additive adjustments below are
+    // threat/history driven and keep their tuned weights.
+    if (const int pct = Tune::get(Tune::LMR); pct != 100)
+        r *= pct / 100.0f;
 
     // Policy based reduction (~59 elo)
-    if (mp.hasPolicyScore())
-        r += policyReduction<Rule>(mp.curMoveScore()
-                                   * (0.1f / Evaluation::PolicyBuffer::ScoreScale));
+    if (mp.hasPolicyScore()) {
+        Depth pr = policyReduction<Rule>(mp.curMoveScore()
+                                         * (0.1f / Evaluation::PolicyBuffer::ScoreScale));
+        if (const int pct = Tune::get(Tune::POLICY_RED); pct != 100)
+            pr *= pct / 100.0f;
+        r += pr;
+    }
 
     // Dynamic reduction based on complexity (~2 elo)
     r += complexity * complexityReduction<Rule>(mt.trivial, mt.important, mt.distract);
@@ -1794,14 +1837,15 @@ Value search(Board &board, SearchStack *ss, Value alpha, Value beta, Depth depth
     // Step 7. Razoring with VCF (~68 elo)
     if (!PvNode
         && (alpha < VALUE_MATE_IN_MAX_PLY || !ttHit)  // We are not searching for a short win
-        && eval + razorMargin<Rule>(depth) < alpha) {
+        && eval + scaledRazorMargin<Rule>(depth) < alpha) {
         return vcfsearch<Rule, NonPV>(board, ss, alpha, alpha + 1);
     }
 
     // Step 8. Futility pruning: child node (~121 elo)
     if (!PvNode && eval < VALUE_MATE_IN_MAX_PLY  // Do not return unproven wins
         && beta > VALUE_MATED_IN_MAX_PLY         // Confirm non-losing move exists
-        && eval - futilityMargin<Rule>(depth - 1, cutNode && !ttHit, improvement > 0) >= beta
+        && eval - scaledFutilityMargin<Rule>(depth - 1, cutNode && !ttHit, improvement > 0)
+               >= beta
         && !((ss - 2)->moveP4[self] >= E_BLOCK4 && (ss - 4)->moveP4[self] >= E_BLOCK4))
         return eval;
 
@@ -2069,7 +2113,7 @@ moves_loop:
         // Also skip pruning if there might be a child database record we want to read.
         if (!RootNode && !db.checkChild && bestValue > VALUE_MATED_IN_MAX_PLY) {
             // Move count pruning: skip move if movecount is above threshold (~107 elo)
-            if (moveCount >= futilityMoveCount(depth, improvement > 0)) {
+            if (moveCount >= scaledFutilityMoveCount(depth, improvement > 0)) {
 #ifdef POLICY_TRAINING
                 currentPolicyTrace.disposition = Tuning::PolicyTraceDisposition::MoveCountPruned;
                 if (policyTraceCandidate)
