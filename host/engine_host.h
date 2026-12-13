@@ -187,6 +187,11 @@ struct ParseState {
   // That is what makes the scan fill in progressively and refine while it
   // searches. livePv is set by DoAsk only for mode 3.
   bool        livePv = false;
+  // YXBALANCEONE / YXBALANCETWO: the engine reports this search through compact `MESSAGE Depth .. | Eval .. | .. | PV`
+  // lines instead of (before depth 25) INFO blocks, and the lines carry the *balanced pair* as the first two PV points.
+  // Set by DoAsk from req.mode; while it is on, those MESSAGE lines are published as the single balance candidate so the
+  // page can stream/deepen continuously instead of waiting for a node-capped final line.
+  bool        balanceMode = false;
   int         roundNumPv = 0;   // NUMPV of the round currently being published
   int         maxDepth = 0, selDepth = 0, timeMs = 0;
   long long   totalNodes = 0, speed = 0;

@@ -1312,6 +1312,57 @@ void ParseVctLine(const std::string& line, ParseState& st) {
   st.finished = true;
 }
 
+// YXBALANCE* reports progress as `MESSAGE Depth 23-37 | Eval -279 | Time 1936ms | G9 G6 ...`.
+// The trailing coordinate list is the balance line: point 1 = the balancing move, point 2 = its reply - exactly the pair
+// the page draws. Turning that line into a normal candidate lets the ordinary tick path deliver it while the search
+// deepens. Without this the host had to wait for the bare terminal line, which the engine only prints once
+// `INFO MAX_NODE` cuts the search off (that was the "balance point can never keep deepening" bug).
+static void ParseBalanceMessage(const std::string& line, ParseState& st) {
+  size_t pd = line.find("Depth ");
+  size_t pe = line.find("Eval ");
+  size_t bar = line.rfind('|');
+  if (pd == std::string::npos || pe == std::string::npos || bar == std::string::npos) return;
+  int depth = atoi(line.c_str() + pd + 6);
+  std::string ev;
+  for (size_t i = pe + 5; i < line.size(); ++i) {
+    char ch = line[i];
+    if (ch == ' ' || ch == '|' || ch == '\t') break;
+    ev += ch;
+  }
+  std::string tail = line.substr(bar + 1);
+  std::vector<std::pair<int, int>> pv = ParseCoordList(tail);
+  if (pv.empty()) {
+    // MESSAGE spells the line in board notation (`G9 J10 ...`), not `x,y`: on this build
+    // point (x,y) is printed as column letter y (A..O) + row 15-x, so the inverse is
+    // x = 15 - row, y = column. Verified against the terminal move: Bestline `J8` == terminal `7,9`.
+    int col = -1, row = 0;
+    for (size_t i = 0; i <= tail.size(); ++i) {
+      char ch = i < tail.size() ? tail[i] : ' ';
+      if (ch >= 'A' && ch <= 'O') { col = ch - 'A'; row = 0; }
+      else if (ch >= '0' && ch <= '9') {
+        if (col >= 0) row = row * 10 + (ch - '0');
+      } else {
+        if (col >= 0 && row >= 1 && row <= 15) pv.push_back({15 - row, col});
+        col = -1; row = 0;
+      }
+    }
+  }
+  if (pv.empty()) return;
+  Candidate c;
+  c.pv = pv;
+  c.x = pv[0].first;
+  c.y = pv[0].second;
+  c.depth = depth;
+  c.selDepth = depth;   // MESSAGE carries the completed depth only
+  c.eval = ev;          // engine value, side-to-move viewpoint (same convention as INFO EVAL)
+  // Not a root multi-PV round: replace the whole snapshot, so a tick can never mix a shallower old pair with a newer one.
+  st.cands.assign(1, c);
+  st.pend.clear();
+  st.numPv = 1;
+  st.pendNumPv = 1;
+  if (depth > st.maxDepth) st.maxDepth = depth;
+}
+
 void ParseLine(const std::string& line, ParseState& st) {
   if (line.empty()) return;
   if (line.compare(0, 5, "INFO ") == 0) {
@@ -1631,9 +1682,13 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // MAX_DEPTH / MAX_NODE caps (once the user fills those two fields in the settings,
   // the review report would suddenly be three or four plies shallower at the same budget, with no hint at all).
   if (balanceMode) {
-    // Rapfi-YixinBoard / Rapfi opening generator uses fixed node budgets, not the move clock.
-    // ONE does a 100k fast check + 900k main search; TWO uses 2.5M nodes.
-    c += "INFO MAX_NODE " + std::to_string(req.mode == 1 ? 1000000ULL : 2500000ULL) + "\n";
+    // Rapfi-YixinBoard / the official opening generator run the balance search under a fixed node budget
+    // (ONE = 100k probe + 900k, TWO = 2.5M) and read the bare terminal pair: shallow, and it can never deepen.
+    // The page's live balance (op=balance + live=1) is the opposite shape - one uninterrupted search that keeps
+    // deepening while it streams pairs - so it must not be node-capped; only the one-shot fallback keeps the
+    // official cap so it still terminates on its own.
+    if (req.live) c += "INFO MAX_NODE 0\n";
+    else c += "INFO MAX_NODE " + std::to_string(req.mode == 1 ? 1000000ULL : 2500000ULL) + "\n";
   } else if (!req.live && !req.deep) {
     if (g_maxDepth >= 2)  c += "INFO MAX_DEPTH " + std::to_string(g_maxDepth) + "\n";
     if (g_maxNodes >= 1)  c += "INFO MAX_NODE "  + std::to_string(g_maxNodes) + "\n";
@@ -1739,6 +1794,12 @@ static void OnEngineLine(const std::string& line) {
       g_hashCleared = true;
       g_stCv.notify_all();
     }
+    // Balance search: stream the `Depth | Eval | PV` line into the candidate slot (see ParseBalanceMessage).
+    if (line.find("Depth ") != std::string::npos) {
+      std::lock_guard<std::mutex> lk(g_stMu);
+      if (g_cur.active && !g_cur.done && !g_cur.superseded && g_drain == 0 && g_cur.ps.balanceMode)
+        ParseBalanceMessage(line, g_cur.ps);
+    }
     return;
   }
   {
@@ -1841,8 +1902,10 @@ static bool RestartEngineClean() {
   {
     std::lock_guard<std::mutex> lk(g_stMu);
     bool sp = g_cur.ps.sortPv;
+    bool bm = g_cur.ps.balanceMode;
     g_cur.ps = ParseState();
     g_cur.ps.sortPv = sp;
+    g_cur.ps.balanceMode = bm;
     g_cur.ps.livePv = g_cur.scan;
     g_cur.done = false;
     g_cur.outstanding = 1;
@@ -1872,8 +1935,10 @@ static bool HealSilentAsk(const AskRequest& req, bool hardRestart) {
   {
     std::lock_guard<std::mutex> lk(g_stMu);
     bool sp = g_cur.ps.sortPv;
+    bool bm = g_cur.ps.balanceMode;
     g_cur.ps = ParseState();
     g_cur.ps.sortPv = sp;
+    g_cur.ps.balanceMode = bm;
     g_cur.ps.livePv = g_cur.scan;
     g_cur.done = false;
     g_cur.outstanding = 1;
@@ -1926,6 +1991,7 @@ static void DoAsk(const AskRequest& req, int id, bool fromLink) {
     // Fallback: reset on abnormal accumulation to avoid permanent misalignment
     // A previous STOPped search may not have really finished (terminal move not yet arrived); the engine is still thinking,
     g_cur.ps.sortPv = (req.mode == 0);
+    g_cur.ps.balanceMode = (req.mode == 1 || req.mode == 2);
     g_cur.t0 = NowMs();
     g_cur.lastTick = g_cur.t0;
     int nb = 0, nw = 0;

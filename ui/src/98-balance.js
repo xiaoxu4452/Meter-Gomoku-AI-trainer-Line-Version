@@ -7,7 +7,7 @@
 // personally, each mark clears when a stone of its own colour lands on it (undo restores it).
 var BAL = { on: false, job: null, acc: [], cur: [], need: 2, depth: 0, t0: 0,
             logT: 0, logD: -1, fails: 0, stageT: 0, lastPaint: 0, watch: 0,
-            lastEv: null, lastWr: null, lastEvRaw: '', curLine: null };
+            lastEv: null, lastWr: null, lastEvRaw: '', curLine: null, best: null };
 
 
 var BAL_POINT_N = (function () {
@@ -56,7 +56,7 @@ function balMarksLeft() {
 
 function balAbort() {
   if (typeof BAL === 'undefined' || !BAL || !BAL.on) return;
-  BAL.on = false; BAL.acc = []; BAL.cur = []; BAL.curLine = null;
+  BAL.on = false; BAL.acc = []; BAL.cur = []; BAL.curLine = null; BAL.best = null;
   balLiveStop();
   if (els.btn_an_baln) els.btn_an_baln.disabled = false;
   balUI();
@@ -129,6 +129,14 @@ function balCommitCur() {
   BAL.cur = [];
 }
 
+// 平衡准度：现在搜索不再被 MAX_NODE 截断（见宿主 BuildAskCmds），配对随深度持续刷新，
+// 停止时用的就是最深一帧 —— 与屏幕上的标记一致（所见即所得），深度通常 28-32，
+// 高于参考包被 2.5M 节点截断时的 24-25。
+function balKeepBest(pr, evn) {
+  if (!pr || !pr.length) return;
+  BAL.best = { pv: pr.slice(), depth: BAL.depth || 0, ev: (typeof evn === 'number') ? evn : null };
+}
+
 function balOnTick(res, gen, bv) {
   if (!BAL.on || gen !== G.ana.gen) return;
   if (BAL.watch) { clearTimeout(BAL.watch); BAL.watch = 0; }
@@ -151,6 +159,7 @@ function balOnTick(res, gen, bv) {
   var now = Date.now();
   if (pr) {
     BAL.cur = pr;
+    balKeepBest(pr, evalNum((c0b && c0b.eval) || ''));
     if (now - BAL.lastPaint >= 150) {
       BAL.lastPaint = now;
       balSetMarks(balMarksAll());
@@ -180,13 +189,16 @@ function balLiveStart(gen) {
   var mvN = bv + BAL.acc.length;
   var side = (mvN % 2 === 0) ? 1 : 2;
   BAL.cur = [];
+  BAL.best = null;
   BAL.stageT = Date.now();
   BAL.job = balLiveRun({
     board: balStageBoard(), moveList: [], n: 1, mode: 'two', rule: engineRule(),
     live: 1, side: side, lane: 'main', cid: 'calc-bal-live-' + mvN + '-' + BAL.acc.length,
   }, function (res) { balOnTick(res, gen, bv); }, function (ev) { balOnEnd(ev, gen); });
-  // Safety net: if the engine does not stream anything within a couple of seconds, this build's
+  // Safety net: if the engine does not stream anything within a few seconds, this build's
   // answer path is one-shot - fall back to plain pair requests instead of sitting there silently.
+  // The host now publishes every `MESSAGE Depth | Eval | PV` line as a tick, so the first one arrives
+  // well under a second; the window is generous only because the machine may be saturated.
   if (BAL.watch) clearTimeout(BAL.watch);
   BAL.watch = setTimeout(function () {
     BAL.watch = 0;
@@ -195,7 +207,7 @@ function balLiveStart(gen) {
     balLiveStop();
     BAL.fails = 99;
     balFallback(gen);
-  }, 2500);
+  }, 6000);
 }
 
 // Fell back to one-shot pair requests (engine did not stream): same picks, no live drift.
@@ -250,6 +262,11 @@ function balNoFitMsg() {
 }
 function balFinalizePicks(gen) {
   if (gen !== G.ana.gen) return;
+  // 停止时用最深一帧（与屏幕一致）；balKeepBest 维护的就是它。
+  if (BAL.best && BAL.best.pv && BAL.best.pv.length >= 2) {
+    BAL.cur = BAL.best.pv.slice(0, 2);
+    if (typeof BAL.best.ev === 'number') BAL.lastEv = BAL.best.ev;
+  }
   balCommitCur();
   var picks = BAL.acc.slice(0, BAL.need);
   balFinish();
@@ -327,7 +344,7 @@ function balToggle() {
   else { try { rvaJobCancelQueueOnly(); } catch (eJQ) {} }
   anaSolo('bal');
   aiStandDown();
-  BAL.on = true; BAL.acc = []; BAL.cur = []; BAL.depth = 0; BAL.curLine = null;
+  BAL.on = true; BAL.acc = []; BAL.cur = []; BAL.depth = 0; BAL.curLine = null; BAL.best = null;
   BAL.lastEv = null; BAL.lastWr = null; BAL.lastEvRaw = '';
   BAL.t0 = Date.now(); BAL.logT = 0; BAL.logD = -1; BAL.fails = 0; BAL.lastPaint = 0;
     BAL.need = !G.moves.length ? 3 : Math.max(1, Math.min(2, balPN()));
