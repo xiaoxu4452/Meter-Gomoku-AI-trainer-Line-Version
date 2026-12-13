@@ -18,6 +18,8 @@
 
 #include "movegen.h"
 
+#include "core/gbprofile.h"
+
 #include "board.h"
 #include "pattern.h"
 #include "scopedmove.h"
@@ -653,6 +655,7 @@ ScoredMove *generateB4F3Defence(const Board &board, ScoredMove *moveList)
 template <GenType Type>
 ScoredMove *generate(const Board &board, ScoredMove *moveList)
 {
+    GBPROF_SCOPE(movegen);
     [[maybe_unused]] Color self = board.sideToMove();
 
     FOR_EVERY_CAND_POS(&board, pos)

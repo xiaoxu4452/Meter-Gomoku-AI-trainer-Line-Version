@@ -55,7 +55,8 @@ function parseProfile(s) {
   const eq = s.indexOf('=');
   const name = s.slice(0, eq);
   let rest = s.slice(eq + 1);
-  const env = { THREADS: 8, HASHKB: 524288, TURN: 2000, POOL: 0, POLICY: 'uniform', EXTRA: 1, RESERVE: 0.1, CAUTION: -1 };
+  const env = { THREADS: 8, HASHKB: 524288, TURN: 2000, POOL: 0, POLICY: 'uniform', EXTRA: 1, RESERVE: 0.1, CAUTION: -1,
+                PROTO: 'yx', WEIGHTS: '', NODES: 0, PORDER: -1, CORDER: -1 };
   const bar = rest.indexOf('|');
   if (bar >= 0) {
     rest.slice(bar + 1).split(';').forEach(kv => {
@@ -182,6 +183,7 @@ class Engine {
     });
   }
   async ready() {
+    if (this.prof.PROTO === 'uci') return this.readyUci();
     this.send('START ' + SIZE);
     this.send('INFO RULE ' + RULE);
     this.send('INFO SHOW_DETAIL 1');
@@ -191,20 +193,65 @@ class Engine {
     this.send('INFO PONDERING ' + (this.prof.PONDER ? 1 : 0));
     this.send('INFO TIME_LEFT 6000000');
     this.send('INFO TIMEOUT_MATCH 6000000');
-    this.send('INFO MAX_NODE 0');
+    this.send('INFO MAX_NODE ' + (this.prof.NODES || 0));
     this.send('INFO MAX_DEPTH 99');
+    if (this.prof.PORDER >= 0) this.send('INFO POLICY_ORDER ' + this.prof.PORDER);
+    if (this.prof.CORDER >= 0) this.send('INFO CLASSICAL_ORDER ' + this.prof.CORDER);
     for (let i = 0; i < 300; i++) { const ln = await this.next(3000); if (ln === null || ln.trim() === 'OK') break; }
+  }
+  /* UCI (momoku and other Stockfish-style engines): no per-move board push, the whole game
+     state is re-sent with `position`, and the clock is the only budget. */
+  async readyUci() {
+    this.send('uci');
+    for (let i = 0; i < 400; i++) { const ln = await this.next(5000); if (ln === null || ln.trim() === 'uciok') break; }
+    this.send('setoption name Threads value ' + this.prof.THREADS);
+    this.send('setoption name Hash value ' + Math.max(1, Math.round(this.prof.HASHKB / 1024)));
+    if (this.prof.WEIGHTS) this.send('setoption name NNUEFile value ' + path.resolve(this.prof.WEIGHTS));
+    this.send('ucinewgame');
+    this.send('isready');
+    for (let i = 0; i < 400; i++) { const ln = await this.next(5000); if (ln === null || ln.trim() === 'readyok') break; }
+  }
+  async moveUci(moves, budgetMs) {
+    const seq = moves.map((m) => m[0] + ',' + m[1]).join(' ');
+    this.send('position startpos' + (seq ? ' moves ' + seq : ''));
+    const t0 = Date.now();
+    this.send(this.prof.NODES ? ('go nodes ' + this.prof.NODES) : ('go movetime ' + budgetMs));
+    let nodes = 0, depth = 0, ev = '';
+    const deadline = budgetMs + 120000;
+    for (;;) {
+      if (Date.now() - t0 > deadline)
+        return { move: null, ms: Date.now() - t0, nodes, depth, eval: ev, timeout: true };
+      const ln = await this.next(deadline);
+      if (ln === null) return { move: null, ms: Date.now() - t0, nodes, depth, eval: ev };
+      if (ln.startsWith('info ')) {
+        const d = /\bdepth (\d+)/.exec(ln); if (d) depth = Math.max(depth, +d[1]);
+        const n = /\bnodes (\d+)/.exec(ln); if (n) nodes = +n[1];
+        const s = /\bscore cp (-?\d+)/.exec(ln); if (s) ev = s[1];
+        const mt = /\bscore mate (-?\d+)/.exec(ln); if (mt) ev = (mt[1][0] === '-' ? '-' : '+') + 'M' + Math.abs(+mt[1]);
+        continue;
+      }
+      if (/^bestmove\b/.test(ln)) {
+        const tok = ln.split(/\s+/)[1] || '';
+        const mm = /^(\d{1,2}),(\d{1,2})$/.exec(tok);
+        return { move: mm ? [+mm[1], +mm[2]] : null, ms: Date.now() - t0, wall: Date.now() - t0,
+                 nodes, depth, seldepth: depth, eval: ev };
+      }
+      if (/^ERROR/i.test(ln)) return { move: null, ms: Date.now() - t0, nodes, depth, eval: ev };
+    }
   }
   /* one move: returns {move, ms, nodes, depth, eval} */
   async move(moves, budgetMs) {
+    if (this.prof.PROTO === 'uci') return this.moveUci(moves, budgetMs);
     const body = moves.map((m, i) => m[0] + ',' + m[1] + ',' + (i % 2 === 0 ? 1 : 2)).join(' ');
-    this.send('INFO TIMEOUT_TURN ' + budgetMs);
+    this.send('INFO TIMEOUT_TURN ' + (this.prof.NODES ? Math.max(budgetMs, 300000) : budgetMs));
     this.send('YXBOARD ' + body + ' DONE');
     this.send('YXNBEST 1');
     let nodes = 0, depth = 0, seldepth = 0, ev = '', ttime = 0;
     const deadline = budgetMs + 60000;
     const t0 = Date.now();
     for (;;) {
+      if (Date.now() - t0 > deadline)
+        return { move: null, ms: Date.now() - t0, nodes, depth, eval: ev, timeout: true };
       const ln = await this.next(deadline);
       if (ln === null) return { move: null, ms: Date.now() - t0, nodes, depth, eval: ev };
       if (ln.startsWith('MESSAGE Speed ')) {
@@ -222,7 +269,7 @@ class Engine {
       if (/^ERROR/i.test(ln)) return { move: null, ms: Date.now() - t0, nodes, depth, eval: ev };
     }
   }
-  kill() { try { this.send('END'); } catch (e) {} setTimeout(() => { try { this.p.kill(); } catch (e) {} }, 60); }
+  kill() { try { this.send(this.prof.PROTO === 'uci' ? 'quit' : 'END'); } catch (e) {} setTimeout(() => { try { this.p.kill(); } catch (e) {} }, 60); }
 }
 
 const OPEN = OPENINGS && fs.existsSync(OPENINGS)

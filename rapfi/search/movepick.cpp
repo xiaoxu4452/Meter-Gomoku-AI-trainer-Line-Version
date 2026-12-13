@@ -18,6 +18,8 @@
 
 #include "movepick.h"
 
+#include "core/gbprofile.h"
+
 #include "../eval/classicalpolicy.h"
 #include "../eval/evaluator.h"
 #include "../eval/scoretables.h"
@@ -148,7 +150,6 @@ MovePicker::MovePicker(Rule rule, const Board &board, ExtraArgs<MovePicker::ROOT
 {
     Color self = board.sideToMove(), oppo = ~self;
     curMove = moves;
-
     if (board.p4Count(self, A_FIVE)) {
         endMove = generate<WINNING>(board, curMove);
         if (useNormalizedPolicy)
@@ -296,6 +297,8 @@ Pos MovePicker::pickNextMove(Pred filter)
         if constexpr (T == Best)
             // ScoreComparator orders best-first, so the best remaining move is the
             // *minimum* under it. (max_element here would deliver worst-first.)
+            // The list is only partially ordered (limit 0 leaves non-positive scores in
+            // place), so this rescan is required, not redundant.
             std::swap(*curMove,
                       *std::min_element(curMove, endMove, ScoredMove::ScoreComparator {}));
 
@@ -341,6 +344,7 @@ Pos MovePicker::pickNextMove(Pred filter)
 template <MovePicker::ScoreType Type>
 void MovePicker::scoreAllMoves()
 {
+    GBPROF_SCOPE(score);
     using Evaluation::Evaluator;
     using Evaluation::PolicyBuffer;
     using PolicyBufferStorage = std::aligned_storage_t<sizeof(PolicyBuffer), alignof(PolicyBuffer)>;
@@ -358,6 +362,10 @@ void MovePicker::scoreAllMoves()
         beginPolicyTrace();
 #endif
 
+#ifdef GB_PROFILE
+    ++GBProf::cands.calls;
+    GBProf::cands.cycles += static_cast<std::uint64_t>(endMove - curMove);
+#endif
     if (useEvaluatorPolicy) {
         new (policyBuf) Evaluation::PolicyBuffer(board.size());
 
@@ -365,7 +373,10 @@ void MovePicker::scoreAllMoves()
         for (auto &m : *this)
             policyBuf->setComputeFlag(m.pos);
 
-        evaluator->evaluatePolicy(board, *policyBuf);
+        {
+            GBPROF_SCOPE(pol);
+            evaluator->evaluatePolicy(board, *policyBuf);
+        }
         hasPolicy      = true;
         maxPolicyScore = std::numeric_limits<Score>::lowest() / 2;
     }
@@ -452,6 +463,17 @@ void MovePicker::scoreAndSortMoves()
         fastPartialSort(curMove, endMove, 0, ScoredMove::PolicyComparator {});
 #endif
     }
+    else if (board.thisThread() && board.thisThread()->options().classicalOrder) {
+        // Classical-only ordering: skip the NNUE policy head entirely. The scores come from
+        // the same classical-policy tables that already produced pcode and pattern4 during
+        // move generation, so the per-candidate cost drops from ~230 cycles to a table lookup.
+        scoreAllMoves<ExtraFlags>();
+#ifdef RAPFI_SORT_LIMIT
+        boundedPartialSort(curMove, endMove, ScoredMove::ScoreComparator {});
+#else
+        fastPartialSort(curMove, endMove, 0, ScoredMove::ScoreComparator {});
+#endif
+    }
     else {
         scoreAllMoves<ScoreType(POLICY | ExtraFlags)>();
 #ifdef RAPFI_SORT_LIMIT
@@ -469,6 +491,7 @@ void MovePicker::scoreAndSortMoves()
 /// @return Next legal move, or Pos::NONE if there is no legal move left.
 Pos MovePicker::operator()()
 {
+    GBPROF_SCOPE(picker);
 top:
     switch (stage) {
     case MAIN_TT:
@@ -481,7 +504,7 @@ top:
         assert(!board.p4Count(~board.sideToMove(), A_FIVE));
         assert(!board.p4Count(~board.sideToMove(), B_FLEX4));
 
-        curMove = moves;
+        curMove          = moves;
         endMove = generate<ALL>(board, curMove);
         scoreAndSortMoves<ScoreType(MAIN_HISTORY | COUNTER_MOVE)>();
 
@@ -491,7 +514,7 @@ top:
     case DEFENDFIVE_MOVES:
         assert(board.p4Count(~board.sideToMove(), A_FIVE));
 
-        curMove = moves;
+        curMove         = moves;
         endMove = !ttMove ? generate<DEFEND_FIVE>(board, moves) : moves;
         if (useNormalizedPolicy) {
             markFirstMoveOneHot(curMove, endMove);
@@ -504,7 +527,7 @@ top:
     case DEFENDFOUR_MOVES:
         assert(board.p4Count(~board.sideToMove(), B_FLEX4));
 
-        curMove = moves;
+        curMove         = moves;
         endMove = generate<DEFEND_FOUR>(board, curMove);
         endMove = generateVCFMoves(rule, board, endMove);
         scoreAndSortMoves<MAIN_HISTORY>();
@@ -515,7 +538,7 @@ top:
     case DEFENDB4F3_MOVES:
         assert(board.p4Count(~board.sideToMove(), C_BLOCK4_FLEX3));
 
-        curMove = moves;
+        curMove         = moves;
         endMove = generateDefendB4F3Moves(rule, board, curMove);
 
         if (endMove == curMove) {

@@ -18,6 +18,8 @@
 
 #include "mix9svqnnue.h"
 
+#include "core/gbprofile.h"
+
 #include "mixcommon.h"
 
 #include "../core/compressor.h"
@@ -1552,8 +1554,14 @@ void Evaluator::evaluatePolicy(const Board &board, PolicyBuffer &policyBuffer, A
     Color self = board.sideToMove();
 
     // Apply all incremental update and calculate policy
-    flushMoveCache(self);
-    accumulator[self]->evaluatePolicy(*weight[self], policyBuffer);
+    {
+        GBPROF_SCOPE(polSync);
+        flushMoveCache(self);
+    }
+    {
+        GBPROF_SCOPE(polHead);
+        accumulator[self]->evaluatePolicy(*weight[self], policyBuffer);
+    }
 }
 
 void Evaluator::flushMoveCache(Color side)
