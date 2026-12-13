@@ -31,6 +31,7 @@ const OUT = argOf('out', '');
 const MAXDEPTH = +argOf('maxdepth', 0);  // >0: deterministic fixed-depth probe (1 thread)
 const NODES = +argOf('nodes', 0);        // >0: deterministic fixed-node probe (1 thread)
 const VCT = argOf('vct', '');            // non-empty: enable INFO VCT_RECON at the root
+const INFO = argOf('info', '');          // extra protocol lines, "a|b|c" -> one INFO line each
 const VCTDEPTH = +argOf('vctdepth', 10);
 const VCTNODES = +argOf('vctnodes', 2000000);
 const NBEST = +argOf('nbest', 0);        // >0: YXNBEST N instead of the YXSEARCHDEFEND full scan
@@ -98,6 +99,7 @@ function probe(pos) {
       ...(MAXDEPTH > 0 ? ['INFO MAX_DEPTH ' + MAXDEPTH] : []),
       ...(NODES > 0 ? ['INFO MAX_NODE ' + NODES] : []),
       ...(VCT ? ['INFO VCT_RECON ' + VCT, 'INFO VCT_RECON_DEPTH ' + VCTDEPTH, 'INFO VCT_RECON_NODES ' + VCTNODES] : []),
+      ...(INFO ? INFO.split('|').map(t => 'INFO ' + t) : []),
       'YXBOARD ' + body + ' DONE',
       (NBEST > 0 ? 'YXNBEST ' + NBEST : 'YXSEARCHDEFEND'),
     ].join('\n') + '\n');

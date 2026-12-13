@@ -56,7 +56,7 @@ function parseProfile(s) {
   const name = s.slice(0, eq);
   let rest = s.slice(eq + 1);
   const env = { THREADS: 8, HASHKB: 524288, TURN: 2000, POOL: 0, POLICY: 'uniform', EXTRA: 1, RESERVE: 0.1, CAUTION: -1,
-                PROTO: 'yx', WEIGHTS: '', NODES: 0, PORDER: -1, CORDER: -1 };
+                PROTO: 'yx', WEIGHTS: '', NODES: 0, PORDER: -1, CORDER: -1, EXINFO: '' };
   const bar = rest.indexOf('|');
   if (bar >= 0) {
     rest.slice(bar + 1).split(';').forEach(kv => {
@@ -197,6 +197,9 @@ class Engine {
     this.send('INFO MAX_DEPTH 99');
     if (this.prof.PORDER >= 0) this.send('INFO POLICY_ORDER ' + this.prof.PORDER);
     if (this.prof.CORDER >= 0) this.send('INFO CLASSICAL_ORDER ' + this.prof.CORDER);
+    // EXINFO: extra protocol INFO lines, semicolon-free but "+"-joined, e.g. "TUNE lmr 120".
+    for (const line of String(this.prof.EXINFO || '').split('+'))
+      if (line.trim()) this.send('INFO ' + line.trim());
     for (let i = 0; i < 300; i++) { const ln = await this.next(3000); if (ln === null || ln.trim() === 'OK') break; }
   }
   /* UCI (momoku and other Stockfish-style engines): no per-move board push, the whole game
