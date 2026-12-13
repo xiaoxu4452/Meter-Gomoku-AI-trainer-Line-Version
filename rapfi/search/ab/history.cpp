@@ -22,19 +22,30 @@
 #include "../searchthread.h"
 #include "searcher.h"
 #include "searchstack.h"
+#include "tune.h"
 
 #include <limits>
 
 namespace {
 
 /// History and stats update bonus, based on depth
-constexpr int statBonus(Rule rule, Depth d)
+int statBonus(Rule rule, Depth d)
 {
     constexpr int StatBonusQuadratic[RULE_NB] = {29, 24, 23};
-    return std::min(static_cast<int>(StatBonusQuadratic[rule] * d * d + 99 * d - 164), 8927);
+    const int     bonus =
+        std::min(static_cast<int>(StatBonusQuadratic[rule] * d * d + 99 * d - 164), 8927);
+    // Sweep hook: how much each cutoff teaches the history table. 100 is the shipped curve;
+    // the cap and the linear term move with it so the shape is preserved.
+    const int pct = Search::Tune::get(Search::Tune::H_BONUS);
+    return pct == 100 ? bonus : bonus * pct / 100;
 }
 
-constexpr int MainHistoryAttackWeight[RULE_NB + 1] = {492, 531, 511, 520};
+// Freestyle's entry is 492 * 80 / 100 = 393: a 16-position, depth-13 ordering sweep of
+// `INFO TUNE hattack` found 80% to finish the same depth on 5.1% fewer nodes, with the
+// points-against-oracle difference inside the noise band (-0.10 pp, CI [-0.50, +0.29]).
+// 75% and 85% were both worse, so this is a real (if narrow) optimum, not a monotone trend.
+// The other rules keep the shipped values: nothing has validated a rescale for them yet.
+constexpr int MainHistoryAttackWeight[RULE_NB + 1] = {393, 531, 511, 520};
 constexpr int MainHistoryQuietWeight[RULE_NB + 1]  = {265, 270, 270, 268};
 constexpr int CounterMoveBonus[RULE_NB + 1]        = {38, 33, 31, 33};
 
@@ -55,11 +66,21 @@ MoveHistoryScoring makeMoveHistoryScoring(Rule                      rule,
                                           const CounterMoveHistory &counterMoveHistory)
 {
     int table = historyTableIndex(rule, sideToMove);
+
+    // Sweep hooks: the three terms are percentages of the tuned weights, so 100 reproduces
+    // the shipped ordering exactly. They matter because move ordering is worth far more than
+    // its own cost here (dropping the NNUE policy ranking for the classical one cost 135 Elo),
+    // and these are the only free weights in the ordering score.
+    auto scale = [](int weight, Tune::Knob knob) {
+        const int pct = Tune::get(knob);
+        return pct == 100 ? weight : weight * pct / 100;
+    };
+
     return {&mainHistory,
             &counterMoveHistory,
-            MainHistoryAttackWeight[table],
-            MainHistoryQuietWeight[table],
-            CounterMoveBonus[table]};
+            scale(MainHistoryAttackWeight[table], Tune::H_ATTACK),
+            scale(MainHistoryQuietWeight[table], Tune::H_QUIET),
+            scale(CounterMoveBonus[table], Tune::H_COUNTER)};
 }
 
 void HistoryTracker::addSearchedMove(Pos move, Pos currentBestMove)

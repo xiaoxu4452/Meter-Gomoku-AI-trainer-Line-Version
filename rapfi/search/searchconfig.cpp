@@ -52,6 +52,10 @@ namespace Tune {
             {"aspiration", ASPIRATION},
             {"polred", POLICY_RED},
             {"lmp", LMP},
+            {"hattack", H_ATTACK},
+            {"hquiet", H_QUIET},
+            {"hcounter", H_COUNTER},
+            {"hbonus", H_BONUS},
         };
 
         /// Restore the shipped tuning. Runs at static-init time through the lambda below.
