@@ -1921,6 +1921,12 @@ moves_loop:
                                              board.sideToMove(),
                                              searchData->mainHistory,
                                              searchData->counterMoveHistory),
+                      // Policy ordering: the evaluator's policy head ranks the moves, the
+                      // same source the LMR stage already consumes through
+                      // curMoveScore(). Classical pattern scores stay as the fallback when
+                      // there is no evaluator or the option is off.
+                      thisThread->options().policyOrder,
+                      1.0f,
                   });
 
     // Step 11. Loop through all legal moves until no moves remain

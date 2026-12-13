@@ -144,6 +144,16 @@ struct SearchOptions
     /// only have to rediscover it). Off by default: the host enables it explicitly with
     /// `INFO VCT_RECON 1` where the extra root cost is acceptable.
     bool     vctRecon      = false;
+    /// Rank root and interior moves with the NNUE policy head instead of the classical
+    /// pattern score (momoku's largest single gain). Off by default: the shipped search
+    /// stays bit-identical until this wins its own match.
+    bool     policyOrder    = false;
+    /// Order moves with the classical pattern policy instead of the NNUE policy head.
+    /// The two are alternatives, not layers: the NNUE head costs a full forward pass per
+    /// node (~15 k cycles, ~20% of runtime), the classical table merges into the same scan
+    /// that already reads pcode and pattern4. Selecting the head is the default so that
+    /// switching this flag can never be mistaken for a strength change by accident.
+    bool     classicalOrder = false;
     int      vctReconDepth = 12;       ///< Attacker moves in the deepest line tried.
     uint64_t vctReconNodes = 2000000;  ///< Attack-node cap for the reconnaissance.
 

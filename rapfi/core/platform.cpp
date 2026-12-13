@@ -18,6 +18,8 @@
 
 #include "platform.h"
 
+#include "gbprofile.h"
+
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -466,3 +468,12 @@ void alignedLargePageFree(void *ptr)
 }
 
 }  // namespace MemAlloc
+
+#ifdef GB_PROFILE
+namespace GBProf {
+std::uint64_t startCyc = __rdtsc();
+Slot          eval, nnue, boardMove, boardUndo, movegen, picker, score, tt;
+Slot          pickerCtor, cands, pol, polSync, polHead;
+Dump          dump;
+}  // namespace GBProf
+#endif

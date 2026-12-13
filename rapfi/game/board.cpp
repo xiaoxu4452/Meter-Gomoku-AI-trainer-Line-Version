@@ -18,6 +18,8 @@
 
 #include "board.h"
 
+#include "core/gbprofile.h"
+
 #include "../config.h"
 #include "../core/iohelper.h"
 #include "../core/math.h"
@@ -212,6 +214,7 @@ template void Board::newGame<RENJU>();
 template <Rule R, Board::MoveType MT>
 void Board::move(Pos pos)
 {
+    GBPROF_SCOPE(boardMove);
     // A pass copies the previous ply unchanged apart from the side to move and pass counter.
     if (UNLIKELY(pos == Pos::PASS)) {
         assert(passMoveCount() < cellCount());
@@ -394,6 +397,7 @@ template void Board::move<RENJU, Board::MoveType::NO_EVAL>(Pos pos);
 template <Rule R, Board::MoveType MT>
 void Board::undo()
 {
+    GBPROF_SCOPE(boardUndo);
     assert(moveCount > 0);
     Pos lastPos = getLastMove();
 

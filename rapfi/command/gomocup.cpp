@@ -271,6 +271,14 @@ void getOption()
         std::cin >> val;
         options.vctRecon = val != 0;
     }
+    else if (token == "POLICY_ORDER") {
+        std::cin >> val;
+        options.policyOrder = val != 0;
+    }
+    else if (token == "CLASSICAL_ORDER") {
+        std::cin >> val;
+        options.classicalOrder = val != 0;
+    }
     else if (token == "VCT_RECON_DEPTH") {
         std::cin >> val;
         options.vctReconDepth = std::clamp<int>(int(val), 2, 32);
