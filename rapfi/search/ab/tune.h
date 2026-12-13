@@ -44,6 +44,10 @@ enum Knob {
     ASPIRATION, ///< Initial aspiration window width; the expansion rule is untouched.
     POLICY_RED, ///< Policy-score-driven LMR term (`policyReduction()`).
     LMP,        ///< Move-count pruning limit (search.cpp step 12).
+    H_ATTACK,   ///< Main-history weight for attacking moves in the move-ordering score.
+    H_QUIET,    ///< Main-history weight for quiet moves in the move-ordering score.
+    H_COUNTER,  ///< Counter-move bonus in the move-ordering score.
+    H_BONUS,    ///< History *update* bonus (statBonus), i.e. how fast history saturates.
     KNOB_NB
 };
 
