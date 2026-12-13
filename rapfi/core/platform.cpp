@@ -480,6 +480,8 @@ Slot          vfwd, syncNonEmpty;
 Slot          syncMoves, syncUndos;
 Slot          accVerCopy, accShape, accVSumCopy, accRay, accCommit;
 Slot          pickOne;
+Slot          forbid, forbidProbe;
+std::uint64_t forbidCalls = 0;
 Dump          dump;
 }  // namespace GBProf
 #endif

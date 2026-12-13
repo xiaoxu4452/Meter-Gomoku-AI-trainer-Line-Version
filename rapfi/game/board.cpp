@@ -477,6 +477,10 @@ template void Board::undo<RENJU, Board::MoveType::NO_EVAL>();
 
 bool Board::checkForbiddenPoint(Pos pos) const
 {
+#ifdef GB_PROFILE
+    GBPROF_SCOPE(forbid);
+    ++GBProf::forbidCalls;
+#endif
     // Renju forbids black from playing an overline, a double-four, or a double-three. The pattern
     // tables flag candidates as FORBID, but some are false positives (e.g. a "double three" where
     // one three can only be completed via another forbidden point is not actually forbidden), so
@@ -502,8 +506,18 @@ bool Board::checkForbiddenPoint(Pos pos) const
     // restore the side to move and undo the stone on every exit path of this function. Reads of
     // the probe cell after the ScopedMove return its frozen placement-time patterns (the freeze
     // invariant), which is exactly the pre-placement state this check needs.
-    ScopedSwitchSide                                        asBlack(*this, BLACK);
+    ScopedSwitchSide asBlack(*this, BLACK);
+#ifdef GB_PROFILE
+    // Time just the stone placement: it re-runs the forbidden marking tables, which is the
+    // part that could be made incremental. The probe must stay alive for the rest of this
+    // function, so its lifetime cannot be scoped -- only its construction is timed.
+    const std::uint64_t gbProbeStart = __rdtsc();
+#endif
     ScopedMove<Rule::RENJU, Board::MoveType::NO_EVAL_MULTI> probe(*this, pos);
+#ifdef GB_PROFILE
+    GBProf::forbidProbe.cycles += __rdtsc() - gbProbeStart;
+    ++GBProf::forbidProbe.calls;
+#endif
 
     constexpr int MaxFindDist = 4;
     int           winByThree  = 0;

@@ -69,6 +69,11 @@ extern Slot          accVerCopy, accShape, accVSumCopy, accRay, accCommit;
 // One iteration of the move picker: everything the stage machine does to hand back a single
 // move, minus the one-off generate/score work at the start of a stage.
 extern Slot          pickOne;
+// Renju forbidden-point checking (game/board.cpp). `forbid` is the whole recursive check,
+// `forbidProbe` is the ScopedMove it places the stone with (which itself pays a board move),
+// and forbidCalls counts the recursive entries so the average nesting is visible.
+extern Slot          forbid, forbidProbe;
+extern std::uint64_t forbidCalls;
 
 /// Accumulates the cycles of one scope into `slot`.
 struct Scope
@@ -134,6 +139,16 @@ struct Dump
         report("picker", picker, total);
         report("  score", score, total);
         report("  pickOne", pickOne, total);
+        report("forbid", forbid, total);
+        report("  forbidProbe", forbidProbe, total);
+        std::fprintf(stderr,
+                     "[GBPROF] forbidCalls=%llu  avg/call=%.0fcy  probeShare=%.1f%%\n",
+                     static_cast<unsigned long long>(forbidCalls),
+                     forbidCalls ? static_cast<double>(forbid.cycles) / static_cast<double>(forbidCalls)
+                                 : 0.0,
+                     forbid.cycles ? 100.0 * static_cast<double>(forbidProbe.cycles)
+                                         / static_cast<double>(forbid.cycles)
+                                   : 0.0);
         report("tt", tt, total);
         report("pickers", pickerCtor, total);
         report("policy", pol, total);
