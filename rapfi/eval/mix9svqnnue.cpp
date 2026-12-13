@@ -732,6 +732,18 @@ void Accumulator::move(const Weight &w, Color pieceColor, int x, int y)
 {
     assert(pieceColor == BLACK || pieceColor == WHITE);
 
+#ifdef GB_PROFILE
+    // Phase timing without braces: a lap pointer keeps every declaration in the original
+    // scope, which a scope-based split cannot do inside this function.
+    std::uint64_t gbLapCyc  = __rdtsc();
+    auto          gbLap     = [&](GBProf::Slot &slot) {
+        const std::uint64_t now = __rdtsc();
+        slot.cycles += now - gbLapCyc;
+        ++slot.calls;
+        gbLapCyc = now;
+    };
+#endif
+
     // Copy version info to the next ply
     const int       innerBoardSizeSqr       = boardSize * boardSize;
     const int       outerBoardSizeSqr       = outerBoardSize * outerBoardSize;
@@ -747,6 +759,9 @@ void Accumulator::move(const Weight &w, Color pieceColor, int x, int y)
                 outerBoardSizeSqr,
                 versionOuterIndexTable + outerVersionIdxBase);
 
+#ifdef GB_PROFILE
+    gbLap(GBProf::accVerCopy);
+#endif
     typedef Batch<FeatureDim, int16_t>    FeatB;
     typedef Batch<FeatDWConvDim, int16_t> ConvB;
     typedef Batch<FeatureDim, int32_t>    VSumB;
@@ -835,6 +850,9 @@ void Accumulator::move(const Weight &w, Color pieceColor, int x, int y)
         c.newCodebookIdx  = w.mapping_index[c.mappingIdx][rayShapes[i].newShape];
     }
 
+#ifdef GB_PROFILE
+    gbLap(GBProf::accShape);
+#endif
     // Copy previous ply's 9 group value sums into the next version so ray and conv updates can
     // accumulate directly without maintaining a 2.3 KB stack mirror or a final merge pass.
     auto &valueSumOld = valueSumTable[currentVersion];
@@ -847,6 +865,9 @@ void Accumulator::move(const Weight &w, Color pieceColor, int x, int y)
                              I32LS::load(valueSumOld.group[gi][gj].data() + off));
             }
 
+#ifdef GB_PROFILE
+    gbLap(GBProf::accVSumCopy);
+#endif
     // On 512-bit SIMD (ConvB::NumBatch == 1), all 9 depthwise conv weights fit in registers.
     [[maybe_unused]] I16Op::R convWReg[9];
     if constexpr (ConvB::NumBatch == 1) {
@@ -961,6 +982,9 @@ void Accumulator::move(const Weight &w, Color pieceColor, int x, int y)
         accumulateConvAndValue(c.x, c.y, oldFeats, newFeats);
     }
 
+#ifdef GB_PROFILE
+    gbLap(GBProf::accRay);
+#endif
     // Commit touched mapConv cells grouped by value-sum block so each group's lower-32
     // int32 accumulators stay in registers. 15x15 uses precomputed 25-bit per-group masks
     // with 2-way unrolling; other board sizes use the general per-group TouchedConvMask scan.
@@ -1112,6 +1136,9 @@ void Accumulator::move(const Weight &w, Color pieceColor, int x, int y)
         }
     }
 
+#ifdef GB_PROFILE
+    gbLap(GBProf::accCommit);
+#endif
     // Move to next version
     currentVersion++;
     versionChangeNumTable[currentVersion] = {uint16_t(newMapIdx), uint16_t(newMapConvIdx)};
@@ -1119,6 +1146,7 @@ void Accumulator::move(const Weight &w, Color pieceColor, int x, int y)
 
 std::tuple<float, float, float> Accumulator::evaluateValue(const Weight &w)
 {
+    GBPROF_SCOPE(vfwd);
     const auto &valueSum = valueSumTable[currentVersion];
     const auto &bucket   = w.buckets[getBucketIndex()];
 
@@ -1228,18 +1256,24 @@ void Accumulator::evaluatePolicy(const Weight &w, PolicyBuffer &policyBuffer)
     const auto &bucket   = w.buckets[getBucketIndex()];
 
     alignas(Alignment) int32_t globalSum[FeatureDim];
-    sumValueGroups(globalSum, valueSum);
-    alignas(Alignment) int8_t layer0[FeatureDim];
-    simd::crelu<FeatureDim, 256, true, Alignment, IT, true>(layer0, globalSum);
+    alignas(Alignment) int8_t  layer0[FeatureDim];
+    {
+        GBPROF_SCOPE(polSum);
+        sumValueGroups(globalSum, valueSum);
+        simd::crelu<FeatureDim, 256, true, Alignment, IT, true>(layer0, globalSum);
+    }
 
     // policy pwconv weight layer
     alignas(Alignment) int32_t layer1i32[PolicyDim * 2];
     alignas(Alignment) int8_t  layer1[PolicyDim * 2];
-    simd::linear<PolicyDim * 2, FeatureDim>(layer1i32,
-                                            layer0,
-                                            bucket.policy_pwconv_layer_l1.weight,
-                                            bucket.policy_pwconv_layer_l1.bias);
-    simd::crelu<PolicyDim * 2, 128, false, Alignment, IT, true>(layer1, layer1i32);
+    {
+        GBPROF_SCOPE(polL1);
+        simd::linear<PolicyDim * 2, FeatureDim>(layer1i32,
+                                                layer0,
+                                                bucket.policy_pwconv_layer_l1.weight,
+                                                bucket.policy_pwconv_layer_l1.bias);
+        simd::crelu<PolicyDim * 2, 128, false, Alignment, IT, true>(layer1, layer1i32);
+    }
 
     const int       outerVersionIdxBase = currentVersion * outerBoardSize * outerBoardSize;
     const uint16_t *curOuterTbl         = versionOuterIndexTable + outerVersionIdxBase;
@@ -1259,6 +1293,7 @@ void Accumulator::evaluatePolicy(const Weight &w, PolicyBuffer &policyBuffer)
         // and pack directly into 16 register-resident int16 weight ZMMs + bias ZMM.
         __m512i w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15;
         {
+            GBPROF_SCOPE(polL2);
             AccOp::R acc[16];
             for (int t = 0; t < 16; ++t)
                 acc[t] = AccOp::fromI32(_mm512_load_si512(l2B + t * 16));
@@ -1319,6 +1354,10 @@ void Accumulator::evaluatePolicy(const Weight &w, PolicyBuffer &policyBuffer)
             const int16_t *p2 = (count > 2) ? batchIn[2] : p0;
             const int16_t *p3 = (count > 3) ? batchIn[3] : p0;
 
+            // The conv feature can be negative, so the dot input is clamp(feature, 0). It is
+            // clipped inside the broadcast (once per cell-chunk) rather than staged through a
+            // buffer first: a staged version scored 15% slower per cell, because the 4-byte
+            // reads then forwarded off a 64-byte store.
             AccOp::R a0 = biasAcc, a1 = biasAcc, a2 = biasAcc, a3 = biasAcc;
             auto     step = [&](int c, __m512i wc) {
                 int32_t v0, v1, v2, v3;
@@ -1360,21 +1399,24 @@ void Accumulator::evaluatePolicy(const Weight &w, PolicyBuffer &policyBuffer)
                 policyBuffer(batchInner[k]) = tmp[k];
         };
 
-        for (int y = 0, innerIdx = 0, outerIdx = outerBoardSize + 1; y < boardSize;
-             y++, outerIdx += 2) {
-            for (int x = 0; x < boardSize; x++, innerIdx++, outerIdx++) {
-                if (!policyBuffer.getComputeFlag(innerIdx))
-                    continue;
-                batchInner[batchCount] = innerIdx;
-                batchIn[batchCount]    = mapConv[curOuterTbl[outerIdx]].data();
-                if (++batchCount == 4) {
-                    flushBatch(4);
-                    batchCount = 0;
+        {
+            GBPROF_SCOPE(polCells);
+            for (int y = 0, innerIdx = 0, outerIdx = outerBoardSize + 1; y < boardSize;
+                 y++, outerIdx += 2) {
+                for (int x = 0; x < boardSize; x++, innerIdx++, outerIdx++) {
+                    if (!policyBuffer.getComputeFlag(innerIdx))
+                        continue;
+                    batchInner[batchCount] = innerIdx;
+                    batchIn[batchCount]    = mapConv[curOuterTbl[outerIdx]].data();
+                    if (++batchCount == 4) {
+                        flushBatch(4);
+                        batchCount = 0;
+                    }
                 }
             }
+            if (batchCount > 0)
+                flushBatch(batchCount);
         }
-        if (batchCount > 0)
-            flushBatch(batchCount);
         return;
     }
 #endif
@@ -1566,6 +1608,17 @@ void Evaluator::evaluatePolicy(const Board &board, PolicyBuffer &policyBuffer, A
 
 void Evaluator::flushMoveCache(Color side)
 {
+#ifdef GB_PROFILE
+    if (!moveCache[side].empty()) {
+        ++GBProf::syncNonEmpty.calls;
+        for (const MoveCache &mc : moveCache[side]) {
+            if (mc.oldColor == EMPTY)
+                ++GBProf::syncMoves.calls;
+            else
+                ++GBProf::syncUndos.calls;
+        }
+    }
+#endif
     applyMoveCache(side, moveCache[side], *accumulator[side], *weight[side]);
 }
 

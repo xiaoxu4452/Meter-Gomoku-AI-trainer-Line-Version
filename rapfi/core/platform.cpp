@@ -471,9 +471,15 @@ void alignedLargePageFree(void *ptr)
 
 #ifdef GB_PROFILE
 namespace GBProf {
-std::uint64_t startCyc = __rdtsc();
+std::uint64_t startCyc    = __rdtsc();
+std::uint64_t polCellCount = 0;
 Slot          eval, nnue, boardMove, boardUndo, movegen, picker, score, tt;
 Slot          pickerCtor, cands, pol, polSync, polHead;
+Slot          polSum, polL1, polL2, polCells;
+Slot          vfwd, syncNonEmpty;
+Slot          syncMoves, syncUndos;
+Slot          accVerCopy, accShape, accVSumCopy, accRay, accCommit;
+Slot          pickOne;
 Dump          dump;
 }  // namespace GBProf
 #endif
