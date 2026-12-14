@@ -2591,12 +2591,19 @@ function paint() {
   }
 
   
-  var gpv = null, psd = curColor();
-  if (PV_HOVER && PV_RENDER.length) {
+  var gpv = null, psd = curColor(), ghot = -1;
+  // A hovered code carries the line it was hovering (PV_HOVER.line): the analysis refresh
+  // rewrites PV_RENDER every tick, and remapping the hover by coordinate dropped the preview.
+  // The whole route is previewed, otherwise hovering the first code - which sits under the
+  // candidate badge - would draw a single, invisible stone.
+  var hline = (PV_HOVER && PV_HOVER.line && PV_HOVER.line.length) ? PV_HOVER.line : PV_RENDER;
+  if (PV_HOVER && hline.length) {
     var ghi = PV_HOVER.i | 0;
-    if (ghi >= 0 && ghi < PV_RENDER.length) {
-      gpv = PV_RENDER.slice(0, ghi + 1);
-      psd = (PV_SIDE === 1 || PV_SIDE === 2) ? PV_SIDE : curColor();
+    if (ghi >= 0 && ghi < hline.length) {
+      gpv = hline.slice(0);
+      ghot = ghi;
+      psd = (PV_HOVER.side === 1 || PV_HOVER.side === 2) ? PV_HOVER.side
+           : ((PV_SIDE === 1 || PV_SIDE === 2) ? PV_SIDE : curColor());
     }
   }
   if (!gpv && PV_PREVIEW && PV_PREVIEW.moves.length) {
@@ -2611,15 +2618,16 @@ function paint() {
       if (p[0] < 0 || p[1] < 0 || p[0] >= N || p[1] >= N) return;
       if (G.board[p[1]] && G.board[p[1]][p[0]]) return;
       var col = (i % 2 === 0) ? psd : 3 - psd;
+      var hot = (i === ghot);
       var cx = pad + p[0] * gap, cy = pad + p[1] * gap;
-      ctx.globalAlpha = (col === 1) ? 0.56 : 0.66;
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.globalAlpha = hot ? 0.92 : ((col === 1) ? 0.40 : 0.50);
+      ctx.beginPath(); ctx.arc(cx, cy, hot ? r : r * 0.9, 0, Math.PI * 2);
       ctx.fillStyle = (col === 1) ? css('--blk') : css('--wht'); ctx.fill();
       ctx.globalAlpha = 1;
       ctx.lineWidth = Math.max(1.2, gap * 0.045);
       ctx.strokeStyle = (col === 1) ? 'rgba(255,255,255,.42)' : 'rgba(70,58,35,.45)';
       ctx.stroke();
-      ctx.globalAlpha = 0.92;
+      ctx.globalAlpha = hot ? 1 : 0.80;
       ctx.fillStyle = (col === 1) ? '#f4f1e8' : '#2b261c';
       ctx.fillText(String(i + 1), cx, cy);
     });
@@ -2812,7 +2820,12 @@ function paint() {
 }
 
 function aiDecorOn() { return !RV_MODE && !G.review && (!RVA_MODE || !!RVA.anaOpen) && S.anaData !== false; }
-function pvOverlayOn() { return aiDecorOn() && (RVA_MODE || (S.mode !== 'place' && S.mode !== 'endgame')); }
+// A route code that is hovered (or clicked) always previews its line: the board can sit in
+// place mode, which used to switch the overlay off and made "hover a coordinate" look dead.
+function pvOverlayOn() {
+  return aiDecorOn() && (RVA_MODE || !!PV_HOVER || !!PV_PREVIEW ||
+                         (S.mode !== 'place' && S.mode !== 'endgame'));
+}
 
 // ---- analysis marks: thin ring + translucent fill, rank colour, win rate / score ----
 var LIVE_MARK_PAL = [
@@ -4808,6 +4821,28 @@ function engMsgAdd(msg) {
 function engMsgClear() { if (els.st_line) els.st_line.innerHTML = ''; }
 
 var PV_HOVER = null, PV_SIDE = 0, PV_PREVIEW = null;
+var PV_PT = null;
+// The pointer leaving a code drops the preview. Doing it in the code's own mouseout is wrong:
+// a refresh rebuilds the list under the pointer and fires the same event on the removed node.
+function pvHoverOff() {
+  if (!PV_HOVER) return;
+  PV_HOVER = null;
+  paint();
+}
+function pvHoverFollow(e) {
+  if (!PV_HOVER) return;
+  var el = document.elementFromPoint ? document.elementFromPoint(e.clientX, e.clientY) : null;
+  var tk = (el && el.closest) ? el.closest('.rt-mv, .pv-mv') : null;
+  if (tk) return;
+  pvHoverOff();
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('mousemove', function (e) {
+    PV_PT = { x: e.clientX, y: e.clientY };
+    pvHoverFollow(e);
+  }, true);
+  window.addEventListener('blur', pvHoverOff);
+}
 var PV_RENDER = [], PV_KEY = '', PV_TMR = 0, PV_LAST = 0, PV_PENDING = null;
 var PV_MIN_MS = 260;
 
@@ -4858,7 +4893,8 @@ function bindPvBox(box) {
   box.addEventListener('mouseover', function (e) {
     var t = e.target && e.target.closest ? e.target.closest('.pv-mv') : null;
     if (!t) return;
-    PV_HOVER = { i: +t.getAttribute('data-i'), x: +t.getAttribute('data-x'), y: +t.getAttribute('data-y'), seq: +t.getAttribute('data-seq') };
+    PV_HOVER = { i: +t.getAttribute('data-i'), x: +t.getAttribute('data-x'), y: +t.getAttribute('data-y'), seq: +t.getAttribute('data-seq'),
+                 side: PV_SIDE, line: PV_RENDER.slice() };
     paint();
   });
   box.addEventListener('mouseout', function (e) {
@@ -5875,7 +5911,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.57';
+var APP_VERSION = '4.58';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -20436,7 +20472,8 @@ function rtHover(ri, i) {
   if (!r || i < 0 || i >= r.line.length) return;
   PV_RENDER = r.line.map(function (q) { return [q[0], q[1]]; });
   PV_SIDE = r.side;
-  PV_HOVER = { i: i, x: r.line[i][0], y: r.line[i][1], seq: i + 1 };
+  PV_HOVER = { i: i, x: r.line[i][0], y: r.line[i][1], seq: i + 1,
+               side: r.side, line: r.line.slice() };
   PV_PREVIEW = null;
   paint();
 }
