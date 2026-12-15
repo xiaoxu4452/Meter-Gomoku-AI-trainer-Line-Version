@@ -418,7 +418,10 @@ function place(x, y, fromRedo, byAI) {
   if (x < 0 || y < 0 || x >= N || y >= N) return false;
   if (G.board[y][x]) return false;
   
-  var wasScan = !byAI && !fromRedo && G.ana.busy && G.ana.kind === 'defend';
+  // Scan keeps following the board: remember whether a scan was running or armed
+  // (autoDefend) before anaReset() clears the flag below.  Any new stone - ours, the
+  // AI's reply, a redo step or one placed in compose mode - resumes it.
+  var keepScan = (G.ana.busy && G.ana.kind === 'defend') || !!G.ana.autoDefend;
 
   if (!fromRedo) G.redo = [];
 
@@ -447,6 +450,7 @@ function place(x, y, fromRedo, byAI) {
     G.ana.busy = false; G.ana.kind = '';
     anaReset();
   }
+  if (keepScan) G.ana.autoDefend = true;
   liveAnaBoardChanged();
   balBoardChanged();
   bgThinkKick(140);
@@ -454,10 +458,9 @@ function place(x, y, fromRedo, byAI) {
     try { setTimeout(function () { try { sfxStone('place'); } catch (e) {} }, 0); } catch (eSFX) {}
 
   if (G.fwd && G.fwd.on && !G.fwd.hold) fwdQueue();
-  if (wasScan && !G.over) setTimeout(function () {
-    if (S.mode === 'place' || S.mode === 'endgame') return;
-    try { anaDefend(true); } catch (e) {}
-  }, 0);
+  if (keepScan && !G.over) {
+    try { scanFollowSoon(0); } catch (e) {}
+  }
   return true;
 }
 
@@ -609,11 +612,12 @@ function afterMove() {
     }
   }
   if (S.mode === 'place' || S.mode === 'endgame') {
+    if (G.ana.autoDefend && !G.ana.busy) { try { scanFollowSoon(0); } catch (e) {} }
     paint(); return;
   }
 
   if (G.ana.autoDefend && !G.ana.busy && !G.over && !boardDecided() &&
-      !isAiColor(curColor())) { try { anaDefend(true); } catch (e) {} }
+      !isAiColor(curColor())) { try { scanFollowSoon(0); } catch (e) {} }
   if (isAiColor(curColor())) aiMove();
 }
 
@@ -1240,6 +1244,39 @@ function engMsgClear() { if (els.st_line) els.st_line.innerHTML = ''; }
 var PV_HOVER = null, PV_SIDE = 0, PV_PREVIEW = null;
 var PV_RENDER = [], PV_KEY = '', PV_TMR = 0, PV_LAST = 0, PV_PENDING = null;
 var PV_MIN_MS = 260;
+// last pointer position: the routes/PV lists are rebuilt on every analysis tick, which fires a
+// synthetic mouseout on the removed node; the position tells a rebuild apart from a real leave.
+var PV_PT = null;
+// The pointer leaving the code must drop the preview. Doing that in the code's own mouseout is
+// wrong twice over: the tick rebuild fires the same event on the removed node, and a real
+// mouseout is dispatched *before* the mousemove that moves PV_PT. So the pointer position itself
+// decides - whenever it is no longer over a route/PV code, the hover preview goes away.
+function pvHoverOff() {
+  if (!PV_HOVER) return;
+  PV_HOVER = null;
+  paint();
+}
+function pvHoverFollow(e) {
+  if (!PV_HOVER) return;
+  var el = document.elementFromPoint ? document.elementFromPoint(e.clientX, e.clientY) : null;
+  var tk = (el && el.closest) ? el.closest('.rt-mv, .pv-mv') : null;
+  if (tk) return;
+  pvHoverOff();
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('mousemove', function (e) {
+    PV_PT = { x: e.clientX, y: e.clientY };
+    pvHoverFollow(e);
+  }, true);
+  // pointer left the window/app entirely: no mousemove will follow, so clear on focus loss
+  window.addEventListener('blur', pvHoverOff);
+}
+function pvStillOver(box, sel) {
+  if (!PV_PT) return false;
+  var over = document.elementFromPoint(PV_PT.x, PV_PT.y);
+  var tk = over && over.closest ? over.closest(sel) : null;
+  return !!(tk && box.contains(tk));
+}
 
 function pvPreviewClear() { PV_PREVIEW = null; }
 
@@ -1269,7 +1306,7 @@ function pvDrawNow() {
   }).join('');
   pvMarkSel(box);
   bindPvBox(box);
-  if (PV_HOVER) {
+  if (PV_HOVER && !(PV_HOVER.line && PV_HOVER.line.length)) {
     var hj = -1;
     for (var hk = 0; hk < PV_RENDER.length; hk++)
       if (PV_RENDER[hk][0] === PV_HOVER.x && PV_RENDER[hk][1] === PV_HOVER.y) { hj = hk; break; }
@@ -1288,12 +1325,15 @@ function bindPvBox(box) {
   box.addEventListener('mouseover', function (e) {
     var t = e.target && e.target.closest ? e.target.closest('.pv-mv') : null;
     if (!t) return;
-    PV_HOVER = { i: +t.getAttribute('data-i'), x: +t.getAttribute('data-x'), y: +t.getAttribute('data-y'), seq: +t.getAttribute('data-seq') };
+    // snapshot the line: the next analysis tick rebuilds the box and used to drop the preview
+    PV_HOVER = { i: +t.getAttribute('data-i'), x: +t.getAttribute('data-x'), y: +t.getAttribute('data-y'),
+                 seq: +t.getAttribute('data-seq'), side: PV_SIDE, line: PV_RENDER.slice() };
     paint();
   });
   box.addEventListener('mouseout', function (e) {
     var t = e.target && e.target.closest ? e.target.closest('.pv-mv') : null;
     if (!t) return;
+    if (pvStillOver(box, '.pv-mv')) return;
     PV_HOVER = null;
     paint();
   });

@@ -211,7 +211,8 @@
           <button id="btn_shift" class="btn ico" title="局面步进（整体平移一格）">✥</button>
         </span>
       </div>
-      
+      <!-- 三个弹窗按复盘器的思路悬浮在按钮行上方：打开时按钮与棋盘都不让位，
+           不再隐藏行内按键、不再占用按钮行宽度。 -->
       <div id="mirrorPop" hidden>
         <span class="sp-ttl" id="t_mirrorTtl">翻转棋子布局</span>
         <span class="sp-btns">
@@ -517,10 +518,10 @@
             <button id="btn_an_baln" class="segbtn seg-n" title="平衡点数：点击循环 1 点 → 2 点（空盘固定 3 手）">2 点</button>
           </span>
 
-          <button id="btn_fwd_clear" class="btn" data-i18n="fwdClear" title="清除计算 / 平衡点 / 扫描分析 / 前瞻 · VCF · VCT 留在棋盘上的所有标记（不动局面）">清除计算</button>
+          <button id="btn_fwd_clear" class="btn" data-i18n="fwdClear" title="清除计算 / 平衡点 / 扫描分析 留在棋盘上的所有标记（不动局面）">清除计算</button>
         </div>
 
-        
+        <!-- 分析路线：几条候选就几条线，行内是引擎的整条 PV（参考 gomocalc 的 bestline 表） -->
         <div class="routes-box" id="routesBox">
           <div class="rt-head">
             <span class="rt-ttl" data-i18n="rtTitle">分析路线</span>
@@ -528,28 +529,6 @@
           <div class="rt-list" id="rtList"></div>
         </div>
 
-        <div class="fwdbox" id="fwdBox">
-          <div class="fwd-h">
-            <button id="btn_fwd" class="btn fwdkey" data-i18n="fwd">前瞻</button>
-
-            <button id="btn_fwd_vcf" class="btn fwdkey fwdmini" data-i18n="fwdFindVcf">VCF</button>
-            <button id="btn_fwd_vct" class="btn fwdkey fwdmini" data-i18n="fwdFindVct">VCT</button>
-            <span class="grow"></span>
-            <button id="btn_fwd_prev" class="btn sq2">&lt;</button>
-            <button id="btn_fwd_next" class="btn sq2">&gt;</button>
-          </div>
-          <div class="fwd-h fwd-h2">
-
-            <span class="fwd-lg" id="fwdLg" title="进攻方指示框（不可点）：紫框 = 黑子，浅蓝框 = 白子；自动 = 轮走方（算杀题面 = 子多一方）">
-              <span class="lgr lgfr-b" id="fwdLgB"><em data-i18n="fwdBlack">黑子</em></span>
-              <span class="lgr lgfr-w" id="fwdLgW"><em data-i18n="fwdWhite">白子</em></span>
-            </span>
-            <span class="grow"></span>
-            <button id="btn_fwd_ok" class="btn fwdok" data-i18n="fwdOk">确定</button>
-          </div>
-          <div class="fwd-body" id="fwdBody"><span class="hint" id="fwdMsg"></span></div>
-          <div class="fwd-seq" id="fwdSeq"></div>
-        </div>
 
         <div class="row nbestRow"><label id="t_nbest">分析点数</label>
           <input id="num_nbest" type="number" min="1" max="8" step="1" value="3">
@@ -630,7 +609,9 @@
       </div>
     </section>
 
-    
+    <!-- ★ 2026-12-07（用户）：训练器第 4 张卡片「历史与批量」——
+         与复盘器的「历史与批量」同一套面板，但没有批量分析 / 训练器历史 / 状态徽标 /
+         右键的「重新分析 · 分析报告」，只做「导入、挑一局、拷出去」。 -->
     <section class="card" data-id="hist" hidden>
       <div class="card-h">
         <span class="ttl" id="t_hist">历史与批量</span>
@@ -701,7 +682,8 @@
       <button id="cp_close" class="btn">关闭</button>
     </div>
     <div class="modal-body cp-body">
-      
+      <!-- ★ 2026-10-31（用户：彻底重写主题）主题页 = 20 套主题（浅色 / 深色 + 18 套色系），
+           下面一枚「自定义」；点开它，整块内容换成调色板，未点开时不出现色板。 -->
       <div class="cp-view cp-themes-view" id="cpThemesView">
         <div class="cp-custbar" id="cpCustBar">
           <button id="cp_custom" type="button" class="btn cp-custom">自定义</button>

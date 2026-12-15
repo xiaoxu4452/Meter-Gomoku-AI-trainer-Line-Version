@@ -611,7 +611,9 @@ function undoOne() {
   G.curve = G.curve.filter(function (p) { return p.i < G.moves.length; });
   G.heat = []; G.nums = [];
   recomputeOver(); persistGame();
+  var wasDefU = !!G.ana.autoDefend;
   anaResetKeepBal();
+  if (wasDefU) { G.ana.autoDefend = true; try { scanFollowSoon(0); } catch (eSD) {} }
   liveAnaBoardChanged();
     G.navMark = { x: m.x, y: m.y, c: m.c };
   paint(); refreshUI();
@@ -640,7 +642,9 @@ function stepBack() {
   G.curve = G.curve.filter(function (p) { return p.i < G.moves.length; });
   G.heat = []; G.nums = [];
   recomputeOver(); persistGame();
+  var wasDefS = !!G.ana.autoDefend;
   anaResetKeepBal();
+  if (wasDefS) { G.ana.autoDefend = true; try { scanFollowSoon(0); } catch (eSD2) {} }
   liveAnaBoardChanged();
   G.navMark = gone ? { x: gone.x, y: gone.y, c: gone.c } : null;
   paint(); refreshUI();

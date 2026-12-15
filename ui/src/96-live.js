@@ -337,17 +337,30 @@ function rtSetScan(cells, side) {
     if (k) existing[k] = el;
   });
   var live = {};
+  var want = [];
   rows.forEach(function (r, ri) {
     var k = r.coord[0] + ',' + r.coord[1];
     var el = existing[k] || rtMakeScanRow(r, ri);
-    rtFillScanRow(el, r, ri, !existing[k]);
-    box.appendChild(el);          
+    var sig = ri + '|' + r.ev + '|' + r.depth + '|' + r.line.map(function (q) { return q[0] + ',' + q[1]; }).join(' ');
+    if (el.__rtSig !== sig) {
+      el.__rtSig = sig;
+      rtFillScanRow(el, r, ri, !existing[k]);
+    }
+    want.push(el);
     live[k] = 1;
   });
   [].forEach.call(box.querySelectorAll('.rt-row'), function (el) {
     var k = el.getAttribute('data-k');
     if (k && !live[k]) box.removeChild(el);
   });
+  // Scan ticks arrive 3/s with 100+ rows: touching only rows whose text changed and
+  // inserting in order (no appendChild for everything) keeps a tick off the layout path.
+  var cur = box.firstElementChild;
+  for (var wi = 0; wi < want.length; wi++) {
+    var wel = want[wi];
+    if (wel === cur) { cur = cur.nextElementSibling; continue; }
+    box.insertBefore(wel, cur || null);
+  }
   box.scrollTop = oldTop;
   if (RT_DATA.pin) rtApplyPin();
   rtSelPaint();
@@ -402,7 +415,8 @@ function rtHover(ri, i) {
   if (!r || i < 0 || i >= r.line.length) return;
   PV_RENDER = r.line.map(function (q) { return [q[0], q[1]]; });
   PV_SIDE = r.side;
-  PV_HOVER = { i: i, x: r.line[i][0], y: r.line[i][1], seq: i + 1 };
+  // carry the route's own line, so the preview survives the analysis ticks that rewrite PV_RENDER
+  PV_HOVER = { i: i, x: r.line[i][0], y: r.line[i][1], seq: i + 1, side: r.side, line: r.line.slice() };
   PV_PREVIEW = null;
   paint();
 }
@@ -447,6 +461,7 @@ function rtBind(box) {
   box.addEventListener("mouseout", function (e) {
     var t = e.target && e.target.closest ? e.target.closest(".rt-mv") : null;
     if (!t) return;
+    if (typeof pvStillOver === 'function' && pvStillOver(box, '.rt-mv')) return;
     if (RT_DATA.pin) { rtApplyPin(); paint(); return; }
     if (!PV_HOVER && !PV_PREVIEW) return;
     PV_HOVER = null; PV_PREVIEW = null;
@@ -629,7 +644,7 @@ function liveAnaBoardChanged() {
     LIVE_AN.cid = liveAnaCidNow();
     liveDashReset();
   }
-  liveAnaTouch(120);
+  liveAnaTouch(64);
 }
 
 var BG_AN = { gen: 0, handle: null, key: '', timer: 0, ponder: 0, done: '' };

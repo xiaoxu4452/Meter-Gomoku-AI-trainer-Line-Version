@@ -420,13 +420,17 @@ function wireAnalysis() {
 
   els.btn_an_calc.onclick = function () { liveAnaToggle(); };
 
-  els.btn_fwd.onclick = function () { fwdToggle(); };
-
-  if (els.btn_fwd_vcf) els.btn_fwd_vcf.onclick = function () { fwdFind('VCF'); };
-  if (els.btn_fwd_vct) els.btn_fwd_vct.onclick = function () { fwdFind('VCT'); };
-  els.btn_fwd_ok.onclick = function () { fwdCommit(); };
-  els.btn_fwd_prev.onclick = function () { fwdStep(-1); };
-  els.btn_fwd_next.onclick = function () { fwdStep(1); };
+  // The 前瞻 (look-ahead) panel was removed: forced wins are found inside the engine
+  // (VCT/VCF reconnaissance + the VCF search drop); the wiring only runs if an old
+  // page still provides the block (kept for the link/review pages).
+  if (els.btn_fwd) {
+    els.btn_fwd.onclick = function () { fwdToggle(); };
+    if (els.btn_fwd_vcf) els.btn_fwd_vcf.onclick = function () { fwdFind('VCF'); };
+    if (els.btn_fwd_vct) els.btn_fwd_vct.onclick = function () { fwdFind('VCT'); };
+    if (els.btn_fwd_ok) els.btn_fwd_ok.onclick = function () { fwdCommit(); };
+    if (els.btn_fwd_prev) els.btn_fwd_prev.onclick = function () { fwdStep(-1); };
+    if (els.btn_fwd_next) els.btn_fwd_next.onclick = function () { fwdStep(1); };
+  }
 
   if (els.btn_fwd_clear) els.btn_fwd_clear.onclick = function () { clearAllMarks(); };
   if (els.vcxPop_close) els.vcxPop_close.onclick = function () { if (els.vcxPop) els.vcxPop.hidden = true; };

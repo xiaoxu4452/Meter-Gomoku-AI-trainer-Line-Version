@@ -2592,10 +2592,10 @@ function paint() {
 
   
   var gpv = null, psd = curColor(), ghot = -1;
-  // A hovered code carries the line it was hovering (PV_HOVER.line): the analysis refresh
-  // rewrites PV_RENDER every tick, and remapping the hover by coordinate dropped the preview.
-  // The whole route is previewed, otherwise hovering the first code - which sits under the
-  // candidate badge - would draw a single, invisible stone.
+  // A hovered code carries the line it was hovering (PV_HOVER.line): the analysis refresh rewrites
+  // PV_RENDER every tick, and remapping the hover by coordinate used to drop the preview instantly.
+  // The whole route is previewed (gomocalc foreshadows the stones that follow), otherwise hovering
+  // the first code - which sits under the candidate badge - would draw a single, invisible stone.
   var hline = (PV_HOVER && PV_HOVER.line && PV_HOVER.line.length) ? PV_HOVER.line : PV_RENDER;
   if (PV_HOVER && hline.length) {
     var ghi = PV_HOVER.i | 0;
@@ -2820,8 +2820,9 @@ function paint() {
 }
 
 function aiDecorOn() { return !RV_MODE && !G.review && (!RVA_MODE || !!RVA.anaOpen) && S.anaData !== false; }
-// A route code that is hovered (or clicked) always previews its line: the board can sit in
-// place mode, which used to switch the overlay off and made "hover a coordinate" look dead.
+// A route code that is hovered (or clicked) always previews its line: the main board boots in
+// place mode (a saved profile keeps S.mode = 'place'), which used to switch the overlay off and
+// made "hover a coordinate in 分析路线" look dead.
 function pvOverlayOn() {
   return aiDecorOn() && (RVA_MODE || !!PV_HOVER || !!PV_PREVIEW ||
                          (S.mode !== 'place' && S.mode !== 'endgame'));
@@ -4001,7 +4002,10 @@ function place(x, y, fromRedo, byAI) {
   if (x < 0 || y < 0 || x >= N || y >= N) return false;
   if (G.board[y][x]) return false;
   
-  var wasScan = !byAI && !fromRedo && G.ana.busy && G.ana.kind === 'defend';
+  // Scan keeps following the board: remember whether a scan was running or armed
+  // (autoDefend) before anaReset() clears the flag below.  Any new stone - ours, the
+  // AI's reply, a redo step or one placed in compose mode - resumes it.
+  var keepScan = (G.ana.busy && G.ana.kind === 'defend') || !!G.ana.autoDefend;
 
   if (!fromRedo) G.redo = [];
 
@@ -4030,6 +4034,7 @@ function place(x, y, fromRedo, byAI) {
     G.ana.busy = false; G.ana.kind = '';
     anaReset();
   }
+  if (keepScan) G.ana.autoDefend = true;
   liveAnaBoardChanged();
   balBoardChanged();
   bgThinkKick(140);
@@ -4037,10 +4042,9 @@ function place(x, y, fromRedo, byAI) {
     try { setTimeout(function () { try { sfxStone('place'); } catch (e) {} }, 0); } catch (eSFX) {}
 
   if (G.fwd && G.fwd.on && !G.fwd.hold) fwdQueue();
-  if (wasScan && !G.over) setTimeout(function () {
-    if (S.mode === 'place' || S.mode === 'endgame') return;
-    try { anaDefend(true); } catch (e) {}
-  }, 0);
+  if (keepScan && !G.over) {
+    try { scanFollowSoon(0); } catch (e) {}
+  }
   return true;
 }
 
@@ -4192,11 +4196,12 @@ function afterMove() {
     }
   }
   if (S.mode === 'place' || S.mode === 'endgame') {
+    if (G.ana.autoDefend && !G.ana.busy) { try { scanFollowSoon(0); } catch (e) {} }
     paint(); return;
   }
 
   if (G.ana.autoDefend && !G.ana.busy && !G.over && !boardDecided() &&
-      !isAiColor(curColor())) { try { anaDefend(true); } catch (e) {} }
+      !isAiColor(curColor())) { try { scanFollowSoon(0); } catch (e) {} }
   if (isAiColor(curColor())) aiMove();
 }
 
@@ -4821,9 +4826,15 @@ function engMsgAdd(msg) {
 function engMsgClear() { if (els.st_line) els.st_line.innerHTML = ''; }
 
 var PV_HOVER = null, PV_SIDE = 0, PV_PREVIEW = null;
+var PV_RENDER = [], PV_KEY = '', PV_TMR = 0, PV_LAST = 0, PV_PENDING = null;
+var PV_MIN_MS = 260;
+// last pointer position: the routes/PV lists are rebuilt on every analysis tick, which fires a
+// synthetic mouseout on the removed node; the position tells a rebuild apart from a real leave.
 var PV_PT = null;
-// The pointer leaving a code drops the preview. Doing it in the code's own mouseout is wrong:
-// a refresh rebuilds the list under the pointer and fires the same event on the removed node.
+// The pointer leaving the code must drop the preview. Doing that in the code's own mouseout is
+// wrong twice over: the tick rebuild fires the same event on the removed node, and a real
+// mouseout is dispatched *before* the mousemove that moves PV_PT. So the pointer position itself
+// decides - whenever it is no longer over a route/PV code, the hover preview goes away.
 function pvHoverOff() {
   if (!PV_HOVER) return;
   PV_HOVER = null;
@@ -4841,10 +4852,15 @@ if (typeof document !== 'undefined' && document.addEventListener) {
     PV_PT = { x: e.clientX, y: e.clientY };
     pvHoverFollow(e);
   }, true);
+  // pointer left the window/app entirely: no mousemove will follow, so clear on focus loss
   window.addEventListener('blur', pvHoverOff);
 }
-var PV_RENDER = [], PV_KEY = '', PV_TMR = 0, PV_LAST = 0, PV_PENDING = null;
-var PV_MIN_MS = 260;
+function pvStillOver(box, sel) {
+  if (!PV_PT) return false;
+  var over = document.elementFromPoint(PV_PT.x, PV_PT.y);
+  var tk = over && over.closest ? over.closest(sel) : null;
+  return !!(tk && box.contains(tk));
+}
 
 function pvPreviewClear() { PV_PREVIEW = null; }
 
@@ -4874,7 +4890,7 @@ function pvDrawNow() {
   }).join('');
   pvMarkSel(box);
   bindPvBox(box);
-  if (PV_HOVER) {
+  if (PV_HOVER && !(PV_HOVER.line && PV_HOVER.line.length)) {
     var hj = -1;
     for (var hk = 0; hk < PV_RENDER.length; hk++)
       if (PV_RENDER[hk][0] === PV_HOVER.x && PV_RENDER[hk][1] === PV_HOVER.y) { hj = hk; break; }
@@ -4893,13 +4909,15 @@ function bindPvBox(box) {
   box.addEventListener('mouseover', function (e) {
     var t = e.target && e.target.closest ? e.target.closest('.pv-mv') : null;
     if (!t) return;
-    PV_HOVER = { i: +t.getAttribute('data-i'), x: +t.getAttribute('data-x'), y: +t.getAttribute('data-y'), seq: +t.getAttribute('data-seq'),
-                 side: PV_SIDE, line: PV_RENDER.slice() };
+    // snapshot the line: the next analysis tick rebuilds the box and used to drop the preview
+    PV_HOVER = { i: +t.getAttribute('data-i'), x: +t.getAttribute('data-x'), y: +t.getAttribute('data-y'),
+                 seq: +t.getAttribute('data-seq'), side: PV_SIDE, line: PV_RENDER.slice() };
     paint();
   });
   box.addEventListener('mouseout', function (e) {
     var t = e.target && e.target.closest ? e.target.closest('.pv-mv') : null;
     if (!t) return;
+    if (pvStillOver(box, '.pv-mv')) return;
     PV_HOVER = null;
     paint();
   });
@@ -7969,7 +7987,7 @@ function rvaApplyLang() {
   var mr = rvaEl('rvaMvRight'); if (mr) mr.title = rvaT('mvRightT');
   var det = rvaEl('rvaDetach');
   if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
-  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.57）'; } catch (e1) {}
+  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.58）'; } catch (e1) {}
   rvaSyncPin();
   var htitle = rvaEl('rvaHistTitle');
   if (htitle) htitle.textContent = rvaT('histTitle');
@@ -15562,7 +15580,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.57';
+  document.title = 'Chart · Meter Gomoku 4.58';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -15593,7 +15611,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.57';
+  document.title = 'Chart · Meter Gomoku 4.58';
 
     document.body.innerHTML =
     '<div class="rvc-only"><div class="rvc-head">' +
@@ -16656,7 +16674,9 @@ function undoOne() {
   G.curve = G.curve.filter(function (p) { return p.i < G.moves.length; });
   G.heat = []; G.nums = [];
   recomputeOver(); persistGame();
+  var wasDefU = !!G.ana.autoDefend;
   anaResetKeepBal();
+  if (wasDefU) { G.ana.autoDefend = true; try { scanFollowSoon(0); } catch (eSD) {} }
   liveAnaBoardChanged();
     G.navMark = { x: m.x, y: m.y, c: m.c };
   paint(); refreshUI();
@@ -16685,7 +16705,9 @@ function stepBack() {
   G.curve = G.curve.filter(function (p) { return p.i < G.moves.length; });
   G.heat = []; G.nums = [];
   recomputeOver(); persistGame();
+  var wasDefS = !!G.ana.autoDefend;
   anaResetKeepBal();
+  if (wasDefS) { G.ana.autoDefend = true; try { scanFollowSoon(0); } catch (eSD2) {} }
   liveAnaBoardChanged();
   G.navMark = gone ? { x: gone.x, y: gone.y, c: gone.c } : null;
   paint(); refreshUI();
@@ -19870,8 +19892,29 @@ function anaDefendStop() {
   renderAna(n ? T('anScanFrozen').replace('{c}', String(n)) : T('anIdle'));
   paint();
 }
-function anaDefend(renew) {
+// Scan keeps following the position: after any new stone (own click, AI reply, redo,
+// undo, compose mode) it re-scans the new board by itself, like the live analysis lane.
+// The previous tile overlay stays visible (keepOld) until the new scan's first tick lands,
+// so a move never blanks the board for a few hundred milliseconds.
+function scanFollowSoon(delay) {
+  if (!G.ana.autoDefend || G.over || boardDecided() || aiVsAi()) return false;
+  if (S.mode !== 'place' && S.mode !== 'endgame' && isAiColor(curColor())) return false;
+  if (G.ana.defTimer) { clearTimeout(G.ana.defTimer); G.ana.defTimer = null; }
+  G.ana.defTimer = setTimeout(function () {
+    G.ana.defTimer = null;
+    if (!G.ana.autoDefend || G.over || boardDecided() || aiVsAi()) return;
+    if (S.mode !== 'place' && S.mode !== 'endgame' && isAiColor(curColor())) return;
+    if (G.ana.busy) { scanFollowSoon(120); return; }
+    try { anaDefend(true, true); } catch (e) {}
+  }, delay == null ? 16 : delay);
+  return true;
+}
+
+function anaDefend(renew, keepOld) {
   if (!anaGuard(1)) return;
+  var oldCells = keepOld ? G.ana.defCells : null;
+  var oldMarks = keepOld ? G.ana.marks : null;
+  var oldRows = keepOld ? G.ana.rows : null;
   anaSolo('scan');
   aiStandDown();
   defLiveStop();
@@ -19880,10 +19923,15 @@ function anaDefend(renew) {
 
   G.ana.busy = true; G.ana.kind = 'defend';
   G.ana.autoDefend = true;
-  G.ana.marks = []; G.ana.rows = []; G.ana.defCells = null;
-  setPvLine([]);
+  if (oldCells && oldCells.length) {
+    G.ana.defCells = oldCells; G.ana.marks = oldMarks || []; G.ana.rows = oldRows || [];
+    try { rtSetScan(oldCells, curColor()); } catch (eOld) {}
+  } else {
+    G.ana.marks = []; G.ana.rows = []; G.ana.defCells = null;
+    setPvLine([]);
+  }
   anaMark(els.btn_an_defend);
-  renderAna(T('anScanRun').replace('{d}', '0').replace('{c}', '0'));
+  if (!(oldCells && oldCells.length)) renderAna(T('anScanRun').replace('{d}', '0').replace('{c}', '0'));
   paint();
 
   var ended = false;
@@ -19947,9 +19995,9 @@ function anaDefend(renew) {
       setTimeout(function () {
         if (gen === G.ana.gen && G.ana.busy && G.ana.kind === 'defend') {
           G.ana.busy = false; G.ana.kind = '';
-          anaDefend();
+          anaDefend(true, true);
         }
-      }, 500);
+      }, 260);
       return;
     }
     if (!G.ana.busy || G.ana.kind !== 'defend') return;
@@ -20019,6 +20067,7 @@ function drawDefendMarks(ctx, cells, pad, gap) {
   ctx.save();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   cells.forEach(function (c, idx) {
+    if (!G || !G.board || !G.board[c.y] || G.board[c.y][c.x]) return;
     var px = pad + c.x * gap, py = pad + c.y * gap;
     var p = scanTileP(c);
     var best = (idx === 0);
@@ -20407,17 +20456,30 @@ function rtSetScan(cells, side) {
     if (k) existing[k] = el;
   });
   var live = {};
+  var want = [];
   rows.forEach(function (r, ri) {
     var k = r.coord[0] + ',' + r.coord[1];
     var el = existing[k] || rtMakeScanRow(r, ri);
-    rtFillScanRow(el, r, ri, !existing[k]);
-    box.appendChild(el);          
+    var sig = ri + '|' + r.ev + '|' + r.depth + '|' + r.line.map(function (q) { return q[0] + ',' + q[1]; }).join(' ');
+    if (el.__rtSig !== sig) {
+      el.__rtSig = sig;
+      rtFillScanRow(el, r, ri, !existing[k]);
+    }
+    want.push(el);
     live[k] = 1;
   });
   [].forEach.call(box.querySelectorAll('.rt-row'), function (el) {
     var k = el.getAttribute('data-k');
     if (k && !live[k]) box.removeChild(el);
   });
+  // Scan ticks arrive 3/s with 100+ rows: touching only rows whose text changed and
+  // inserting in order (no appendChild for everything) keeps a tick off the layout path.
+  var cur = box.firstElementChild;
+  for (var wi = 0; wi < want.length; wi++) {
+    var wel = want[wi];
+    if (wel === cur) { cur = cur.nextElementSibling; continue; }
+    box.insertBefore(wel, cur || null);
+  }
   box.scrollTop = oldTop;
   if (RT_DATA.pin) rtApplyPin();
   rtSelPaint();
@@ -20472,8 +20534,8 @@ function rtHover(ri, i) {
   if (!r || i < 0 || i >= r.line.length) return;
   PV_RENDER = r.line.map(function (q) { return [q[0], q[1]]; });
   PV_SIDE = r.side;
-  PV_HOVER = { i: i, x: r.line[i][0], y: r.line[i][1], seq: i + 1,
-               side: r.side, line: r.line.slice() };
+  // carry the route's own line, so the preview survives the analysis ticks that rewrite PV_RENDER
+  PV_HOVER = { i: i, x: r.line[i][0], y: r.line[i][1], seq: i + 1, side: r.side, line: r.line.slice() };
   PV_PREVIEW = null;
   paint();
 }
@@ -20518,6 +20580,7 @@ function rtBind(box) {
   box.addEventListener("mouseout", function (e) {
     var t = e.target && e.target.closest ? e.target.closest(".rt-mv") : null;
     if (!t) return;
+    if (typeof pvStillOver === 'function' && pvStillOver(box, '.rt-mv')) return;
     if (RT_DATA.pin) { rtApplyPin(); paint(); return; }
     if (!PV_HOVER && !PV_PREVIEW) return;
     PV_HOVER = null; PV_PREVIEW = null;
@@ -20700,7 +20763,7 @@ function liveAnaBoardChanged() {
     LIVE_AN.cid = liveAnaCidNow();
     liveDashReset();
   }
-  liveAnaTouch(120);
+  liveAnaTouch(64);
 }
 
 var BG_AN = { gen: 0, handle: null, key: '', timer: 0, ponder: 0, done: '' };
@@ -22643,13 +22706,17 @@ function wireAnalysis() {
 
   els.btn_an_calc.onclick = function () { liveAnaToggle(); };
 
-  els.btn_fwd.onclick = function () { fwdToggle(); };
-
-  if (els.btn_fwd_vcf) els.btn_fwd_vcf.onclick = function () { fwdFind('VCF'); };
-  if (els.btn_fwd_vct) els.btn_fwd_vct.onclick = function () { fwdFind('VCT'); };
-  els.btn_fwd_ok.onclick = function () { fwdCommit(); };
-  els.btn_fwd_prev.onclick = function () { fwdStep(-1); };
-  els.btn_fwd_next.onclick = function () { fwdStep(1); };
+  // The 前瞻 (look-ahead) panel was removed: forced wins are found inside the engine
+  // (VCT/VCF reconnaissance + the VCF search drop); the wiring only runs if an old
+  // page still provides the block (kept for the link/review pages).
+  if (els.btn_fwd) {
+    els.btn_fwd.onclick = function () { fwdToggle(); };
+    if (els.btn_fwd_vcf) els.btn_fwd_vcf.onclick = function () { fwdFind('VCF'); };
+    if (els.btn_fwd_vct) els.btn_fwd_vct.onclick = function () { fwdFind('VCT'); };
+    if (els.btn_fwd_ok) els.btn_fwd_ok.onclick = function () { fwdCommit(); };
+    if (els.btn_fwd_prev) els.btn_fwd_prev.onclick = function () { fwdStep(-1); };
+    if (els.btn_fwd_next) els.btn_fwd_next.onclick = function () { fwdStep(1); };
+  }
 
   if (els.btn_fwd_clear) els.btn_fwd_clear.onclick = function () { clearAllMarks(); };
   if (els.vcxPop_close) els.vcxPop_close.onclick = function () { if (els.vcxPop) els.vcxPop.hidden = true; };

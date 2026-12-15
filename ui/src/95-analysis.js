@@ -138,8 +138,29 @@ function anaDefendStop() {
   renderAna(n ? T('anScanFrozen').replace('{c}', String(n)) : T('anIdle'));
   paint();
 }
-function anaDefend(renew) {
+// Scan keeps following the position: after any new stone (own click, AI reply, redo,
+// undo, compose mode) it re-scans the new board by itself, like the live analysis lane.
+// The previous tile overlay stays visible (keepOld) until the new scan's first tick lands,
+// so a move never blanks the board for a few hundred milliseconds.
+function scanFollowSoon(delay) {
+  if (!G.ana.autoDefend || G.over || boardDecided() || aiVsAi()) return false;
+  if (S.mode !== 'place' && S.mode !== 'endgame' && isAiColor(curColor())) return false;
+  if (G.ana.defTimer) { clearTimeout(G.ana.defTimer); G.ana.defTimer = null; }
+  G.ana.defTimer = setTimeout(function () {
+    G.ana.defTimer = null;
+    if (!G.ana.autoDefend || G.over || boardDecided() || aiVsAi()) return;
+    if (S.mode !== 'place' && S.mode !== 'endgame' && isAiColor(curColor())) return;
+    if (G.ana.busy) { scanFollowSoon(120); return; }
+    try { anaDefend(true, true); } catch (e) {}
+  }, delay == null ? 16 : delay);
+  return true;
+}
+
+function anaDefend(renew, keepOld) {
   if (!anaGuard(1)) return;
+  var oldCells = keepOld ? G.ana.defCells : null;
+  var oldMarks = keepOld ? G.ana.marks : null;
+  var oldRows = keepOld ? G.ana.rows : null;
   anaSolo('scan');
   aiStandDown();
   defLiveStop();
@@ -148,10 +169,15 @@ function anaDefend(renew) {
 
   G.ana.busy = true; G.ana.kind = 'defend';
   G.ana.autoDefend = true;
-  G.ana.marks = []; G.ana.rows = []; G.ana.defCells = null;
-  setPvLine([]);
+  if (oldCells && oldCells.length) {
+    G.ana.defCells = oldCells; G.ana.marks = oldMarks || []; G.ana.rows = oldRows || [];
+    try { rtSetScan(oldCells, curColor()); } catch (eOld) {}
+  } else {
+    G.ana.marks = []; G.ana.rows = []; G.ana.defCells = null;
+    setPvLine([]);
+  }
   anaMark(els.btn_an_defend);
-  renderAna(T('anScanRun').replace('{d}', '0').replace('{c}', '0'));
+  if (!(oldCells && oldCells.length)) renderAna(T('anScanRun').replace('{d}', '0').replace('{c}', '0'));
   paint();
 
   var ended = false;
@@ -215,9 +241,9 @@ function anaDefend(renew) {
       setTimeout(function () {
         if (gen === G.ana.gen && G.ana.busy && G.ana.kind === 'defend') {
           G.ana.busy = false; G.ana.kind = '';
-          anaDefend();
+          anaDefend(true, true);
         }
-      }, 500);
+      }, 260);
       return;
     }
     if (!G.ana.busy || G.ana.kind !== 'defend') return;
@@ -287,6 +313,7 @@ function drawDefendMarks(ctx, cells, pad, gap) {
   ctx.save();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   cells.forEach(function (c, idx) {
+    if (!G || !G.board || !G.board[c.y] || G.board[c.y][c.x]) return;
     var px = pad + c.x * gap, py = pad + c.y * gap;
     var p = scanTileP(c);
     var best = (idx === 0);

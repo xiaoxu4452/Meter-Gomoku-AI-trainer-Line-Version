@@ -209,6 +209,18 @@ static int          g_appliedPonder  = -1;
 // gomocalc sends `INFO SWAPABLE (swaped ? 0 : 1)` every round; we used to send none, so under
 // SWAP1/SWAP2 rules (engineRule() maps to 5) the engine never considered a swap at all.
 static int          g_appliedSwapable = -1;
+// Last `INFO ANALYSIS` value sent to the engine: 1 = keep the board at the asked position
+// after a search ends/is stopped (terminal move printed, not played), so an analysis that
+// follows the moves can advance with `YXTURN x,y <pv>` instead of replaying YXBOARD.
+static int          g_analysisMode  = -1;
+// Live single-PV analysis lets the engine run its own root VCT reconnaissance (the
+// upstream-named `INFO VCT_RECON` path: a proven forced win ends the search with the mate
+// line). The 前瞻 panel is gone; this is how VCT/VCF is "used automatically inside the engine".
+static int          g_appliedVctRecon = -1;
+// Flipped off if a live ask ever needs the silence self-heal: that means the engine did
+// not understand the incremental frames (an older binary swapped into rapfi-native), so
+// subsequent analysis asks fall back to full YXBOARD replays.
+static bool         g_yxTurnOk     = true;
 // Added candidate range / max depth / max nodes (user request):
 // all three are gomocup INFO options, pushed from the settings panel and applied on the next round when changed.
 // - candRange 0..5 -> INFO CAUTION_FACTOR (3 = square3_line4, the official recommendation)
@@ -256,6 +268,7 @@ struct Cur {
   // Call-layer instrumentation: command issued -> first INFO; parsed snapshot -> PostPage return (PV -> UI).
   DWORD      tWriteMs = 0;
   DWORD      firstInfoMs = 0;
+  bool       firstTick = false;   // first progress tick of this ask has been pushed
   DWORD      tickCostSum = 0;
   DWORD      tickCostMax = 0;
   int        tickCostN = 0;
@@ -1043,6 +1056,8 @@ static void SpawnLocked() {
 
   g_appliedRule    = -1;      // The new process needs rules / thinking mode re-issued
   g_appliedPonder  = -1;
+  g_analysisMode   = -1;
+  g_appliedVctRecon = -1;
   g_appliedSwapable = -1;
   g_appliedThreads = EffectiveThreads();
   g_appliedHashKB  = EffectiveHashKB();
@@ -1619,6 +1634,10 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // subtracting two different searches => jittery loss estimates and unstable grades. The cap is now 24 (Rapfi trims again by
   // rootMoves.size() internally), so the review gets the full root candidate list.
   int topN = req.topN < 1 ? 1 : (req.topN > 24 ? 24 : req.topN);
+  // Live analysis (multi-PV or the defend scan) tells the engine not to advance its board
+  // when a search is stopped: the board then equals the asked position, so the next position
+  // of the same analysis can be sent as YXTURN x,y <pv> (one stone forward, history + TT kept).
+  const int wantAnalysis = (g_yxTurnOk && req.live && (req.mode == 0 || req.mode == 3)) ? 1 : 0;
 
   // ---- Incremental detection (see g_seq* comments above): new position = last position + exactly one move ----
   // Changed the test to 'set containment + exactly one extra', no longer requiring the new stone to be last in row-major order.
@@ -1639,7 +1658,10 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // Rounds with clearHash always replay the full board: when clearing the TT, a STOP from evaluation / live analysis
   // may already have made the engine insert its best move into its internal board (sendActionAndUpdateBoard);
   // TURN would then stack the new stone on the wrong board.
-  if (!forceFull && !req.clearHash && g_seqValid && !g_seqNoIncr && req.mode == 0 && topN == 1 && g_seqSide != 0) {
+  const bool canIncr =
+      !forceFull && !req.clearHash && g_seqValid && !g_seqNoIncr && g_seqSide != 0 &&
+      ((req.mode == 0 && (topN == 1 || wantAnalysis)) || (req.mode == 3 && wantAnalysis));
+  if (canIncr) {
     int newColor = 0;
     if (bl.size() == g_seqBl.size() && wh.size() == g_seqWh.size() + 1 &&
         hasAll(g_seqBl, bl) && hasAll(g_seqWh, wh))
@@ -1660,6 +1682,20 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   if (req.rule != g_appliedRule) { g_appliedRule = req.rule; c += "INFO RULE " + std::to_string(req.rule) + "\n"; }
   int pon = req.live ? 0 : (req.pondering ? 1 : 0);
   if (pon != g_appliedPonder) { g_appliedPonder = pon; c += "INFO PONDERING " + std::to_string(pon) + "\n"; }
+  if (wantAnalysis != g_analysisMode) {
+    g_analysisMode = wantAnalysis;
+    c += "INFO ANALYSIS " + std::to_string(wantAnalysis) + "\n";
+  }
+  // Auto VCT reconnaissance for uninterrupted single-PV analysis (网络/分析计算 with one
+  // analysis point): the engine proves a forced VCT/VCF line at the root and answers +M
+  // immediately instead of spending its budget rediscovering it. Multi-PV/play/scan keep
+  // the reference behaviour (off) so a timed search never pays the recon cost.
+  const int wantVctRecon = (req.live && req.mode == 0 && topN == 1) ? 1 : 0;
+  if (wantVctRecon != g_appliedVctRecon) {
+    g_appliedVctRecon = wantVctRecon;
+    c += "INFO VCT_RECON " + std::to_string(wantVctRecon) + "\n";
+    if (wantVctRecon) c += "INFO VCT_RECON_DEPTH 12\nINFO VCT_RECON_NODES 1500000\n";
+  }
   // Only SWAP1/SWAP2 (mapped to rule 5) need the engine to search the swap branch; send 0 elsewhere so it does not waste search.
   int swapable = (req.rule == 5) ? 1 : 0;
   if (swapable != g_appliedSwapable) {
@@ -1711,9 +1747,14 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // no more INFO START_DEPTH (a Yixin extension the official bundle never uses; skipping plies swallowed the first N plies of INFO output).
   // TURN calls think() itself (equivalent to YXNBEST 1) and **must not be followed by YXNBEST** (discarded while thinking).
   if (incr) {
-    // Defend scan: engine-native full-point multi-PV (ignores topN).
-    char tb[40];
-    snprintf(tb, sizeof(tb), "TURN %d,%d\n", ix, iy);
+    char tb[64];
+    if (wantAnalysis) {
+      // One stone forward on the kept board: pv = topN, or 0 = full-point defend scan.
+      snprintf(tb, sizeof(tb), "YXTURN %d,%d %d\n", ix, iy, req.mode == 3 ? 0 : topN);
+    } else {
+      // Defend scan / normal play: TURN carries multiPV 1.
+      snprintf(tb, sizeof(tb), "TURN %d,%d\n", ix, iy);
+    }
     c += tb;
   } else {
     c += board;
@@ -1744,7 +1785,7 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   g_seqSide = (bl.size() > wh.size()) ? 2 : 1;
   g_seqValid = true;
   // Parser thread: parse line by line -> throttled tick pushes; **terminal acks are delivered only by the worker** (see end of DoAsk).
-  g_seqNoIncr = (req.mode != 0);
+  g_seqNoIncr = !((req.mode == 0 && (topN == 1 || wantAnalysis)) || (req.mode == 3 && wantAnalysis));
   return c;
 }
 
@@ -1770,6 +1811,7 @@ static void TickThreadMain() {
       DWORD now = NowMs();
       if (now - g_cur.lastTick < kTickMs) continue;
       g_cur.lastTick = now;
+      g_cur.firstTick = true;
       post = true;
       fromLink = g_cur.fromLink;
       id = g_cur.id;
@@ -1839,8 +1881,12 @@ static void OnEngineLine(const std::string& line) {
     }
     if (!g_cur.done && !g_cur.noTick) {
       DWORD now = NowMs();
-      if (now - g_cur.lastTick >= kTickMs) {
+      // First complete root round is pushed at once: waiting for the 333 ms grid was the
+      // bulk of the visible delay right after a move (request -> nothing for up to a tick).
+      const bool haveRound = !g_cur.ps.cands.empty();
+      if (haveRound && (!g_cur.firstTick || now - g_cur.lastTick >= kTickMs)) {
         g_cur.lastTick = now;
+        g_cur.firstTick = true;
         postTick = true;
         fromLink = g_cur.fromLink;
         id = g_cur.id;
@@ -1923,6 +1969,7 @@ static bool RestartEngineClean() {
 // false = engine completely unusable; true = recovered and full board replayed.
 // STOP teardown measured 9 ms (even a 97-point defend scan); the old 2.5 s wait was pure waste.
 static bool HealSilentAsk(const AskRequest& req, bool hardRestart) {
+  g_yxTurnOk = false;
   WriteRaw("STOP\n");
   bool drained = false;
   {
@@ -2191,7 +2238,10 @@ static void DoAsk(const AskRequest& req, int id, bool fromLink) {
   // switches back to play, the AI is actually calculating on a phantom board with an extra stone: drifting best move, erratic convergence.
   // Invalidate the sequence as soon as a non-play search ends -> full replay next round (and clear the TT, see clearHash).
   // Fold the engine's move into g_seq*: in gomocup.cpp's sendActionAndUpdateBoard() the engine has already placed
-  if (req.live || req.mode != 0) g_seqValid = false;
+  // Live analysis in analysis mode keeps the engine board at the asked position (the
+  // terminal move is printed but not played), so the sequence stays valid and the next
+  // step of the analysis can use YXTURN. Every other live / non-play ask invalidates it.
+  if ((req.live && !g_analysisMode) || (req.mode != 0 && req.mode != 3)) g_seqValid = false;
 
   // **its chosen move** on its internal board, so after the opponent's next move that board differs from g_seq* by exactly one move
   // => the TURN path genuinely applies (preserves board history / lastMove / TT, +1 ply at the same budget; previously g_seq*
@@ -2199,7 +2249,7 @@ static void DoAsk(const AskRequest& req, int id, bool fromLink) {
   // Color mismatch (should not happen) -> full replay next time
   // Used as a set only, order irrelevant (see BuildAskCmds set membership)
   if (g_cur.done && !g_cur.superseded && g_cur.alive && g_cur.opName == "ask" && req.mode == 0 &&
-      req.rule != 5 && req.rule != 6) {
+      req.rule != 5 && req.rule != 6 && !g_analysisMode) {
     int bx = g_cur.ps.bestX, by = g_cur.ps.bestY;
     bool legal = bx >= 0 && by >= 0 && by < (int)req.board.size() && bx < (int)req.board[by].size() &&
                  req.board[by][bx] == 0;
