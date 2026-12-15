@@ -396,14 +396,34 @@ void MovePicker::scoreAllMoves()
         }
 
         int historyBonus = 0;
-        if (bool(Type & MAIN_HISTORY) && historyScoring.mainHistory) {
-            if (board.pattern4(m.pos, self) >= H_FLEX3) {
-                historyBonus = (*historyScoring.mainHistory)[self][m.pos][HIST_ATTACK]
-                               * historyScoring.attackWeight / MoveHistoryScoring::WeightScale;
+        int contBonus    = 0;
+        if (bool(Type & MAIN_HISTORY)) {
+            const bool isAttack = board.pattern4(m.pos, self) >= H_FLEX3;
+            if (historyScoring.mainHistory) {
+                if (isAttack) {
+                    historyBonus = (*historyScoring.mainHistory)[self][m.pos][HIST_ATTACK]
+                                   * historyScoring.attackWeight / MoveHistoryScoring::WeightScale;
+                }
+                else {
+                    historyBonus = (*historyScoring.mainHistory)[self][m.pos][HIST_QUIET]
+                                   * historyScoring.quietWeight / MoveHistoryScoring::WeightScale;
+                }
             }
-            else {
-                historyBonus = (*historyScoring.mainHistory)[self][m.pos][HIST_QUIET]
-                               * historyScoring.quietWeight / MoveHistoryScoring::WeightScale;
+            if (historyScoring.cont1Prev >= 0 || historyScoring.cont2Prev >= 0) {
+                if (const int mi = contHistoryIndex(m.pos); mi >= 0) {
+                    int cv = 0;
+                    if (historyScoring.cont1Prev >= 0)
+                        cv += int((*historyScoring.cont1History)[self][historyScoring.cont1Prev][mi])
+                              * historyScoring.cont1Pct / 100;
+                    if (historyScoring.cont2Prev >= 0)
+                        cv += int((*historyScoring.cont2History)[self][historyScoring.cont2Prev][mi])
+                              * historyScoring.cont2Pct / 100;
+                    if (cv) {
+                        const int w = isAttack ? historyScoring.attackWeight
+                                               : historyScoring.quietWeight;
+                        contBonus   = int(cv * w / MoveHistoryScoring::WeightScale);
+                    }
+                }
             }
         }
 
@@ -419,7 +439,7 @@ void MovePicker::scoreAllMoves()
             }
         }
 
-        m.score = Evaluation::clampMoveScore(score + historyBonus + counterMoveBonus);
+        m.score = Evaluation::clampMoveScore(score + historyBonus + counterMoveBonus + contBonus);
 #ifdef POLICY_TRAINING
         recordPolicyTraceCandidate(m, historyBonus, counterMoveBonus);
 #endif

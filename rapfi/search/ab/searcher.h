@@ -78,8 +78,10 @@ struct ABSearchData : SearchData
     uint32_t ybwcTicket = 0;  /// Last root-split ticket served by this thread
 #endif
 
-    MainHistory        mainHistory;         /// Heuristic history table
-    CounterMoveHistory counterMoveHistory;  /// Counter move history table
+    MainHistory         mainHistory;         /// Heuristic history table
+    CounterMoveHistory  counterMoveHistory;  /// Counter move history table
+    ContinuationHistory cont1History;        /// 1-ply continuation history table
+    ContinuationHistory cont2History;        /// 2-ply continuation history table
 
     ~ABSearchData() = default;
 

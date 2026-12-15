@@ -111,6 +111,28 @@ typedef HistTable<int16_t, 10692, SIDE_NB, FULL_BOARD_CELL_COUNT, MAIN_HIST_TYPE
 /// It is indexed by color of the previous move, previous move's position and current move's type.
 typedef HistTable<std::pair<Pos, Pattern4>, 0, SIDE_NB, MAX_MOVES> CounterMoveHistory;
 
+/// ContinuationHistory records how often a candidate move succeeds after a given previous
+/// move (1-ply: the immediately preceding move, 2-ply: the move before that). It is keyed by
+/// side to move, previous cell and candidate cell, both packed into 15x15 coordinate slots
+/// (covers every board up to 15x15; larger boards drop the term).
+constexpr int CONT_HISTORY_DIM = 15;
+constexpr int CONT_HISTORY_SLOTS = CONT_HISTORY_DIM * CONT_HISTORY_DIM;
+
+inline int contHistoryIndex(Pos pos)
+{
+    if (pos == Pos::NONE || pos == Pos::PASS || !pos.valid())
+        return -1;
+    const int x = pos.x(), y = pos.y();
+    return (unsigned(x) < unsigned(CONT_HISTORY_DIM) && unsigned(y) < unsigned(CONT_HISTORY_DIM))
+               ? y * CONT_HISTORY_DIM + x
+               : -1;
+}
+
+/// The two continuation tables have the same range as MainHistory so the same update
+/// curve (statBonus) and the same scaling weights apply.
+typedef HistTable<int16_t, 10692, SIDE_NB, CONT_HISTORY_SLOTS, CONT_HISTORY_SLOTS>
+    ContinuationHistory;
+
 /// Optional dynamic move-ordering information supplied by a searcher to the shared MovePicker.
 /// Alpha-beta owns and populates these tables; other searchers leave this view empty.
 struct MoveHistoryScoring
@@ -122,6 +144,16 @@ struct MoveHistoryScoring
     int                       attackWeight       = 0;
     int                       quietWeight        = 0;
     int                       counterMoveBonus   = 0;
+
+    // Continuation history: pointers to the owning search data's tables, the packed cell
+    // index of the 1-ply / 2-ply previous move (-1 = unavailable), and the percentage of
+    // the main-history weight applied to each table (0 = disabled).
+    const ContinuationHistory *cont1History = nullptr;
+    const ContinuationHistory *cont2History = nullptr;
+    int                        cont1Prev    = -1;
+    int                        cont2Prev    = -1;
+    int                        cont1Pct     = 0;
+    int                        cont2Pct     = 0;
 };
 
 }  // namespace Search
