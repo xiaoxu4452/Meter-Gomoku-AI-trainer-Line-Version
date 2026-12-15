@@ -48,6 +48,36 @@ Pos findPattern4Cell(const Board &board, Color side, Pattern4 p4)
     return Pos::NONE;
 }
 
+/// Bound on "no forced win within depth d from this position" results.
+/// The solver is a pure AND/OR tree over forced attacker moves; the same position is
+/// reached by many move orders (different four/threat sequences), so without a table the
+/// node budget is spent re-proving the same failures. Only failures are stored, and only
+/// from completed (non-aborted) subtrees, so a hit can never hide a win.
+struct FailTable
+{
+    struct Entry
+    {
+        uint64_t key   = 0;
+        int16_t  depth = -1;  // -1 = empty; otherwise the proven "no win within depth"
+    };
+    std::vector<Entry> e;
+
+    FailTable() : e(1u << 16) {}
+    bool probe(uint64_t k, int depth) const
+    {
+        const Entry &x = e[k & (e.size() - 1)];
+        return x.depth >= 0 && x.key == k && x.depth >= depth;
+    }
+    void store(uint64_t k, int depth)
+    {
+        Entry &x = e[k & (e.size() - 1)];
+        if (x.key != k || x.depth < depth) {
+            x.key   = k;
+            x.depth = int16_t(depth);
+        }
+    }
+};
+
 struct Context
 {
     Color           attacker;
@@ -56,6 +86,7 @@ struct Context
     uint64_t        maxNodes  = 0;
     bool            aborted   = false;
     bool            foursOnly = false;
+    FailTable      *fail      = nullptr;
     std::vector<Pos> line;
 };
 
@@ -140,6 +171,10 @@ bool attackNode(Board &board, int depth, Context &ctx)
     if (ctx.line.size() + 8 > MaxLineLen)
         return false;
 
+    const uint64_t key = board.zobristKey();
+    if (ctx.fail && ctx.fail->probe(key, depth))
+        return false;
+
     const Color atk = ctx.attacker, def = ~atk;
 
     // Immediate five for the attacker: append it and stop.
@@ -164,8 +199,11 @@ bool attackNode(Board &board, int depth, Context &ctx)
 
     // The defender already has two five points: the attacker is lost unless he wins now,
     // which the immediate checks above have ruled out.
-    if (board.p4Count(def, A_FIVE) >= 2)
+    if (board.p4Count(def, A_FIVE) >= 2) {
+        if (ctx.fail)
+            ctx.fail->store(key, depth);
         return false;
+    }
 
     // Collect forcing attacker moves: fours and open threes (Pattern4 >= H_FLEX3).
     std::array<Candidate, MAX_MOVES> cands;
@@ -251,6 +289,8 @@ bool attackNode(Board &board, int depth, Context &ctx)
         board.undo<R, Board::MoveType::NO_EVAL>();
         ctx.line.resize(mark);
     }
+    if (ctx.fail && !ctx.aborted)
+        ctx.fail->store(key, depth);
     return false;
 }
 
@@ -259,6 +299,9 @@ Result solveImpl(Board &board, const Limits &limits)
 {
     Result result;
     const  Color attacker = board.sideToMove();
+    // One table across all iterative-deepening rounds: a "no win in d" proven at depth d
+    // also holds for every shallower re-search of the same position.
+    FailTable failTable;
 
     for (int depth = 1; depth <= limits.maxDepth; depth++) {
         if (limits.maxNodes && result.nodes >= limits.maxNodes) {
@@ -271,6 +314,7 @@ Result solveImpl(Board &board, const Limits &limits)
         // The cap is global across iterative-deepening rounds, not per round.
         ctx.maxNodes  = limits.maxNodes ? limits.maxNodes - result.nodes : 0;
         ctx.foursOnly = limits.foursOnly;
+        ctx.fail      = &failTable;
 
         if (attackNode<R>(board, depth, ctx)) {
             // Audit against a pristine copy: a line that fails here would be worse than no

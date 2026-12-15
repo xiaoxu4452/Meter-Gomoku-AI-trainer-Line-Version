@@ -65,9 +65,20 @@ bool                          GUIMode   = false;
 std::atomic_bool              thinking  = false;
 std::atomic_bool              exiting   = false;
 std::optional<CandidateRange> candRange = std::nullopt;
+// Analysis mode (INFO ANALYSIS 1): an ask still prints its terminal move (the caller
+// needs it as the round's ack / move), but the internal board is **not** advanced by
+// it. The board therefore stays at exactly the position that was asked, which lets the
+// next position arrive as `YXTURN x,y <pv>` (one stone forward, board history and TT
+// kept) instead of a full YXBOARD replay with newGame() - the same incremental path the
+// play protocol has always had, now available to multi-PV analysis and the defend scan.
+bool                          analysisKeepBoard = false;
 
 void sendActionAndUpdateBoard(ActionType action, Pos bestMove)
 {
+    if (action == ActionType::Move && analysisKeepBoard) {
+        std::cout << CoordText {bestMove, board->size(), Config::GeneralCfg.ioCoordMode} << std::endl;
+        return;
+    }
     if (action == ActionType::Move) {
         board->move(options.rule, bestMove);
         std::cout << CoordText {bestMove, board->size(), Config::GeneralCfg.ioCoordMode} << std::endl;
@@ -276,6 +287,13 @@ void getOption()
     else if (token == "VCT_RECON") {
         std::cin >> val;
         options.vctRecon = val != 0;
+    }
+    else if (token == "ANALYSIS") {
+        // 1 = keep the internal board at the asked position after an ask finishes / is
+        // stopped (the terminal move is printed but not played on the board), so the next
+        // move of the same analysis can be encoded as YXTURN instead of a full YXBOARD.
+        std::cin >> val;
+        analysisKeepBoard = val != 0;
     }
     else if (token == "TUNE") {
         // Sweep interface: `INFO TUNE <knob> <percent>`. The command loop only runs while
@@ -566,6 +584,26 @@ void turn()
     options.balanceMode = Search::SearchOptions::BALANCE_NONE;
     board->move(options.rule, *pos);
     think(*board);
+}
+
+// YXTURN <x,y> <pv>: encode the next stone on the *current* board and search it in one
+// step, like TURN but with a caller-chosen multi-PV count.
+//   pv > 0 : search options.multiPV = pv root candidates (live / multi-point analysis)
+//   pv <= 0 : search every legal point (the YXSEARCHDEFEND full-point scan)
+// Board history, last move and the transposition table are preserved (no newGame()).
+void turnMultiPV()
+{
+    auto pos = parseLegalCoord(std::cin, *board);
+    if (!pos.has_value())
+        return;
+    int pv = 1;
+    std::cin >> pv;
+    options.balanceMode = Search::SearchOptions::BALANCE_NONE;
+    board->move(options.rule, *pos);
+    if (pv <= 0)
+        think(*board, std::max<uint16_t>(board->movesLeft(), 1));
+    else
+        think(*board, std::max<uint16_t>(std::min(pv, 64), 1));
 }
 
 void getPosition(bool startThink)
@@ -970,6 +1008,7 @@ bool runProtocol()
     else if (cmd == "TAKEBACK")            CheckBoardOK(takeBack);
     else if (cmd == "BEGIN")               CheckBoardOK(begin);
     else if (cmd == "TURN")                CheckBoardOK(turn);
+    else if (cmd == "YXTURN")              CheckBoardOK(turnMultiPV);
     else if (cmd == "BOARD")               CheckBoardOK([] { getPosition(true); });
     else if (cmd == "YXBOARD")             CheckBoardOK([] { getPosition(false); });
     else if (cmd == "YXBLOCK")             CheckBoardOK([] { getBlock(false); });
