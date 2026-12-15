@@ -767,12 +767,6 @@ function boot() {
       if (!RVA_MODE && rvaEl('rvaBatchP')) {
     try { BATCH.trainerCard = true; rvaBatchInit(); batchRender(); } catch (eHist) {}
   }
-  // Enforce only after rvaBatchInit() has loaded BATCH.items / BATCH.histItems. A one-time
-  // migration was not enough: old profiles (or a stale cards.hist=1) kept reopening the card.
-  try {
-    migFlag('noGhostHistCard');
-    if (enforceNoGhostHistCard()) { applyCardVis(); layoutBoard(); }
-  } catch (eGH) {}
   try { applyFontPrefs(); layoutBoard(); } catch (eFontBoot2) {}
   try { syncPinKeys(); } catch (e) {}
   try { applyShowOptions(); } catch (eSO) {}
@@ -1743,11 +1737,6 @@ function boot() {
     if (spt) setPatchApply(spt, false, true, true); // boot replay: never an opt-in for the ghost card
   } catch (eSP) {}
 
-  // Last line of defence: a stale gbcalc.setwin.v1 patch (hist=1 / engine=0 from an old
-  // session) is applied above and would re-open the empty History card AFTER the boot-time
-  // correction. Re-assert the trainer's engine-only default when there is no real batch data.
-  // Without this, users saw the ghost card again on every launch and thought its X did nothing.
-  try { if (enforceNoGhostHistCard()) { applyCardVis(); layoutBoard(); } } catch (eGH2) {}
 
           bootDone();
   if (HOST) {

@@ -446,7 +446,6 @@ function batchGroupOrder(vis) {
   return out.filter(function (g) { return g && g !== rvaT('bpGrpDefault'); });
 }
 function batchRender() {
-  try { histCardRevealIfData(); } catch (eHR) {}
   var list = rvaEl('bpList');
   if (!list) return;
   var stick = list.scrollTop;

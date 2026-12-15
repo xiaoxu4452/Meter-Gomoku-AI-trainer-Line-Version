@@ -5507,44 +5507,6 @@ function loadHist() {
 function saveHist(list) {
   try { localStorage.setItem(HIST_KEY, JSON.stringify(list.slice(0, HIST_MAX))); } catch (e) {}
 }
-var HIST_GHOST_FIXED = false;
-// The trainer card's visible list is BATCH.items only. Counting BATCH.histItems (saved
-// SGF files synced from the host) made an empty "History & Batch" card reappear as soon
-// as any old history file existed, even though the card showed "no records yet".
-// Saved files stay reachable from the bottom drawer's History tab; they never re-open
-// the card by themselves.
-function histCardDataCount() {
-  try { return (BATCH.items && BATCH.items.length) || 0; } catch (eI) { return 0; }
-}
-function histCardRevealIfData() {
-  if (!HIST_GHOST_FIXED) return;
-  if (!histCardDataCount()) return;
-  HIST_GHOST_FIXED = false;
-  var cv = cardVis(); cv.hist = 1;
-  try { save(); } catch (eS) {}
-  try { applyCardVis(); layoutBoard(); } catch (eA) {}
-}
-// Always enforce at boot (not just as a one-time migration): the trainer's empty History &
-// Batch card must never greet the user, and the engine dashboard must be the one card that
-// is present. This also repairs stale profiles where cards.engine=0 / cards.hist=1 disagree
-// with the Settings window (which already shows engine ON / history OFF).
-function enforceNoGhostHistCard() {
-  if (RVA_MODE || LINK_MODE || VIS_MODE || SET_MODE) return false;
-  var optedIn = !!prefGet('histOptIn', false), hasData = histCardDataCount() > 0;
-  if (optedIn && hasData) {
-    try { document.body.classList.remove('trainerNoHist'); } catch (eC) {}
-    return false;
-  }
-  // Hard lock: even if a later host message sets hidden=false, CSS keeps the card gone
-  // until the user explicitly enables "History & Batch" in Settings.
-  try { document.body.classList.add('trainerNoHist'); } catch (eC2) {}
-  var cv = cardVis(), changed = false;
-  if (!cv.engine) { cv.engine = 1; changed = true; }
-  if (cv.hist) { cv.hist = 0; HIST_GHOST_FIXED = true; changed = true; }
-  if (!changed) return false;
-  try { save(); } catch (eS) {}
-  return true;
-}
 function loadSaved() {
   try { return JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); } catch (e) { return []; }
 }
@@ -5556,7 +5518,6 @@ function addRecord(rec) {
   list.push(rec);
   while (list.length > HIST_MAX) list.shift();
   saveHist(list);
-  histCardRevealIfData();
 }
 
 var DR = { tab: 'hist', sel: {}, kb: -1 };
@@ -10180,7 +10141,6 @@ function batchGroupOrder(vis) {
   return out.filter(function (g) { return g && g !== rvaT('bpGrpDefault'); });
 }
 function batchRender() {
-  try { histCardRevealIfData(); } catch (eHR) {}
   var list = rvaEl('bpList');
   if (!list) return;
   var stick = list.scrollTop;
@@ -17113,16 +17073,6 @@ function initPanels() {
     if (pk) pk.addEventListener('click', function (e) {
       e.stopPropagation();
       var id = card.getAttribute('data-id');
-      // The History & Batch close button always closes; it used to become "pin" when the card was unpinned.
-      if (id === 'hist') {
-        delete CARD_PIN[id]; savePins();
-        HIST_GHOST_FIXED = false;               // after an explicit close, do not reopen automatically when data appears later
-        try { prefSet('histOptIn', false); } catch (eHO) {}
-        try { document.body.classList.add('trainerNoHist'); } catch (eHL) {}
-        var hv = cardVis(); hv.hist = 0; save();
-        applyCardVis(); layoutBoard();
-        return;
-      }
       if (CARD_PIN[id]) {
         delete CARD_PIN[id];
         savePins();
@@ -18541,12 +18491,6 @@ function setPatchApply(p, fromMain, skipLook, fromBoot) {
       var want = p.cards[id] ? 1 : 0;
       if ((cv[id] ? 1 : 0) !== want) { cv[id] = want; cardCh = true; }
     });
-    // Only a live user action optic-in unlocks the card. A stored SETKEY replayed at
-    // boot must NEVER opt in — that was the original "ghost card" feedback loop.
-    if (!fromBoot && !SET_MODE && !RVA_MODE && p.cards.hist) {
-      try { prefSet('histOptIn', true); } catch (eHI) {}
-      try { document.body.classList.remove('trainerNoHist'); } catch (eHU) {}
-    }
   }
   // ---- setup fields (embedded setup card in the settings window) ----
   if (p.mode === 'pve' || p.mode === 'place' || p.mode === 'endgame') {
@@ -19639,12 +19583,6 @@ function syncPinKeys() {
 
 function pinKeySync(pk, id) {
   if (!pk) return;
-  if (id === 'hist') {
-    pk.textContent = '\u2715';
-    pk.title = T('closeCard');
-    pk.classList.remove('pinned');
-    return;
-  }
   if (CARD_PIN[id]) {
     pk.textContent = '\u2715';
     pk.title = T('pinCloseTtl');
@@ -23054,12 +22992,6 @@ function boot() {
       if (!RVA_MODE && rvaEl('rvaBatchP')) {
     try { BATCH.trainerCard = true; rvaBatchInit(); batchRender(); } catch (eHist) {}
   }
-  // Enforce only after rvaBatchInit() has loaded BATCH.items / BATCH.histItems. A one-time
-  // migration was not enough: old profiles (or a stale cards.hist=1) kept reopening the card.
-  try {
-    migFlag('noGhostHistCard');
-    if (enforceNoGhostHistCard()) { applyCardVis(); layoutBoard(); }
-  } catch (eGH) {}
   try { applyFontPrefs(); layoutBoard(); } catch (eFontBoot2) {}
   try { syncPinKeys(); } catch (e) {}
   try { applyShowOptions(); } catch (eSO) {}
@@ -24030,11 +23962,6 @@ function boot() {
     if (spt) setPatchApply(spt, false, true, true); // boot replay: never an opt-in for the ghost card
   } catch (eSP) {}
 
-  // Last line of defence: a stale gbcalc.setwin.v1 patch (hist=1 / engine=0 from an old
-  // session) is applied above and would re-open the empty History card AFTER the boot-time
-  // correction. Re-assert the trainer's engine-only default when there is no real batch data.
-  // Without this, users saw the ghost card again on every launch and thought its X did nothing.
-  try { if (enforceNoGhostHistCard()) { applyCardVis(); layoutBoard(); } } catch (eGH2) {}
 
           bootDone();
   if (HOST) {

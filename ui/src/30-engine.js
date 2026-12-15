@@ -1923,44 +1923,6 @@ function loadHist() {
 function saveHist(list) {
   try { localStorage.setItem(HIST_KEY, JSON.stringify(list.slice(0, HIST_MAX))); } catch (e) {}
 }
-var HIST_GHOST_FIXED = false;
-// The trainer card's visible list is BATCH.items only. Counting BATCH.histItems (saved
-// SGF files synced from the host) made an empty "History & Batch" card reappear as soon
-// as any old history file existed, even though the card showed "no records yet".
-// Saved files stay reachable from the bottom drawer's History tab; they never re-open
-// the card by themselves.
-function histCardDataCount() {
-  try { return (BATCH.items && BATCH.items.length) || 0; } catch (eI) { return 0; }
-}
-function histCardRevealIfData() {
-  if (!HIST_GHOST_FIXED) return;
-  if (!histCardDataCount()) return;
-  HIST_GHOST_FIXED = false;
-  var cv = cardVis(); cv.hist = 1;
-  try { save(); } catch (eS) {}
-  try { applyCardVis(); layoutBoard(); } catch (eA) {}
-}
-// Always enforce at boot (not just as a one-time migration): the trainer's empty History &
-// Batch card must never greet the user, and the engine dashboard must be the one card that
-// is present. This also repairs stale profiles where cards.engine=0 / cards.hist=1 disagree
-// with the Settings window (which already shows engine ON / history OFF).
-function enforceNoGhostHistCard() {
-  if (RVA_MODE || LINK_MODE || VIS_MODE || SET_MODE) return false;
-  var optedIn = !!prefGet('histOptIn', false), hasData = histCardDataCount() > 0;
-  if (optedIn && hasData) {
-    try { document.body.classList.remove('trainerNoHist'); } catch (eC) {}
-    return false;
-  }
-  // Hard lock: even if a later host message sets hidden=false, CSS keeps the card gone
-  // until the user explicitly enables "History & Batch" in Settings.
-  try { document.body.classList.add('trainerNoHist'); } catch (eC2) {}
-  var cv = cardVis(), changed = false;
-  if (!cv.engine) { cv.engine = 1; changed = true; }
-  if (cv.hist) { cv.hist = 0; HIST_GHOST_FIXED = true; changed = true; }
-  if (!changed) return false;
-  try { save(); } catch (eS) {}
-  return true;
-}
 function loadSaved() {
   try { return JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); } catch (e) { return []; }
 }
@@ -1972,7 +1934,6 @@ function addRecord(rec) {
   list.push(rec);
   while (list.length > HIST_MAX) list.shift();
   saveHist(list);
-  histCardRevealIfData();
 }
 
 var DR = { tab: 'hist', sel: {}, kb: -1 };

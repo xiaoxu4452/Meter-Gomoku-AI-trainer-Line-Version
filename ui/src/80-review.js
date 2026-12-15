@@ -127,16 +127,6 @@ function initPanels() {
     if (pk) pk.addEventListener('click', function (e) {
       e.stopPropagation();
       var id = card.getAttribute('data-id');
-      // The History & Batch close button always closes; it used to become "pin" when the card was unpinned.
-      if (id === 'hist') {
-        delete CARD_PIN[id]; savePins();
-        HIST_GHOST_FIXED = false;               // after an explicit close, do not reopen automatically when data appears later
-        try { prefSet('histOptIn', false); } catch (eHO) {}
-        try { document.body.classList.add('trainerNoHist'); } catch (eHL) {}
-        var hv = cardVis(); hv.hist = 0; save();
-        applyCardVis(); layoutBoard();
-        return;
-      }
       if (CARD_PIN[id]) {
         delete CARD_PIN[id];
         savePins();

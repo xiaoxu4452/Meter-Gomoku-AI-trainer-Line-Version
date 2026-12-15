@@ -99,12 +99,6 @@ function setPatchApply(p, fromMain, skipLook, fromBoot) {
       var want = p.cards[id] ? 1 : 0;
       if ((cv[id] ? 1 : 0) !== want) { cv[id] = want; cardCh = true; }
     });
-    // Only a live user action optic-in unlocks the card. A stored SETKEY replayed at
-    // boot must NEVER opt in — that was the original "ghost card" feedback loop.
-    if (!fromBoot && !SET_MODE && !RVA_MODE && p.cards.hist) {
-      try { prefSet('histOptIn', true); } catch (eHI) {}
-      try { document.body.classList.remove('trainerNoHist'); } catch (eHU) {}
-    }
   }
   // ---- setup fields (embedded setup card in the settings window) ----
   if (p.mode === 'pve' || p.mode === 'place' || p.mode === 'endgame') {

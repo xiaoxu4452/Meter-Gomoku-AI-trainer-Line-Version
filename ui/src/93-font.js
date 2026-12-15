@@ -741,12 +741,6 @@ function syncPinKeys() {
 
 function pinKeySync(pk, id) {
   if (!pk) return;
-  if (id === 'hist') {
-    pk.textContent = '\u2715';
-    pk.title = T('closeCard');
-    pk.classList.remove('pinned');
-    return;
-  }
   if (CARD_PIN[id]) {
     pk.textContent = '\u2715';
     pk.title = T('pinCloseTtl');
