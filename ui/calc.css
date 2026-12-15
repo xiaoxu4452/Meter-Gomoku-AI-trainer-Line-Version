@@ -850,8 +850,7 @@ button.sq2{flex:0 0 auto; padding:.22rem .52rem; font-size:.82rem; border-radius
 .ctx button:hover{background:var(--chip)}
 .ctx button.danger{color:var(--accent)}
 
-.card[hidden]{display:none}
-/* Trainer default lock: no saved-file or stale-patch path may resurrect the empty card. */
+.card[hidden]{display:none !important}
 
 .cardbar{position:relative; display:inline-flex; align-items:center; flex:0 0 auto}
 #btn_cards.on{background:var(--chip-on); color:var(--chip-on-ink); border-color:var(--chip-on)}
@@ -2150,11 +2149,12 @@ body:not(.setwin) .card[data-id="setup"] .sec[data-sec="view"]{display:none}
 
 
 
-.card[data-id="hist"]{flex:0 0 auto; height:calc(100vh - var(--appHdrH,40px) - 1px);
+/* Trainer history & batch card: standard dock card shell, but it fills the available
+   window height so the batch list adapts dynamically as the window resizes. */
+.card[data-id="hist"]:not([hidden]){height:calc(100vh - var(--appHdrH,40px) - 1px);
   min-height:12rem; display:flex; flex-direction:column}
-.card[data-id="hist"]>.card-b.hist-card{padding:.15rem; min-height:0; max-height:none;
-  flex:1 1 auto; display:flex; overflow:hidden}
-
+body:not(.rva) .card[data-id="hist"]:not([hidden]){height:calc(100vh - var(--appHdrH,40px) - .9rem)}
+.card[data-id="hist"]>.card-b{flex:1 1 auto; min-height:0; display:flex; overflow:hidden}
 .rva-batchp.trn-hist{flex:1 1 auto; height:auto; min-height:0; max-height:none;
   margin:0; padding:0; border:0; border-radius:0; background:transparent; overflow:hidden}
 .trn-hist .bp-list{flex:1 1 auto; min-height:0; max-height:none}
@@ -2162,7 +2162,6 @@ body:not(.setwin) .card[data-id="setup"] .sec[data-sec="view"]{display:none}
 .trn-hist #bpTrainerHist{display:none !important}
 .trn-hist .bp-status, .trn-hist .bp-chip{display:none !important}
 
-body:not(.rva) .card[data-id="hist"]{height:calc(100vh - var(--appHdrH,40px) - .9rem)}
 
 body:not(.rva) .trn-hist .bp-foot{flex-wrap:nowrap; gap:.2rem}
 body:not(.rva) .trn-hist .bp-foot-r,body:not(.rva) .trn-hist .bp-foot-mid{flex-wrap:nowrap; gap:.2rem}

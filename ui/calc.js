@@ -5496,8 +5496,8 @@ function wireCurveHover() {
 }
 
 var HIST_KEY = 'gbcalc.history.v1';
-// Older profiles left an empty "History & Batch" card switched on. Hide that ghost at boot,
-// then reveal the card as soon as real history / batch data exists.
+// History entries are stored locally; the History & Batch card follows cards.hist and
+// CARD_PIN through the same visibility and pin flow as every other dock card.
 var SAVED_KEY = 'gbcalc.saved.v1';
 var HIST_MAX = 150;
 
