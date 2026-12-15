@@ -65,12 +65,9 @@ static ICoreWebView2Controller* g_controller = nullptr;
 static ICoreWebView2Environment* g_env = nullptr;
 static std::atomic<bool> g_running{true};
 static std::atomic<int> g_wvFailKind{-1};
-// ★ 2026-12-10：沙箱降级标志。实测（火绒/联想杀毒引擎在跑）会拦掉 Chromium 的渲染进程沙箱，
-// 表现是 controller 建得起来、渲染进程一创建就退出（kind=1），页面永远打不开；加 --no-sandbox
-// 立刻恢复 PAGE READY。默认始终先用完整沙箱，只有连续失败到预算才降级一次，并写日志留痕。
+
 static std::atomic<bool> g_wvNoSandbox{false};
-// 刻意发起的重建（阶梯里的第 2/3 步）要能绕过 RecoverMainWebView 的 3s 节流，
-// 否则「先重建、再降级」这两步间隔只有几百毫秒，第二步会被节流直接吞掉 —— 等于没降级。
+
 static std::atomic<bool> g_wvRebuildUrgent{false};
 
 static HANDLE g_job = nullptr;
@@ -355,8 +352,7 @@ static void LogMsg(const std::string& s) {
   fclose(f);
 }
 
-// 工作线程可能在主窗关闭/重建 WebView 的同时投递消息。先原子取走并 AddRef，
-// 用完再 Release，避免 g_webview 被别的线程 Release 后出现 use-after-free。
+
 static ICoreWebView2* WebviewAcquire() {
   ICoreWebView2* p = reinterpret_cast<ICoreWebView2*>(
       InterlockedCompareExchangePointer(reinterpret_cast<PVOID*>(&g_webview), nullptr, nullptr));
