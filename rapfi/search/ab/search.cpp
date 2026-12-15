@@ -273,6 +273,8 @@ void ABSearchData::clearData(SearchThread &th)
     singularRoot    = false;
     mainHistory.init(0);
     counterMoveHistory.init(std::make_pair(Pos::NONE, NONE));
+    cont1History.init(0);
+    cont2History.init(0);
 }
 
 void ABSearcher::setMemoryLimit(size_t memorySizeKB)
@@ -1187,7 +1189,11 @@ Value search(Rule         rule,
                               rule,
                               board.sideToMove(),
                               thisThread->searchDataAs<ABSearchData>()->mainHistory,
-                              thisThread->searchDataAs<ABSearchData>()->counterMoveHistory),
+                              thisThread->searchDataAs<ABSearchData>()->counterMoveHistory,
+                              thisThread->searchDataAs<ABSearchData>()->cont1History,
+                              thisThread->searchDataAs<ABSearchData>()->cont2History,
+                              board.getRecentMove(0),
+                              board.getRecentMove(1)),
                       });
 
         // Refresh root move index in balance2Moves
@@ -1982,7 +1988,11 @@ moves_loop:
                       makeMoveHistoryScoring(Rule,
                                              board.sideToMove(),
                                              searchData->mainHistory,
-                                             searchData->counterMoveHistory),
+                                             searchData->counterMoveHistory,
+                                             searchData->cont1History,
+                                             searchData->cont2History,
+                                             board.getRecentMove(0),
+                                             board.getRecentMove(1)),
                       // Policy ordering: the evaluator's policy head ranks the moves, the
                       // same source the LMR stage already consumes through
                       // curMoveScore(). Classical pattern scores stay as the fallback when

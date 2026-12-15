@@ -64,7 +64,11 @@ namespace Search::AB {
 MoveHistoryScoring makeMoveHistoryScoring(Rule                      rule,
                                           Color                     sideToMove,
                                           const MainHistory        &mainHistory,
-                                          const CounterMoveHistory &counterMoveHistory)
+                                          const CounterMoveHistory &counterMoveHistory,
+                                          const ContinuationHistory &cont1History,
+                                          const ContinuationHistory &cont2History,
+                                          Pos                        prevMove1,
+                                          Pos                        prevMove2)
 {
     int table = historyTableIndex(rule, sideToMove);
 
@@ -77,11 +81,22 @@ MoveHistoryScoring makeMoveHistoryScoring(Rule                      rule,
         return pct == 100 ? weight : weight * pct / 100;
     };
 
+    // Continuation history (1-ply / 2-ply), default 100 = the same weight scaling as the
+    // main history (momoku PR #50). TUNE hcont1/hcont2 0 restores the old ordering exactly.
+    const int cont1Pct = Tune::get(Tune::H_CONT1);
+    const int cont2Pct = Tune::get(Tune::H_CONT2);
+
     return {&mainHistory,
             &counterMoveHistory,
             scale(MainHistoryAttackWeight[table], Tune::H_ATTACK),
             scale(MainHistoryQuietWeight[table], Tune::H_QUIET),
-            scale(CounterMoveBonus[table], Tune::H_COUNTER)};
+            scale(CounterMoveBonus[table], Tune::H_COUNTER),
+            &cont1History,
+            &cont2History,
+            cont1Pct ? contHistoryIndex(prevMove1) : -1,
+            cont2Pct ? contHistoryIndex(prevMove2) : -1,
+            cont1Pct,
+            cont2Pct};
 }
 
 void HistoryTracker::addSearchedMove(Pos move, Pos currentBestMove)
@@ -90,11 +105,15 @@ void HistoryTracker::addSearchedMove(Pos move, Pos currentBestMove)
         return;
 
     Color self = board.sideToMove(), oppo = ~self;
-    bool  oppo4 = board.p4Count(oppo, A_FIVE) || board.p4Count(oppo, B_FLEX4);
+    bool  oppo5 = board.p4Count(oppo, A_FIVE);
 
+    // Quiet defense history is recorded whenever the opponent has no immediate five
+    // (momoku PR #64: gate on !oppo5 instead of !oppo4). With the continuation tables the
+    // forced-defense replies land in context-specific rows instead of polluting the global
+    // quiet history, which is what makes opening the gate pay off.
     if (searchStack->moveP4[self] >= H_FLEX3 && attackCount < MAX_ATTACKS)
         attacksSearched[attackCount++] = move;
-    else if (!oppo4 && searchStack->moveP4[self] < H_FLEX3 && quietCount < MAX_QUIETS)
+    else if (!oppo5 && searchStack->moveP4[self] < H_FLEX3 && quietCount < MAX_QUIETS)
         quietsSearched[quietCount++] = move;
 }
 
@@ -102,24 +121,28 @@ void HistoryTracker::updateBestmoveStats(Depth depth, Pos bestMove, Value bestVa
 {
     Color    self = board.sideToMove(), oppo = ~self;
     bool     oppo5  = board.p4Count(oppo, A_FIVE);
-    bool     oppo4  = oppo5 || board.p4Count(oppo, B_FLEX4);
     Pattern4 selfP4 = board.pattern4(bestMove, self);
     int      bonus  = statBonus(board.thisThread()->options().rule, depth);
 
     if (selfP4 >= H_FLEX3) {
         searchData->mainHistory[self][bestMove][HIST_ATTACK] << bonus;
+        updateContStats(bestMove, bonus);
     }
-    else if (!oppo4 && selfP4 < H_FLEX3) {
+    else if (!oppo5 && selfP4 < H_FLEX3) {
         updateQuietStats(bestMove, bonus);
 
         // Decrease stats for all the other played non-best quiet moves
-        for (int i = 0; i < quietCount; i++)
+        for (int i = 0; i < quietCount; i++) {
             searchData->mainHistory[self][quietsSearched[i]][HIST_QUIET] << -bonus;
+            updateContStats(quietsSearched[i], -bonus);
+        }
     }
 
     // Decrease stats for all the other played non-best attack moves
-    for (int i = 0; i < attackCount; i++)
+    for (int i = 0; i < attackCount; i++) {
         searchData->mainHistory[self][attacksSearched[i]][HIST_ATTACK] << -bonus;
+        updateContStats(attacksSearched[i], -bonus);
+    }
 
     // Update counter move history if last move is valid (not a pass)
     // Only update if last opponent move is not a four (otherwise we only have one possible reply)
@@ -139,17 +162,18 @@ void HistoryTracker::updateTTMoveStats(Depth depth, Pos ttMove, Value ttValue, V
 
     Color    self = board.sideToMove(), oppo = ~self;
     bool     oppo5  = board.p4Count(oppo, A_FIVE);
-    bool     oppo4  = oppo5 || board.p4Count(oppo, B_FLEX4);
     Pattern4 selfP4 = board.pattern4(ttMove, self);
     int      bonus  = statBonus(board.thisThread()->options().rule, depth);
 
-    if (!oppo4 && selfP4 < H_FLEX3) {
+    if (!oppo5 && selfP4 < H_FLEX3) {
         // Bonus for a quiet ttMove that fails high
         if (ttValue >= beta)
             updateQuietStats(ttMove, bonus);
         // Penalty for a quiet ttMove that fails low
-        else
+        else {
             searchData->mainHistory[self][ttMove][HIST_QUIET] << -bonus;
+            updateContStats(ttMove, -bonus);
+        }
     }
 }
 
@@ -158,7 +182,29 @@ void HistoryTracker::updateQuietStats(Pos move, int bonus)
     Color self = board.sideToMove();
 
     searchData->mainHistory[self][move][HIST_QUIET] << bonus;
+    updateContStats(move, bonus);
     searchStack->setKiller(move);  // Update killer heuristic move
+}
+
+void HistoryTracker::updateContStats(Pos move, int bonus)
+{
+    const int pct1 = Tune::get(Tune::H_CONT1);
+    const int pct2 = Tune::get(Tune::H_CONT2);
+    if (!pct1 && !pct2)
+        return;
+    const int mi = contHistoryIndex(move);
+    if (mi < 0)
+        return;
+
+    Color self = board.sideToMove();
+    if (pct1) {
+        if (const int pi = contHistoryIndex(board.getRecentMove(0)); pi >= 0)
+            searchData->cont1History[self][pi][mi] << bonus;
+    }
+    if (pct2) {
+        if (const int pi = contHistoryIndex(board.getRecentMove(1)); pi >= 0)
+            searchData->cont2History[self][pi][mi] << bonus;
+    }
 }
 
 }  // namespace Search::AB
