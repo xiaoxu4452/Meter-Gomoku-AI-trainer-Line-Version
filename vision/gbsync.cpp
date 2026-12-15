@@ -371,14 +371,19 @@ SyncCell syncCellInfo(const cv::Mat& rgb, int sx, int sy, int w, int h,
 
 // ----------------------------------------------------------------- 棋盘定位（公开）
 
-// ★★ 2026-12-09：**网格线遮挡读子**（第四套判别器，专治「白底白子 / 同色盘」）。
-//   同步算法靠绝对亮度、局部对比靠中心/底色亮度差 —— 两者在「白子压在浅色盘上」时都失效：
-//   子与底色亮度几乎相同（实测 234 vs 235）。但棋盘有一件事是颜色无关的：
-//   **棋子会把自己的十字网格线盖住**。
-//     空格：沿 x/y 臂采样 = 网格线（暗），沿对角采样 = 底色（亮）⇒ diag-arm 很大（实测 65+）
-//     有子：臂与对角都落在棋子身上 ⇒ diag-arm ≈ 0（实测 -2~-9，黑白都一样）
-//   判出「有子」后，颜色用「棋子内部 vs 格子四角底色」的亮度差定：内部明显更暗 ⇒ 黑，否则白。
-//   这只在「线可见」的盘上有效：先统计全盘 diag-arm 的高分位数，若多数格子看不到线就放弃。
+// Grid-line occlusion reader (fourth classifier, targets white-on-light and
+// same-colour boards). Absolute brightness and local contrast both fail when a
+// white stone sits on a light board because the stone and background have
+// nearly identical luminance (measured 234 vs 235). However, stones cover the
+// cross grid lines regardless of colour:
+//   empty cell: x/y arms sample the lines (dark), diagonals sample background
+//               (bright), so diag-arm is large (measured 65+);
+//   occupied cell: both arms and diagonals hit the stone, so diag-arm ~ 0
+//               (measured -2..-9, same for black and white).
+// Once occupancy is detected, classify colour by the luminance difference
+// between the stone interior and the four cell corners (clearly darker ->
+// black, otherwise white). Works only when lines are visible: first check the
+// board-wide high quantile of diag-arm and give up if most cells show no line.
 void readStonesOcclusion(const cv::Mat& crop, const GeoLike& g, cv::Mat& board,
                          Json& diag, const SyncRecogParams& p) {
     const int n = g.size;
@@ -481,13 +486,16 @@ void readStonesOcclusion(const cv::Mat& crop, const GeoLike& g, cv::Mat& board,
     (void)p;
 }
 
-// ---------------------------------------------------------- 自适应读子（实验，2026-12-09）
-//   原版 5 阈值是**绝对**判据：深绿/彩色主题上整盘像素都满足「三通道 ≤ blackOffset」，
-//   于是每格都判成黑子（实测 7BC5 = 94 黑 0 白）。这里改成两级**相对**判据：
-//     ① 有无棋子：网格线在空交点上是露出来的、被棋子压住就消失 ⇒ |arm - diag| 大幅下降。
-//        取绝对值（深色盘上线比底色亮，符号会反转），阈值 = 全盘该量的中位数 × 0.5。
-//     ② 黑还是白：棋子中心相对四角底色的亮度差 dc 天然双峰 ⇒ 2-means 自适应分界，
-//        不再依赖 whiteOffset/blackOffset。
+// ---------------------------------------------------------- Adaptive stone reader (experimental)
+// The original five thresholds are absolute: in dark green or coloured themes
+// every pixel can satisfy the three-channel <= blackOffset test, marking every
+// cell black (measured 7BC5: 94 black, 0 white). Use two relative criteria:
+//   (1) Occupancy: grid lines are visible at empty intersections and disappear
+//       under a stone, so |arm - diag| drops sharply. Take absolute values
+//       (dark boards invert the sign) with threshold = 0.5 * board median.
+//   (2) Colour: the luminance difference dc between the stone centre and the
+//       four corner backgrounds is bimodal; 2-means splits it adaptively without
+//       whiteOffset/blackOffset.
 namespace {
 constexpr double kPiA = 3.14159265358979323846;
 struct CellF { double bg = 128, cen = 128, arm = 128, dg = 128, fill = 0, ink = 0; };
@@ -733,10 +741,11 @@ bool locateBoardSync(const cv::Mat& rgb, int size,
     if (!resolveDominantGap(buildGapCounts(gapsV), gapV)) return false;
     if (!resolveDominantGap(buildGapCounts(gapsH), gapH)) return false;
 
-    // ★ 2026-10-18 修订（用户：「识别棋盘总是不是方的」）：同一块正放的棋盘，竖/横格距本应
-    //   相等；HoughLinesP 在两轴**独立**求主导格距会带来 ±1~3px 偏差，使
-    //   boardPixelW != boardPixelH，识别出的棋盘外框就不是方的。这里统一取两轴均值
-    //   （四舍五入），使交点线在 x/y 上等步长、外框为正方形。
+    // Use a common cell spacing for both axes: on an axis-aligned square board,
+    // vertical and horizontal spacing should be equal. HoughLinesP estimated each
+    // axis independently with +/-1..3 px error, giving boardPixelW != boardPixelH
+    // and a non-square outline. Average the two spacings (rounded) so grid lines
+    // are equally spaced and the outer frame is square.
     {
         int gm = (gapV + gapH + 1) / 2;
         if (gm > 0) { gapV = gm; gapH = gm; }
@@ -793,17 +802,18 @@ void readStonesSync(const cv::Mat& crop, const GeoLike& g, const SyncRecogParams
     const int cellW = std::max(1, iRoundD(g.spacing));
     const int cellH = cellW;
 
-    // ★★ 2026-10-18 修复：Json 默认是 null 类型，set() 写不进 null —— 必须先把 diag
-    //   变成对象。原来这里忘了，导致 sync 读子的所有诊断（sync/suspect/read_ms/cells）
-    //   全部丢失，宿主只能看到 "diag": null ⇒ 误判成自适应算法、suspect 永远 false。
+    // The JSON value defaults to null and set() cannot write into null; convert diag
+    // to an object first. Without this, every sync diagnostic (sync/suspect/
+    // read_ms/cells) was dropped and the host saw "diag": null, mistaking sync for
+    // the adaptive reader and never seeing suspect=true.
     diag = Json::makeObj();
 
-    // ★ 2026-10-19：松阈值重判要用的逐格统计（只有 allowRelax 时才留，稳态路径零成本）
+    // Per-cell statistics for the loosened-threshold re-read (kept only when allowRelax, zero cost otherwise)
     std::vector<SyncCell> stats;
     if (allowRelax) stats.assign((size_t)n * n, SyncCell());
 
-    // ★ 2026-12-09 调试：GB_VISION_DUMP_CELLS=<csv> 把逐格黑白/白占比与 trueWhite 落盘，
-    //   识图调参时用来判断「白子是占比不够，还是被 trueWhite 闸掉」。
+    // Debug: GB_VISION_DUMP_CELLS=<csv> dumps per-cell black/white ratios and
+    // trueWhite to diagnose whether white stones fail the ratio or trueWhite gate.
     const char* dumpCellsPath = getenv("GB_VISION_DUMP_CELLS");
     std::vector<SyncCell> allStats;
     if (dumpCellsPath) allStats.assign((size_t)n * n, SyncCell());
@@ -912,15 +922,16 @@ void readStonesSync(const cv::Mat& crop, const GeoLike& g, const SyncRecogParams
 
     C.valid = true;
 
-    // ★★ 2026-10-19（用户：「……导致只识别了棋盘，而常常不会自动识别棋子」）：
-    //   整盘一颗子都没判出来时做一次**松阈值重判**。
-    //   机制：syncCellInfo 的占比 = 棋子像素 / 整格（格距²）。不少棋盘截图里棋子直径只有格距的
-    //   0.3 倍左右 ⇒ π/4·(2r/spacing)² ≈ 28% < 默认 33%，于是 225 格全判 EMPTY：几何靠 Hough
-    //   线照样找到（棋盘识别到了），棋子全丢（没有读出棋子）。
-    //   离线复现：r=0.30·spacing 的合成盘用默认参数 B=0/W=0；把占比降到 18 立刻 B=5/W=5。
-    //   这里只在「整盘读空 + 225 格都是本帧新读」时重判一次：临时阈值 = 本帧峰值×0.6，并要求
-    //   峰值 ≥10% 且明显高于中位数（≥+8%）—— 空盘 / 星位 / 网格线没有这种对比，不会被判成错子。
-    //   连线稳态不走这条路（allowRelax=false），行为与接手前完全一致。
+    // Loosened-threshold re-read when a whole board yields zero stones. In many
+    // screenshots the stone diameter is only ~0.3 of the cell spacing, so the
+    // occupied fraction pi/4*(2r/spacing)^2 is ~28% < the default 33%, and all 225
+    // cells are classified EMPTY: Hough still finds the board geometry but every
+    // stone is lost. Offline reproduction: a synthetic board with r=0.30*spacing
+    // gives B=0/W=0 with defaults, and B=5/W=5 once the ratio drops to 18.
+    // Trigger only when all 225 cells were freshly read as empty: use a temporary
+    // threshold of 0.6 * this frame's peak, requiring peak >= 10% and at least +8%
+    // above the median so empty boards, star points and grid lines do not produce
+    // false stones. Steady-state link recognition (allowRelax=false) is unchanged.
     if (allowRelax && !anyBlack && !anyWhite && cellsRead == n * n && !stats.empty()) {
         auto pickRelax = [&](bool black, int userPct, int& outPct) -> bool {
             std::vector<int> pcts;
@@ -932,7 +943,7 @@ void readStonesSync(const cv::Mat& crop, const GeoLike& g, const SyncRecogParams
             if (mx < 10 || mx < med + 8) return false;      // 没有可用的对比 ⇒ 不判
             int r = mx * 6 / 10;
             if (r < 8) r = 8;
-            if (r >= userPct) return false;                 // 不比用户阈值更松 ⇒ 没意义
+            if (r >= userPct) return false;                 // not looser than the user threshold
             outPct = r;
             return true;
         };
@@ -1115,13 +1126,16 @@ void readStonesLocal(const cv::Mat& crop, const GeoLike& g, cv::Mat& board, Json
     diag.set("suspect", Json::makeBool(tooMany));
 }
 
-// ========================================================== 棋子手数识别（中心向外兜底）
+// ========================================================== Move-number OCR
 //
-// 用户样张（截图同步工具）里棋子上印着手数 1..53，旁边还有红/蓝色的小评估数字。
-// 这里只认**居中的、灰度的、较大的**数字：彩色小字被 neutrality 闸掉，木纹与网格
-// 被 stone body 相对阈值挡掉。字形模板在运行时用 Windows GDI 现渲染
-// Arial / Segoe UI / 微软雅黑 / SimSun / Times / Calibri 的 0-9（常规+粗体，10..40px），
-// 再用 Chamfer 距离比对（比 IoU 更抗抗锯齿/笔画粗细差异），不依赖外部 OCR。
+// Sample screenshots print move numbers 1..53 on stones along with small red/
+// blue evaluation digits. Accept only centred, grayscale, relatively large
+// digits: coloured digits fail the neutrality gate and wood grain/grid lines
+// are excluded by the stone-body relative threshold. Glyph templates for 0-9
+// (Arial, Segoe UI, Microsoft YaHei, SimSun, Times, Calibri; regular and bold;
+// 10..40 px) are rendered at runtime with Windows GDI and compared by Chamfer
+// distance, which tolerates antialiasing and stroke-width variation better than
+// IoU, without external OCR dependencies.
 namespace digitocr {
 
 // 模板只留「笔画像素下标 + 到最近笔画的距离场」：Chamfer 只需要这两样，
@@ -1311,10 +1325,11 @@ struct Query {
         const float* p = d.ptr<float>(0);
         std::copy(p, p + 576, dt.begin());
     }
-    // 双向 Chamfer：字形笔画到模板笔画 + 模板笔画到字形笔画，再按总笔画数归一。
-    // ★ 2026-12-10：加宽高比先验（对数差 ×0.085，权重照「截图同步工具」的 _guess）。
-    //   纯 Chamfer 分不开 1/7、6/8、0/9 这类「笔画数相近但胖瘦差很多」的形态，
-    //   加了这一项之后同一个字被缩放过也不至于跑偏（对数比与缩放无关）。
+    // Bidirectional Chamfer distance: glyph strokes to template strokes plus
+    // template strokes to glyph strokes, normalised by total stroke count.
+    // Add an aspect-ratio prior (log difference * 0.085) because Chamfer alone
+    // cannot separate shapes such as 1/7, 6/8 or 0/9 that have similar stroke
+    // counts but different width/height ratios; log ratio is scale invariant.
     double vs(const Tpl& t) const {
         if (ink.empty() || t.ink.empty() || dt.empty()) return 9.0;
         double sum = 0.0;
@@ -1379,11 +1394,13 @@ std::vector<DigitCandidate> classify(const cv::Mat& component, const cv::Mat& g2
     Query q(m);
     double best[10];
     for (int d = 0; d < 10; ++d) best[d] = 9.0;
-    // ★ 2026-12-10 Chamfer 剪枝（纯提速，不改判据）：7340 条模板逐条算双向 Chamfer 太贵，
-    //   先用「宽高比 + 笔画密度」这两个**与字体/字号弱相关**的便宜特征，每类只留最近 12 条
-    //   再做精确比较（7340 → 120，约 60×）。对数在索引里预存，查询时只剩两次 fabs。
-    //   保留 12 条而不是 1 条，是因为同一数字不同字体的 density 能差近一倍，
-    //   剪太狠会把某字体下的真解剪掉 —— 这是唯一会改变结果集上界的风险点，故取保守值。
+    // Chamfer pruning (speed only, same criterion): evaluating 7340 templates with
+    // full bidirectional Chamfer is expensive. Use two cheap font/size-robust
+    // features (aspect ratio and stroke density) to keep the nearest 12 templates
+    // per class, then compare exactly (7340 -> 120, about 60x). Log ratio is
+    // precomputed in the index, leaving two fabs calls per query. Keeping 12 rather
+    // than 1 avoids pruning the true match when font density varies by nearly 2x;
+    // this is the only point that can change the result set, so it is conservative.
     struct Prune {
         std::vector<std::vector<int>> byDigit;
         std::vector<double> logAsp, logMass;
@@ -1537,9 +1554,10 @@ Json readStoneMoveNumbers(const cv::Mat& crop, const GeoLike& g, cv::Mat& board,
             for (int yy = 0; yy < gray.rows; ++yy) {
                 for (int xx = 0; xx < gray.cols; ++xx) {
                     const double dx = xx - lx, dy = yy - ly, d2 = dx * dx + dy * dy;
-                    // 环带取在「数字外、棋子内」：原来 0.18~0.32 倍格距正好压在
-                    // 两位数的笔画上，bodyMed 会被墨色拉低，后面 ±58 的阈值就跟着偏。
-                    // 2026-12-10：改比平方距离，省掉每像素一次 sqrt（结果完全等价）。
+                    // The sampling ring lies between the digit and the stone edge: 0.18..0.32 of
+                    // the cell spacing overlapped two-digit strokes, pulling bodyMed down and
+                    // biasing the +/-58 threshold. Compare squared distances to avoid one sqrt per
+                    // pixel (mathematically equivalent).
                     if (d2 >= r0sq && d2 <= r1sq)
                         body.push_back(gray.at<uint8_t>(yy, xx));
                 }
@@ -1623,13 +1641,16 @@ Json readStoneMoveNumbers(const cv::Mat& crop, const GeoLike& g, cv::Mat& board,
                 return out;
             };
 
-            // ★★ 2026-12-10（挖「截图同步工具」的 screenshot_numbers.py::_read_patch）：
-            //   第三套掩膜 —— **相对色差 + 通道最大差融合**。只在固定阈值和 Otsu 都一个
-            //   笔画都找不到时补读，且只有识图单帧（strict）走；连线通道完全不受影响。
-            //   它对付两类旧阈值无解的情况：① 低对比截图里棋子本体与数字亮度太近；
-            //   ② 数字本身带颜色（红/蓝手数/彩色标注），灰度差很小但通道差很大。
-            //   环带取 0.26~0.34 格距（比 body 环更靠内：既避开笔画，也避开棋缘阴影），
-            //   沿棋子极性取灰差，再与 0.77×(通道最大差) 取大者 —— 这一条是关键。
+            // Third mask: relative colour difference fused with the maximum channel
+            // difference (adapted from screenshot_numbers.py::_read_patch). Used only when
+            // both the fixed threshold and Otsu find no stroke, and only for single-frame
+            // recognition (strict); the link path is unaffected. Handles two cases the old
+            // thresholds miss: (1) low-contrast screenshots where the stone body and digits
+            // have similar luminance; (2) coloured digits (red/blue move numbers or
+            // annotations) where grayscale difference is small but channel difference is
+            // large. Ring at 0.26..0.34 of the cell spacing (inside the body ring, avoiding
+            // both strokes and edge shadows); use the gray difference along stone polarity
+            // and take the maximum with 0.77 * max channel difference.
             auto contrastComps = [&]() {
                 std::vector<GlyphComp> out;
                 std::vector<cv::Vec3f> ring;
@@ -1716,11 +1737,12 @@ Json readStoneMoveNumbers(const cv::Mat& crop, const GeoLike& g, cv::Mat& board,
                 return out;
             };
 
-            // ── 掩膜阶梯（2026-12-10 定案：以**多年验证的固定 ±58** 为主）──────────
-            // 试过「墨占比二分」自适应阈值（反解 13% 墨量）并做过双假设择优：148 上能 +1，
-            // 但照片集的手数召回从 8 张掉到 6 张、单图耗时 +30%。用户口径是「稳、质量最高」，
-            // 所以退回单路：固定 ±58 → Otsu → 相对色差（仅识图单帧）。
-            // 自适应能力改由「补读掩膜 + 置信闸」和「aspect 先验」承担，那两项都只做加法。
+            // Mask ladder: primarily the fixed +/-58 threshold. An adaptive ink-ratio
+            // threshold (solving for 13% ink) with two-hypothesis selection gained +1 on
+            // 148 images but reduced move-number recall from 8 to 6 images and increased
+            // per-image time by 30%, so keep the single path: fixed +/-58 -> Otsu ->
+            // relative colour difference (single-frame only). Adaptivity is handled by the
+            // supplementary mask with confidence gate and the aspect prior, both additive.
             const int fixedThr = std::max(1, std::min(254, (int)std::lround(bodyMed) + (v == BLACK ? 58 : -58)));
             buildInk(fixedThr);
             std::vector<GlyphComp> comps = componentsOf();
@@ -1827,10 +1849,12 @@ Json readStoneMoveNumbers(const cv::Mat& crop, const GeoLike& g, cv::Mat& board,
         }
     }
 
-    // ★ 2026-12-09（实测结论）：**部分棋子有手数**时不要硬编号。试过「有号>=60% 就拿有号的
-    //   当锚点、其余按中心向外补号」，结果 148 张里原本正确的 14 张编号图变成错序
-    //   （猜测补出来的 1..N 会违反「成五即终局」，比不编号更危险）。所以仍然只在
-    //   **每颗子都印了手数**时才做 1..N 分配；否则整盘按「中心向外」排序。
+    // Do not assign hard move numbers when only some stones carry digits. Using
+    // numbered stones (>=60%) as anchors and filling the rest outward changed 14
+    // previously correct boards on 148 samples into wrong sequences (guessed 1..N
+    // can violate the five-in-a-row termination rule). Assign 1..N only when every
+    // stone has a printed number; otherwise sort all stones by distance from the
+    // centre.
     const int N = (int)items.size();
     bool numbered = (N > 0);
     for (const auto& it : items) if (!it.ink) { numbered = false; break; }
@@ -1882,10 +1906,11 @@ Json readStoneMoveNumbers(const cv::Mat& crop, const GeoLike& g, cv::Mat& board,
         }
     }
 
-    // ★ 2026-12-10（拆用「截图同步工具」ordered_stones 的校验思想，但不照它一票否决）：
-    //   编号恰好是 1..N 的一个排列 ≠ 排对了。真对局「成五即终局」，所以按手数重放一遍：
-    //   最后两手之前出现五连 ⇒ 这份编号里必有错（多见一颗子颜色读错、整段错位），宁可不编号。
-    //   他们的做法是整盘 None（连棋盘一起丢），我们只退成「中心向外」，棋子与颜色全保留。
+    // A sequence numbered 1..N is not necessarily in the right order. Real games
+    // end at five in a row, so replay the sequence by move number: if five appears
+    // before the final two moves, the numbering contains an error (often one stone
+    // has the wrong colour). Prefer no numbering over a wrong numbering. This only
+    // falls back to centre-out ordering; stones and colours are preserved.
     if (numbered && N > 2) {
         std::vector<unsigned char> occ((size_t)n * n, 0);
         std::vector<int> byNum((size_t)N + 1, -1);

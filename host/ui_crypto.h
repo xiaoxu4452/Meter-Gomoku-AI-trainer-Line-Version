@@ -1,12 +1,13 @@
-﻿/* Meter Gomoku Trainer - runtime UI decryption (in-memory only). Cipher: rotated XOR, key injected at build time.
+/* Meter Gomoku Trainer - runtime UI decryption (in-memory only). Cipher: rotated XOR, key injected at build time.
  *
- * ★★ 2026-10-19 容器升级（用户：「优化 enc，因为有的电脑会 360 误杀，导致软件打不开」）：
- *   旧格式 = 每个 UI 一个 `<name>.enc` 文本（明文头 SEED2/SHIFT/B64 + 一行超大 base64）。
- *   `.enc` 正是勒索软件最常用的后缀，单行巨型 base64 又是后门/webshell 的经典特征 ——
- *   360 一类杀软会把它当「被加密的文档」处理，有的机器直接清掉 calc 目录 ⇒ 宿主 404 ⇒
- *   窗口白屏打不开。现在改为单一二进制 `ui.pak`（魔数 MGPK，见 tools/uipak.js），
- *   加密算法一个字没改，只是不再 base64、不再用 .enc 扩展名。
- *   读取优先级：ui.pak → <name>.enc（老包兼容）→ 明文（开发态）。
+ * Container: a single binary `ui.pak` (magic MGPK, see tools/uipak.js).
+ * Earlier builds wrote one `<name>.enc` text file per UI asset (SEED2/SHIFT/B64
+ * header plus a large base64 line). The .enc extension and huge single-line
+ * base64 trigger antivirus heuristics; some machines removed the calc directory
+ * and the host showed a blank window. The cipher is unchanged; only the
+ * container and file name changed (no base64, no .enc extension).
+ * Read priority: ui.pak -> <name>.enc (legacy compatibility) -> plain file
+ * (development).
  */
 
 #pragma once

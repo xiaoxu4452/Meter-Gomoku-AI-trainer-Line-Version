@@ -351,7 +351,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.57';
+var APP_VERSION = '4.58';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -667,8 +667,8 @@ function visUpdateCode() {
   visLayout();
 }
 
-// 视觉引擎现在会输出每颗棋子的手数：r.moves = [{x,y,c,n,conf}...]。
-// 有完整序号时直接按 n 复盘（真正还原对弈顺序）；否则退回黑白交替合成。
+// The vision engine now outputs per-stone move numbers: r.moves = [{x,y,c,n,conf}...].
+// With complete numbering, replay by n; otherwise fall back to alternating black/white synthesis.
 function visMovesFromResult(r) {
   var raw = (r && r.moves) || [];
   if (!raw.length) return null;

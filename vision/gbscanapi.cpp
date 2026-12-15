@@ -81,7 +81,7 @@ std::string ScanDirect(const std::string& body) {
     std::vector<int> region;
     std::vector<ExcludeRect> exclude;
     LockedGeo locked;                 
-    SyncRecogParams syncP;            // ★ 2026-10-18：连线同步算法识别参数
+    SyncRecogParams syncP;            // Sync-algorithm recognition parameters
     const SyncRecogParams* useSync = nullptr;
     if (!body.empty()) {
         if (jsonParse(body, reqJson)) {
@@ -117,10 +117,11 @@ std::string ScanDirect(const std::string& body) {
                 }
             }
 
-            // ★ 2026-10-18：algo=sync 时启用同步算法识别，并读取其 6 项参数。
-            //   ★ 参数归一化照 readboard 的 RecognitionThresholds.GetEffective：
-            //   `NormalizePositive(v, fallback)` —— 非正值一律回落到默认值，绝不把 0 当阈值用
-            //   （0 会让"占比 ≥ 0"恒真 ⇒ 整盘全黑/全白，正是错误来源）。
+            // When algo=sync, enable sync-algorithm recognition and read its six
+            // parameters. Normalise as in readboard's RecognitionThresholds.GetEffective:
+            // NormalizePositive(v, fallback) maps non-positive values to the default; zero
+            // must never be used as a threshold because "ratio >= 0" is always true and
+            // yields an all-black or all-white board.
             if (reqJson.strOr("algo", "") == "sync") {
                 auto norm = [](int v, int fb) { return v > 0 ? v : fb; };
                 const Json* rc = reqJson.find("recog");

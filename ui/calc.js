@@ -2107,7 +2107,7 @@ function dbMarksReset(repaint) {
   try { if (typeof dbAnnotBtnSync === 'function') dbAnnotBtnSync(); } catch (eS) {}
   if (repaint) { try { paint(); } catch (eP) {} }
 }
-/* 用户确认了一个库动作（新建/打开/保存/清除）：旧会话立刻作废，旧标注马上消失。 */
+/* A confirmed database action (new/open/save/clear) invalidates the old session and clears old annotations immediately. */
 function dbSessionBegin() {
   DB_BOOK.gen = (DB_BOOK.gen + 1) | 0;
   DB_BOOK.active = false; DB_BOOK.path = ''; DB_BOOK.writable = false;
@@ -6245,8 +6245,8 @@ function visUpdateCode() {
   visLayout();
 }
 
-// 视觉引擎现在会输出每颗棋子的手数：r.moves = [{x,y,c,n,conf}...]。
-// 有完整序号时直接按 n 复盘（真正还原对弈顺序）；否则退回黑白交替合成。
+// The vision engine now outputs per-stone move numbers: r.moves = [{x,y,c,n,conf}...].
+// With complete numbering, replay by n; otherwise fall back to alternating black/white synthesis.
 function visMovesFromResult(r) {
   var raw = (r && r.moves) || [];
   if (!raw.length) return null;
@@ -14672,12 +14672,13 @@ function rvaJobEngineRule(rule) {
 function rvaJobCode(mv) {
   try { return movesToCode(mv) || ''; } catch (e) { return ''; }
 }
-// ★ 2026-12-13：key 里的规则必须规范化到 0/1/2 —— 这是"哪一个 job 对应当前棋盘"的
-//   唯一判据。原来调用方有的传规范化值（rvaJobSpecFromCurrent），有的传原始 S.rule
-//   （rvaJobForCurrent / rvaJobDisplayed 的 +S.rule||0，可能是 5/6/7/8 交换开局），
-//   同一盘棋会算出两个不同 key ⇒ job.ui 在启动时被判成 false ⇒ 分析跑到最后一子，
-//   完成态却因 disp=false 不落地：状态停在"分析中"，也不自动存历史。
-//   把规范化收敛到这里，所有调用点自动一致。
+// The rule in a job key must be normalised to 0/1/2; it is the sole criterion
+// for identifying which job belongs to the current board. Some callers passed
+// a normalised value (rvaJobSpecFromCurrent) while others passed raw S.rule
+// (rvaJobForCurrent / rvaJobDisplayed with +S.rule||0, possibly 5/6/7/8 for
+// swap openings). The same position could produce two different keys, leaving
+// job.ui false at completion so the result was never committed and history was
+// not saved. Normalising here keeps every call site consistent.
 function rvaJobKeyOf(mv, rule) {
   var r = +rule;
   if (!(r === 0 || r === 1 || r === 2)) r = 0;
@@ -14810,15 +14811,14 @@ function rvaJobFinish(job) {
   job.stop = false;
   if (job.runStart) { job.anaMs = (+job.anaMs || 0) + (Date.now() - job.runStart); job.runStart = 0; }
   if (RVA_JOB === job) RVA_JOB = null;
-  // ★ 2026-12-13：完成态落地不能只看 job.ui —— 那只是"任务启动时当前显示的
-  //   是不是这盘棋"的一次性快照。粘贴新代码、切换批量项、或规则 key 规范化
-  //   不一致（已在 rvaJobKeyOf 修正），都会让这个快照与"此刻显示的到底是不是
-  //   这盘棋"脱节。结果就是：分析跑到最后一子结束了，RVA.run 却没被清掉
-  //   （状态一直停在"正在分析…"），RVA.lastCompleted 不置位，也不调用
-  //   rvaRecordAnalysisDone() 自动存历史 —— 正是"分析到最后一个子还显示分析"。
-  //   用实时 key 判定兜底：只要这个 job 对应的棋盘就是当前棋盘，就正常落地，
-  //   与从哪个位置粘贴、从哪一手开始分析无关。后台批量任务（棋盘不同）仍走
-  //   batchMsg 分支，不会抢前台状态。
+  // Completion must not rely only on job.ui: that is a one-time snapshot of
+  // whether this board was shown when the job started. Pasting new code,
+  // switching batch items, or inconsistent rule keys (fixed in rvaJobKeyOf)
+  // can make that snapshot diverge from the currently displayed board, leaving
+  // RVA.run set after the final move, RVA.lastCompleted unset and history never
+  // saved. Use a live key check as a fallback: commit whenever the job's board
+  // is the current board, regardless of where the analysis started. Background
+  // batch jobs (different boards) still use the batchMsg branch.
   var curShown = false;
   try { curShown = rvaJobDisplayed(job); } catch (eD) {}
   var disp = !job.discard && (!!job.ui || curShown);
@@ -17113,10 +17113,10 @@ function initPanels() {
     if (pk) pk.addEventListener('click', function (e) {
       e.stopPropagation();
       var id = card.getAttribute('data-id');
-      // 「历史与批量」的 ✕ 永远是关闭：以前未固定时点它会变成「固定」，用户会觉得关不掉。
+      // The History & Batch close button always closes; it used to become "pin" when the card was unpinned.
       if (id === 'hist') {
         delete CARD_PIN[id]; savePins();
-        HIST_GHOST_FIXED = false;               // 用户明确关掉后，不要因为后来有数据又自动弹出来
+        HIST_GHOST_FIXED = false;               // after an explicit close, do not reopen automatically when data appears later
         try { prefSet('histOptIn', false); } catch (eHO) {}
         try { document.body.classList.add('trainerNoHist'); } catch (eHL) {}
         var hv = cardVis(); hv.hist = 0; save();
@@ -20853,10 +20853,11 @@ function bgThinkStart() {
   if (!rep) return;
   var budget = aiTurnBudget();
   if (budget < BG_PONDER_MIN_MS) return;
-  // ★ 2026-12-11 (user: 等人时仪表盘评分偏向极端): rep 是「对手的预测应手」，必须摆**对手自己的
-  //   颜色**。旧代码摆的是 3-curColor() —— 那恰好是 AI 自己的颜色，等于让 AI 连走两步：引擎看到
-  //   本方白多一颗子，评估一路顶到 ±6000 的截断值，仪表盘在整段等人时间里灌满极端分。
-  //   摆上对手的子之后轮到 AI 走，所以这次提问的 side 就是 AI 这一方。
+  // rep is the opponent's predicted reply and must be placed with the opponent's
+  // colour. The old code used 3-curColor(), which is the AI's own colour: the
+  // engine then saw an extra stone for its own side and drove the dashboard
+  // evaluation to the +/-6000 clamp for the whole waiting period. Placing the
+  // opponent's stone makes it the AI's turn, so the request side is the AI.
   var human = curColor();
   var me = 3 - human;
   var b2 = G.board.map(function (row) { return row.slice(); });
@@ -22415,9 +22416,7 @@ function balCommitCur() {
   BAL.cur = [];
 }
 
-// 平衡准度：现在搜索不再被 MAX_NODE 截断（见宿主 BuildAskCmds），配对随深度持续刷新，
-// 停止时用的就是最深一帧 —— 与屏幕上的标记一致（所见即所得），深度通常 28-32，
-// 高于参考包被 2.5M 节点截断时的 24-25。
+// Balance accuracy: the search is no longer capped by MAX_NODE (see host BuildAskCmds), so paired results keep updating as depth grows; stopping keeps the deepest frame, matching the marks on screen (typically depth 28-32 vs 24-25 when the reference bundle was capped at 2.5M nodes).
 function balKeepBest(pr, evn) {
   if (!pr || !pr.length) return;
   BAL.best = { pv: pr.slice(), depth: BAL.depth || 0, ev: (typeof evn === 'number') ? evn : null };
@@ -23100,7 +23099,7 @@ function boot() {
     if (S.paused) { S.paused = false; save(); refreshUI(); maybeAi(); return; }
     aiAssistOnce();
   };
-  // 移动棋谱时收起「AI 执子」面板：用户点的是导航键，不该留着一个挡棋的悬浮弹窗。
+  // Close the AI-side popup when navigating the game so it cannot cover the board while stepping.
   function navWithPopClose(fn) {
     return function () { closeAiSidePop(); return fn.apply(this, arguments); };
   }
@@ -23509,7 +23508,7 @@ function boot() {
     els.btn_aiside.onclick = function (e) {
       e.stopPropagation();
       if (els.aiSidePop) {
-        // 打开「AI 执子」只是展开面板，不代替用户选边：绝不自动打开 AI 执黑。
+        // Opening the "AI side" control only expands the panel; it never selects a side automatically.
         var open = els.aiSidePop.hidden;
         if (open) closeMovePops();
         els.aiSidePop.hidden = !open;
@@ -23816,7 +23815,7 @@ function boot() {
     }
         if (m.type === 'dbPicked') {
       if (!m.ok) return;
-      // 用户已确认文件：旧库的标注立刻作废；后续所有查询/回执都带新 gen。
+      // The user confirmed a file: invalidate old library annotations; all subsequent queries/replies carry the new gen.
       dbSessionBegin();
       tellHost({ engine: 1, op: 'db', id: Date.now() & 0x7fffffff,
         q: { action: m.action, path: m.path, name: m.name, coord: m.coord,

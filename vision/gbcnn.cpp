@@ -69,10 +69,10 @@ void initOnce() {
 }
 
 // 3x3 conv, pad 1, stride 1, fused ReLU. Channel-major (C,H,W) layout.
-// ★ 2026-12-09：padding 必须是**零**填充。train/nn.py 的 _im2col 用 np.pad 默认的
-//   constant(0)，而这里原来做的是边缘复制（ym=0 / xp=w-1）—— 同一份权重在 Python
-//   里是 99.9%，在 C++ 里却把空棋盘格判成黑子。边框那两圈像素的差异经过三层卷积
-//   足以改变整个决策。
+// Padding must be zero padding: train/nn.py _im2col uses np.pad's default
+// constant(0), whereas the old code replicated edges (ym=0 / xp=w-1). The same
+// weights scored 99.9% in Python but classified empty cells as black in C++;
+// border differences propagate through three convolution layers.
 void conv3(const float* in, int cin, int h, int w, const Layer& L, float* out) {
     for (int oc = 0; oc < L.cout; ++oc) {
         float* o = out + (size_t)oc * h * w;

@@ -1266,9 +1266,10 @@ body.vis #visDrawer:not([hidden]){
 .vd-list{flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; display:grid;
   grid-template-columns:1fr 1fr; grid-auto-rows:min-content; gap:.4rem; align-content:start;
   overscroll-behavior:contain; scrollbar-gutter:stable}
-/* ★ 2026-12-10：149 张图会堆成一条条细线 —— 根因是 grid 的隐式行在受限高度里被压扁
-   （行高 auto 参与压缩），于是内容"恰好塞得下"，overflow-y:auto 永远不会出现滚动条。
-   用 grid-auto-rows:min-content 把行钉在内容高度，再给 item 一个下限，双保险。 */
+/* The grid's implicit rows were compressed inside a constrained height because
+   auto row heights participate in shrinking, so content appeared to fit and the
+   overflow-y:auto scrollbar never appeared. Pin rows to their content height with
+   grid-auto-rows:min-content and give each item a minimum height as a safeguard. */
 .vd-item{min-height:5.2rem}
 .vd-item{position:relative; margin:0; padding:0; border:1px solid var(--border);
   border-radius:9px; background:var(--page, var(--card)); cursor:pointer; overflow:hidden}

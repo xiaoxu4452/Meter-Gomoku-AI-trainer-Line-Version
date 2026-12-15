@@ -38,30 +38,38 @@ bool locateBoardSync(const cv::Mat& rgb, int size,
                      std::vector<double>& xLines, std::vector<double>& yLines,
                      double& spacing, Json& diag);
 
-// 同步算法逐格读子 → int8_t 板矩阵（EMPTY=0 / BLACK=1 / WHITE=-1，同 gb.h 常量）
-// ★ 2026-10-19：allowRelax —— 整盘一颗子都没判出来时，用「本帧实测峰值 ×0.6」当临时阈值
-//   再判一次（小棋子截图专用：棋子直径 ≈0.3 格距时占格比例只有 ~28% < 默认 33%）。
-//   只在识图单帧（forceSync）路径开启；连线稳态=false，行为与原来完全一致。
+// Sync per-cell stone reader -> int8_t board matrix (EMPTY=0 / BLACK=1 / WHITE=-1).
+// allowRelax: when the whole board yields zero stones, re-judge once with
+// 0.6 * this frame's peak as the temporary threshold (for small stones whose
+// diameter is ~0.3 of cell spacing, occupying ~28% < default 33%). Enabled only
+// on the single-frame path (forceSync); steady-state link mode is unchanged.
 void readStonesSync(const cv::Mat& crop, const GeoLike& g, const SyncRecogParams& p,
                     cv::Mat& board, Json& diag, bool allowRelax = false);
 
-// ★★ 2026-10-19：**局部对比读子**（第三套判别器，专治「换主题就瞎」）。
-//   同步算法用的是**绝对**阈值（黑子 ≤96、白子 ≥255-whiteOffset），天然只能适配木色棋盘：
-//   浅色棋盘上整格背景就 ≥159 ⇒ 空格全判白；深色棋盘上黑子只比底色暗一点 ⇒ 黑子全丢。
-//   这里改成「以每个交点自己的局部底色为基准」：中心 4 个小块 vs 对角 4 个小块的亮度差，
-//   用全盘 |差| 的 p90 自适应定阈 —— 木盘/浅盘/深盘/冷色盘一视同仁。
-//   只在识图单帧（forceSync）里、且同步结果**看起来不可信**时才用它兜底。
+// Local-contrast stone reader (third classifier, targets theme changes). The
+// sync algorithm uses absolute thresholds (black <=96, white >=255-whiteOffset)
+// and only fits wood-coloured boards: light boards have empty-cell background
+// >=159 so empty cells read as white; on dark boards black stones are barely
+// darker than background and disappear. Use each intersection's local
+// background: compare the centre 4 patches with the 4 diagonal corner patches
+// and set the threshold adaptively from the board-wide p90 of |difference|.
+// Used only for single-frame recognition (forceSync) and only when the sync
+// result looks untrustworthy.
 void readStonesLocal(const cv::Mat& crop, const GeoLike& g, cv::Mat& board, Json& diag);
 
-// ★★ 2026-12-09：**网格线遮挡读子**（第四套判别器，专治白底白子/同色盘）。
-//   空格保留十字网格线（diag-arm 大），棋子把线盖住（diag-arm≈0）——与颜色无关；
-//   再以「棋子内部 vs 格子四角底色」定黑白。线不可见时自动放弃（occl=false）。
+// Grid-line occlusion reader (fourth classifier, targets white-on-light and
+// same-colour boards). Empty cells keep the cross grid lines (large diag-arm);
+// stones cover them (diag-arm ~ 0), independent of colour. Classify black/white
+// by stone interior vs four corner backgrounds. Gives up when lines are not
+// visible (occl=false).
 void readStonesOcclusion(const cv::Mat& crop, const GeoLike& g, cv::Mat& board,
                          Json& diag, const SyncRecogParams& p);
 
-// ★★ 2026-12-09：**自适应读子**（第五套判别器）。相对判据而不是绝对阈值：
-//   有无棋子看网格线是否被压住（|arm-diag| 相对全盘中位数），黑白看「中心 vs 四角底色」
-//   的色差 2-means 分界。专治深绿/彩色主题（原版 5 阈值会把整盘判成黑子）。
+// Adaptive stone reader (fifth classifier). Uses relative criteria instead of
+// absolute thresholds: occupancy from whether grid lines are suppressed
+// (|arm-diag| relative to board median), colour from the centre-vs-corners
+// luminance difference split by 2-means. Handles dark green and coloured themes
+// where the original five thresholds mark the whole board black.
 void readStonesAdaptive(const cv::Mat& crop, const GeoLike& g, cv::Mat& board, Json& diag);
 
 // 读棋子上的手数序号；返回按「手数（若能全部读出）/ 中心向外」排好的着法数组。
@@ -136,11 +144,14 @@ struct LockedGeo {
     double spacing = 0;
 };
 
-// ★ 2026-10-19：forceSync —— 单帧也要用同步算法读子。
-//   连线窗是「连续帧」：第一帧自家定位+自家读子，第二帧起（几何复用）才切 sync（见 gbscreen.cpp
-//   finishWithGeometry 的两级融合说明）。而识图窗每次都是一张独立图片（单帧），若沿用旧口径就永远
-//   进不了 sync 分支 ⇒ 拖动那 5 项阈值毫无效果。forceSync=true 时无视 liveness 闸门直接走 sync
-//   （sync 把整盘判成同色即 swamped 时，里面仍有退回自制读子的兜底）。
+// forceSync: use the sync stone reader even on a single frame. The link window
+// processes continuous frames: the first frame uses local localisation and the
+// local reader, and from the second frame (geometry reuse) it switches to sync.
+// The image window handles independent single images; without forceSync it
+// would never enter the sync branch and the five recognition thresholds would
+// have no effect. forceSync bypasses the liveness gate to use sync directly
+// (inside sync, a swamped all-one-colour result still falls back to the local
+// reader).
 ScanResult scanOnce(const cv::Mat* rgbIn, int size, const ScanHint& hint,
                     const std::vector<ExcludeRect>& exclude, bool probe,
                     const std::vector<int>* region,

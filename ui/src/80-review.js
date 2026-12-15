@@ -127,10 +127,10 @@ function initPanels() {
     if (pk) pk.addEventListener('click', function (e) {
       e.stopPropagation();
       var id = card.getAttribute('data-id');
-      // 「历史与批量」的 ✕ 永远是关闭：以前未固定时点它会变成「固定」，用户会觉得关不掉。
+      // The History & Batch close button always closes; it used to become "pin" when the card was unpinned.
       if (id === 'hist') {
         delete CARD_PIN[id]; savePins();
-        HIST_GHOST_FIXED = false;               // 用户明确关掉后，不要因为后来有数据又自动弹出来
+        HIST_GHOST_FIXED = false;               // after an explicit close, do not reopen automatically when data appears later
         try { prefSet('histOptIn', false); } catch (eHO) {}
         try { document.body.classList.add('trainerNoHist'); } catch (eHL) {}
         var hv = cardVis(); hv.hist = 0; save();

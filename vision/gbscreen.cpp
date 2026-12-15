@@ -331,12 +331,13 @@ bool captureScreen(cv::Mat& rgb, int& ox, int& oy) {
     return false;
 }
 
-// ★ 2026-10-18（用户：「识别速度再快一点，当前稍慢」＋「每拍读子更快」）：
-//   连线稳态每拍只关心「已框定区域」这一小块像素，但旧路径每拍都 BitBlt 整个虚拟屏
-//   （1920×1080 的 32 位抓取 + 全屏 BGRA→RGB 转换）再裁到 region —— 每拍固定多花十几毫秒。
-//   这里按 region 直接抓那一块（400×400 时抓取/转换量约全屏的 1/13）。
-//   只走 CPU(GDI) 抓屏：DXGI 分支本就有整帧复用，走它反而更慢；越界或抓取失败一律返回
-//   false，由上层原样回退到整屏抓取，行为不变。
+// Steady-state link recognition only needs the locked region. The old path
+// BitBlt'd the full virtual screen (32-bit 1920x1080 capture plus a full-frame
+// BGRA->RGB conversion) and cropped it afterwards, adding 10+ ms per frame.
+// Capture the region directly instead (about 1/13 of the pixels for 400x400).
+// CPU/GDI capture only: the DXGI branch reuses whole frames and is slower here.
+// Out-of-bounds or failed captures return false so callers fall back to a full
+// screen capture with unchanged behaviour.
 bool captureScreenRect(cv::Mat& rgb, int& ox, int& oy, int x, int y, int w, int h) {
     setDpiAware();
     if (w <= 0 || h <= 0) return false;
@@ -823,10 +824,12 @@ static double coarseAgree(const std::vector<double>& fitted,
 
 static const double kSquareAspectMin = 0.80;
 
-// ★★ 2026-12-09：**网格相位打分**。盘区候选常把「坐标标签带 / 面板边缘 / 桌面」算进棋盘，
-//   于是整条网格偏半格到一整格（7BC5 实测：每格都落在格心，于是空点被读成棋子）。
-//   判据：真正落在网格线上时，正交方向梯度（线两侧的明暗跳变）远大于格心位置；
-//   取绝对值 ⇒ 深色盘（线比底色亮）与浅色盘（线比底色暗）同样适用。
+// Grid-phase scoring. Candidate board regions often include coordinate labels,
+// panel borders or desktop background, shifting the grid by half a cell to a
+// cell (measured on 7BC5: every cell landed on a cell centre, turning empty
+// points into stones). When the grid is on the lines, the gradient across each
+// line is much larger than at the cell centre; absolute values handle both
+// dark boards (bright lines) and light boards (dark lines).
 static double gridLineScore(const cv::Mat& gray, const std::vector<double>& xs,
                             const std::vector<double>& ys) {
     if (xs.size() < 3 || ys.size() < 3 || gray.empty()) return -1e9;
@@ -879,10 +882,13 @@ static double gridLineScore(const cv::Mat& gray, const std::vector<double>& xs,
 // 识图单帧才做相位校正（连线是固定屏幕，多跑一轮纯浪费）
 bool g_gbPhaseFix = false;
 
-// ★★ 2026-12-09：**密集区先验**（对应「盘区含棋盘外区域」）。右侧带分析面板/文字表格的
-//   截图里，面板里的表格线会被当成棋盘线，把 15 条线拉宽到整张图（D4953 实测：真实盘只占
-//   左侧 0~290px，网格却铺到 380px，所有格子都偏）。棋盘区网格线是**密集**的，文字区只有
-//   零星笔画 —— 先按 16px 块的边缘密度取最大连通块，再在块内找盘。
+// Dense-region prior for candidate regions that include area outside the board.
+// In screenshots with an analysis panel or text table on the right, table lines
+// can be mistaken for grid lines and stretch the 15 lines across the image
+// (measured on D4953: the real board occupied x=0..290, the grid reached 380).
+// Board grid lines are dense; text areas have only sparse strokes. Pick the
+// largest connected component of 16px blocks by edge density, then locate the
+// board inside it.
 static bool denseBoardRegion(const cv::Mat& gray, int& x0, int& y0, int& x1, int& y1) {
     const int W = gray.cols, H = gray.rows;
     if (W < 120 || H < 120) return false;
@@ -1125,9 +1131,11 @@ RefineResult refineGrid(const cv::Mat& rgb, const BoardCand& cand, int size) {
     out.ox = ax0;
     out.oy = ay0;
 
-    // ★★ 2026-12-09：网格相位校正（只给识图单帧）。整条网格偏半格/一格时，
-    //   所有格子都落在格心或盘外，判色再准也没用。这里在 ±1 格内独立搜 x/y 偏移，
-    //   只有明显更优（留 1.35× 余量）才采纳，避免把本来正确的网格改坏。
+    // Grid phase correction (single-frame image recognition only). When the whole
+    // grid is offset by half a cell or a cell, every cell lands on a centre or off
+    // the board and colour classification cannot recover. Search x/y offsets within
+    // +/-1 cell and accept only a clearly better score (1.35x margin) so a correct
+    // grid is not disturbed.
     if (g_gbPhaseFix && size > 1 && spacing > 4 && xs.size() == ys.size()) {
         cv::Mat gg;
         cv::cvtColor(crop, gg, cv::COLOR_RGB2GRAY);
@@ -1295,9 +1303,11 @@ struct StabGeo {
     }
 };
 
-// ★ 2026-10-18：指纹缓存提到文件作用域 —— 全新定位成功后要**主动播种**，
-//   否则 stab 复用分支第一次询问时 prevFp 还是空的，必然判「窗口变了」⇒ 多跑一次全屏定位，
-//   两级融合要多等一帧才切到同步读子（真机上就是多一次 ~200ms 的全搜）。
+// Keep the fingerprint cache at file scope: a fresh successful localisation
+// must seed it immediately. Otherwise the first stab-reuse query sees an empty
+// prevFp, reports "window changed" and triggers another full-screen
+// localisation. The two-stage handover would then need one extra frame before
+// switching to sync stone reading (~200 ms extra full search on real hardware).
 static cv::Mat g_boardFp;
 
 static void boardFpStore(const cv::Mat& rgb, const std::vector<double>& xL,
@@ -1358,9 +1368,11 @@ ScanResult notFound(double offX, double offY, int multi, const std::string& reas
     return r;
 }
 
-// ★★ 2026-10-19：读子结果「像不像一盘棋」的粗判据（只用于识图单帧的兜底决策）。
-//   broken = 明显坏了：全空 / 只有一色 / 子数超过棋盘 60% / 黑白差 > 6 / suspect。
-//   sane   = 至少有子、没超限、不 suspect（不强求黑白平衡 —— VC 题面可以只有一色）。
+// Coarse sanity check on a stone reading (single-frame fallback decisions only).
+// broken: clearly invalid - empty, single colour, more than 60% of the board
+//         occupied, |B-W| > 6, or suspect.
+// sane:   has stones, within the occupancy limit, not suspect (colour balance is
+//         not required: VC problem diagrams can contain one colour only).
 static bool boardLooksBroken(int b, int w, int n, bool suspect) {
     if (suspect) return true;
     if (b + w == 0) return true;
@@ -1385,10 +1397,13 @@ static void countBoard(const cv::Mat& board, int& b, int& w) {
         }
 }
 
-// 一格棋子的 CNN 输入：以交点为中心、边长 = 格距的正方形，缩到 24x24、归一到 0..1。
-// ★ 2026-12-09：通道序必须是 BGR —— 训练样本来自 cv2（BGR），而运行期的 crop 是 RGB。
-//   木色/金色盘上 R 与 B 互换等于换了另一种颜色，模型会整体保守化（空盘格判黑子）。
-//   越界不再跳过（原来边线上的格子直接被丢掉，等于把边线交给像素读子），改成整体平移。
+// CNN input for one cell: a square of side = cell spacing centred on the
+// intersection, resized to 24x24 and normalised to 0..1.
+// Channel order must be BGR because training samples come from OpenCV (BGR)
+// while runtime crops are RGB; swapping R and B on a wood/gold board changes
+// the colours and makes the model conservative (empty cells read as black).
+// Out-of-bounds cells are shifted inward rather than skipped, so border lines
+// remain covered instead of falling through to the pixel reader.
 static cv::Mat stonePatchBgr(const cv::Mat& rgbCrop, double cx, double cy, double spacing) {
     if (rgbCrop.empty() || rgbCrop.type() != CV_8UC3) return cv::Mat();
     const int side = (int)std::lround(spacing);
@@ -1471,12 +1486,13 @@ static int stoneColorMargin(const cv::Mat& crop, const GeoLike& g, int i, int j)
     return std::abs(med(b4) - med(c4));
 }
 
-// ★ 2026-12-09：五子棋的**交替代数**。一盘棋从黑先开始，N 颗子必然是
-//   ceil(N/2) 颗黑 + floor(N/2) 颗白 —— 这是与数字无关的硬事实。
-//   读出 |黑−白| > 1 只可能是颜色判错了若干子（不是数字问题，也不该靠数字去反推
-//   颜色）。这里按「该子对比度最弱」优先，把最像误判的那几颗翻过来，使黑白数量回到
-//   可行值；数字侧于是总能拿到完整 1..N 的匹配，不用再靠「离中心最近」乱填。
-//   翻动幅度超过 1/5 说明整盘颜色都不对（白底白子那类），不做修补，交给 CNN 兜底。
+// Gomoku alternation invariant: black moves first, so N stones are ceil(N/2)
+// black and floor(N/2) white, independent of the move numbers. If |B-W| > 1,
+// some colours were misclassified; no numeric reasoning is needed. Flip the
+// lowest-contrast stones first until the counts are feasible so the numeric
+// pass can match the full 1..N sequence instead of filling by proximity.
+// If more than 1/5 of the board would need flipping, colours are globally wrong
+// (e.g. white stones on a light board): leave them to the CNN fallback.
 static int repairParity(cv::Mat& board, const cv::Mat& crop, const GeoLike& g, Json& diag) {
     const int n = board.rows;
     if (crop.empty() || crop.type() != CV_8UC3 || (int)g.x_lines.size() != n ||
@@ -1513,10 +1529,10 @@ static int repairParity(cv::Mat& board, const cv::Mat& crop, const GeoLike& g, J
     return k;
 }
 
-// ★★ 2026-12-09（用户口径：识图按每张图动态调参，质量优先，慢一点没关系）：
-//   识图单帧若读出「黑白不交替」（|B-W|>1），说明颜色整批判错。这时做一次**候选搜索**：
-//   多组阈值 + 局部对比 + 网格线遮挡，共 8 个候选，按「奇偶可行 + 子数合理」择优。
-//   连线稳态不进这里（仍单次快读），所以帧率不受影响。
+// Single-frame rescue when colours do not alternate (|B-W| > 1): search a set
+// of candidate readings (threshold sets, local contrast, grid-line occlusion;
+// 8 candidates) and pick the one that satisfies alternation and occupancy
+// bounds. Steady-state link recognition does not use this path.
 static bool rescueReadBoard(const cv::Mat& crop, const GeoLike& g,
                             const SyncRecogParams& base, cv::Mat& board, Json& diag) {
     const int n = g.size;
@@ -1559,9 +1575,9 @@ static bool rescueReadBoard(const cv::Mat& crop, const GeoLike& g,
     { cv::Mat bd; Json dj; readStonesLocal(crop, g, bd, dj); add(bd, dj, "local"); }
     { cv::Mat bd; Json dj; readStonesOcclusion(crop, g, bd, dj, base); add(bd, dj, "occl"); }
     { cv::Mat bd; Json dj; readStonesAdaptive(crop, g, bd, dj); add(bd, dj, "adapt"); }
-    // ★ 2026-12-09：上游 `RecognitionThresholds.cs` 的 **Native 预设**（Background/Foreground/
-    //   Tygem 模式用）：黑占比 37、白占比 30、白偏 112（Tygem 80）。我们一直只有默认的
-    //   33/33/96/96 一套，这里把原生口径也当一个候选。
+    // Native preset from upstream RecognitionThresholds.cs (Tygem mode): black
+    // ratio 37, white ratio 30, white offset 112 (Tygem 80). Previously only the
+    // default 33/33/96/96 profile existed; try the native profile as a candidate.
     {
         SyncRecogParams np;
         np.blackPercent = 37;
@@ -1616,9 +1632,10 @@ static bool rescueReadBoard(const cv::Mat& crop, const GeoLike& g,
     return true;
 }
 
-// ★ 2026-10-19：整行/整列 15 格**同色**（且非空）在五子棋里不可能（连五就终局了）——
-//   出现就说明这条边线落在棋盘**外面**（截图的 UI 留白 / 桌面背景被当成第 15 条线），
-//   也就是「网格整体错位一格」。返回需要平移的方向（单位 = 一格）。
+// A full row or column of 15 same-coloured non-empty cells is impossible in
+// Gomoku (the game ends at five). It indicates that the line lies outside the
+// board (screenshot padding or desktop background mistaken for the 15th line),
+// i.e. the grid is offset by one cell. Return the shift direction in cells.
 static bool uniformEdgeShift(const cv::Mat& b, int& dx, int& dy) {
     const int n = b.rows;
     if (n < 5) return false;
@@ -1764,8 +1781,9 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
 
     cv::Mat crop;
     int cox = 0, coy = 0;
-    // ★ 2026-12-10：识图单帧先在原图上做一次「长线证据」校正（只整体平移，闸门 15%）。
-    //   需要可变副本；连线稳态（forceSync=false）完全不走这里。
+    // For single-frame recognition, first apply a long-line evidence correction on
+    // the original image (translation only, 15% gate). Needs a mutable copy; the
+    // steady-state link path (forceSync=false) does not run it.
     std::vector<double> xs(xL), ys(yL);
     if (forceSync && !livenessGate)
         refineGridByEvidence(masked, spacing, (int)xs.size(), xs, ys, nullptr);
@@ -1784,9 +1802,10 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
         chk.x_lines = g.x_lines;
         chk.y_lines = g.y_lines;
         double live = gridLiveness(crop, chk);
-        // ★★ 2026-10-13：闸门恢复桌面版助手（10-09）的 0.25 —— 10-12 那次优化把它放宽到
-        //   0.18，等于允许「几何已经不太对」的缓存几何继续产出落子坐标（错位棋子会漏读/误读）。
-        //   0.25 是旧口径：只要缓存网格在当前帧里活得不够好，就判 false → 上层全屏重定位。
+        // Restore the 0.25 gate (matching the 10-09 desktop assistant). A later change
+        // loosened it to 0.18, allowing stale cached geometry to keep producing move
+        // coordinates after the geometry had drifted. At 0.25 any cached grid that does
+        // not fit the current frame is rejected and the caller relocalises the screen.
         if (live < 0.25) {
             ScanResult r = notFound(offX, offY, 0, "locked-grid-dead");
             r.diag.set("liveness", Json::makeNum(live));
@@ -1807,10 +1826,12 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
     cv::Mat board, conf;
     Json diag;
 
-    // ★ 2026-10-19：识图单帧额外量一次「网格活得怎么样」（几何是否真的对上了线）。
-    //   旋转/透视/被 UI 遮挡的图，轴线采样会明显偏低 —— 这是把「几何对了但线没对上」
-    //   和「几何压根不对」区分开的唯一廉价信号。
-    //   注意：读子函数会**重建** diag，所以要先把值存局部变量，最后再写回 diag。
+    // For single-frame recognition, also measure grid liveness (whether the
+    // geometry actually matches the lines). Rotated, perspective or occluded
+    // images yield low axis-sampling scores, which is the cheapest signal to
+    // distinguish "geometry correct but lines misaligned" from "geometry wrong".
+    // The stone reader rebuilds diag, so save the value in a local and write it
+    // back to diag afterwards.
     double liveForce = -1.0;
     if (forceSync && !livenessGate) {
         Geometry chk;
@@ -1819,34 +1840,39 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
         liveForce = gridLiveness(crop, chk);
     }
 
-    // ★★ 2026-10-18 两级融合（用户口径：「初始先用我们的代码定位棋盘位置、自动选棋盘、识别棋盘，
-    //   这个做好之后，自动转换到人家的棋子识别层」）：
-    //
-    //   ① 第一级 = **我们**：全新定位（livenessGate=false，即本帧刚跑完 findBoardRects +
-    //      refineGrid）时读子仍走自制的 readStonesAdaptive —— 首次拿到的棋盘必须是自家标定过的，
-    //      不把两套判别器混在同一帧里。
-    //   ② 第二级 = **对方的**：几何来自宿主锁定（上一帧锁定）或 stab 复用（livenessGate=true）⇒
-    //      棋盘已经被我们定位并稳定住，这时自动切到 readStonesSync（逐格判定 + 变化识别）。
-    //      交接点是 scanSub 里 `stab.Adopt(...)`：全新定位成功那一帧写入 stab，下一帧就进复用分支。
-    //  ③ 兜底：同步层若把整盘判成同一色（swamped，即 suspect）视为不可信 —— 这一帧退回自制读子，
-    //      不让一次坏读数把整盘喂给引擎。
-    // ★ 2026-10-19：forceSync（识图单帧）同样走 sync —— 单帧没有「上一帧锁定几何」可等，若不放行
-    //   就永远只用自制读子，那 5 项识别阈值对识图就是死参数。
+    // Two-stage recognition pipeline:
+    //   Stage 1 (localisation): after a fresh findBoardRects + refineGrid pass
+    //     (livenessGate=false), read stones with our own readStonesAdaptive so the
+    //     newly located board is classified by one consistent reader.
+    //   Stage 2 (sync): once geometry is locked by the host or reused via stab
+    //     (livenessGate=true), automatically switch to readStonesSync (per-cell
+    //     classification with change detection). The handover point is
+    //     stab.Adopt(...) in scanSub: a successful fresh localisation seeds stab,
+    //     and the next frame takes the reuse branch.
+    //   Fallback: if the sync layer classifies the whole board as one colour
+    //     (swamped/suspect), treat the frame as untrusted and fall back to the
+    //     local reader for this frame instead of feeding a bad reading to the
+    //     engine.
+    // forceSync (single-frame image recognition) also uses sync: a single frame
+    // has no previous locked geometry to wait for, and without it the five
+    // recognition thresholds would never affect image recognition.
     const bool useSync = (sync != nullptr) && (livenessGate || forceSync);
-    // ★★ 2026-10-24（用户：「连线的识别参数调整失效了」）：
-    //   参考实现（lizzieyzy-next-readboard）里阈值就是**唯一判据**，没有任何兜底链；
-    //   我们之前加的「松阈值重判 / 判成同色退回自制读子 / 整盘读空退回自制读子 / 局部对比接管」
-    //   会把这些改动**静默改回去** —— 拖动滑条的结果与默认值一模一样，等于参数失效。
-    //   所以：5 项阈值只要有一项被用户改离默认值，就走**严格口径**（sync 的判定即最终结果）；
-    //   全部保持默认时才启用兜底链（默认值下这些兜底仍能救「换主题读不出来」的场景）。
+    // The reference implementation (lizzieyzy-next-readboard) uses the thresholds
+    // as the sole criterion without fallback chains. Earlier fallbacks here
+    // (loosened-threshold re-read, single-colour fallback, empty-board fallback,
+    // local-contrast takeover) silently overrode user changes and made slider
+    // adjustments behave like the defaults. Therefore, whenever any of the five
+    // thresholds differs from its default, run in strict mode: the sync result is
+    // final. Only with all defaults in effect are the fallbacks enabled.
     auto recogIsDefault = [](const SyncRecogParams& p) {
         return p.grayOffset == 50 && p.blackOffset == 96 && p.whiteOffset == 96 &&
                p.blackPercent == 33 && p.whitePercent == 33;
     };
     const bool recogStrict = sync != nullptr && !recogIsDefault(*sync);
     if (useSync) {
-        // ★ 2026-10-19：forceSync（识图单帧）允许「整盘读空 → 松阈值重判」，见 gbsync.cpp。
-        //   用户改过阈值时禁用（否则严格阈值读空会被自动放宽，参数看起来又失效了）。
+        // forceSync (single-frame recognition) allows an empty board to be re-read with
+        // loosened thresholds (see gbsync.cpp). Disabled when the user has changed any
+        // threshold; otherwise the strict threshold result would be silently relaxed.
         readStonesSync(crop, g, *sync, board, diag, /*allowRelax*/forceSync && !recogStrict);
         if (recogStrict) diag.set("recog_strict", Json::makeBool(true));
         bool swamped = (diag.find("suspect") && diag.find("suspect")->b);
@@ -1858,10 +1884,11 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
             return c;
         };
         const int cntSync = countStones(board);
-        // ★★ 2026-10-19（用户：「只识别了棋盘，常常不会自动识别棋子」）：
-        //   识图单帧读到「0 颗子」时，再让**自制读子**读一遍，谁读出的子多用谁。
-        //   松阈值重判（gbsync 里）解决「棋子比格子小」这一类；自制读子解决「阈值怎么调都
-        //   读不出来」的另一类。两条都只在 forceSync（识图单帧）触发，连线稳态不受影响。
+        // When single-frame recognition reads 0 stones, read once more with the local
+        // stone reader and keep whichever reading finds more stones. The loosened
+        // threshold path (in gbsync) covers small stones; the local reader covers cases
+        // where no threshold setting works. Both run only for forceSync, so steady-
+        // state link recognition is unaffected.
         const bool emptyFrame = (cntSync == 0);
         if (!recogStrict && (swamped || (emptyFrame && forceSync))) {
             cv::Mat boardA, confA;
@@ -1912,16 +1939,18 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
     }
     }
 
-    // ★★ 2026-10-19（用户：「识图不太智能，明明能识别却没识别出来，优化图片适应性」）：
-    //   第三层兜底 —— **局部对比读子**（readStonesLocal）。
-    //   走到这里的结果如果「明显不像一盘棋」（全空 / 只有一色 / 子数超 60% / 黑白差 > 6 /
-    //   suspect），就再让局部对比读一遍；只有它读得像样时才接管。
-    //   典型能救回来的场景：
-    //     · 深色主题盘：黑子只比底色暗一点，绝对阈值（≤96）判不出来 ⇒ 整盘只剩白子；
-    //     · 浅色木盘：空格底色本身就 ≥159，白子判定把**空盘**读成满盘白（W=200+）；
-    //     · 截图缩放/坐标边距导致黑白子占比都偏低。
-    //   只在识图单帧（forceSync）启用，连线稳态不受影响（每帧多跑一次采样不划算）。
-    //   ★ 2026-10-24：用户改过阈值时禁用（同 recogStrict 口径，参数即结论）。
+    // Third fallback: local-contrast stone reading (readStonesLocal). If the result
+    // so far looks unlike a real position (empty, single colour, >60% occupied,
+    // |B-W| > 6, or suspect), run the local reader and let it take over only if its
+    // reading looks sane. Typical recoverable cases:
+    //   - dark themes: black stones only slightly darker than the background, so
+    //     absolute thresholds (<=96) miss them and only white stones are read;
+    //   - light wood boards: empty cells have background >=159, so white detection
+    //     marks the empty board as full of white stones (W=200+);
+    //   - screenshots scaled or shifted so both colour ratios are low.
+    // Enabled only for single-frame recognition (forceSync); steady-state link
+    // recognition skips it for per-frame cost reasons. Disabled when the user has
+    // changed any threshold (same strict-mode rule as recogStrict).
     if (forceSync && !recogStrict) {
         int b0 = 0, w0 = 0;
         countBoard(board, b0, w0);
@@ -1956,10 +1985,10 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
             // were read - that was 23 of the 25 remaining failures.
             const bool parityBad = std::abs(b0 - w0) > 1;
             if (boardLooksBroken(b0, w0, size, susNow) || parityBad) {
-                // ★ 2026-12-09：CNN 仲裁只准**改进**奇偶不变量。
-                //   实测一张白底白子的题面（黑白本来只差 2 颗）被仲裁改掉 45 格、
-                //   整盘变成 43 黑 0 白 —— 越修越坏。这里先存一份，改完如果
-                //   |黑−白| 没有变小就整体回滚。
+                // CNN arbitration may only improve the alternation invariant. On a light
+                // problem diagram (|B-W| = 2), arbitration once changed 45 cells and produced
+                // 43 black / 0 white. Snapshot the reading first and roll back the whole change
+                // if |B-W| did not decrease.
                 const cv::Mat before = board.clone();
                 const int parity0 = std::abs(b0 - w0);
                 const int flips = refineStonesWithCnn(crop, g, board,
@@ -1967,8 +1996,9 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
                 if (flips > 0) {
                     int b2 = 0, w2 = 0;
                     countBoard(board, b2, w2);
-                    // ★ 2026-12-09：奇偶变好但棋子大面积消失，同样是读坏（实测 42 子 →
-                    //   8 子、|B-W| 从 18 降到 6 被当成「改进」）。子数塌陷过半直接回滚。
+                    // A better parity with most stones missing is still a bad reading (measured:
+                    // 42 stones -> 8 stones with |B-W| dropping from 18 to 6 counted as an
+                    // improvement). Roll back if more than half of the stones disappear.
                     const bool collapsed = (b0 + w0) > 8 && (b2 + w2) < (b0 + w0) * 6 / 10;
                     if (std::abs(b2 - w2) >= parity0 || collapsed) {
                         before.copyTo(board);
@@ -1988,10 +2018,12 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
         if (liveForce >= 0.0 && diag.type == Json::OBJ)
             diag.set("liveness", Json::makeNum(liveForce));
 
-        // ★★ 2026-10-19：网格错位一格的自愈（见 uniformEdgeShift 注释）。
-        //   截图里棋盘外面有留白/UI 时，第 15 条线经常被定到棋盘外 —— 表现为最外一行/列
-        //   整排同色（实测：一张 900px 的截图上整行 15 颗白子 = 把页面底色当成了棋子）。
-        //   把网格整体平移一格重读，只要平移后不再有「整行同色」就采用。
+        // Self-heal for a one-cell grid offset (see uniformEdgeShift). When screenshot
+        // padding or UI exists outside the board, the 15th line is often placed
+        // outside it, producing an outermost row/column of same-coloured cells
+        // (measured: a row of 15 white stones on a 900px screenshot was the page
+        // background). Shift the grid by one cell and re-read; adopt the shifted
+        // reading if no such uniform edge remains.
         if (sync) {
             int sdx = 0, sdy = 0;
             if (uniformEdgeShift(board, sdx, sdy)) {
@@ -2025,11 +2057,12 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
     res.multiBoard = multi;
     res.diag = diag;
 
-    // 棋子手数：居中灰度数字优先；读不全则按中心向外排（用户要求的识别顺序）。
-    // 先算序号：高置信数字会纠正被读错的棋子颜色，随后再用 board 生成黑白列表，
-    // 保证 moves 与 black/white 的颜色口径一致。
-    // ★ 2026-12-09 调试：GB_VISION_DUMP_OVERLAY=<png> 输出「网格 + 判定结果」叠加图，
-    //   识图调参时用来肉眼确认盘区定位与逐格颜色。
+    // Move numbers: prefer centred grayscale digits; when incomplete, fill by
+    // distance from the centre. Compute the sequence first: high-confidence digits
+    // correct misclassified stone colours, then derive the black/white lists from
+    // the board so moves and black/white use the same colour convention.
+    // Debug: GB_VISION_DUMP_OVERLAY=<png> writes an overlay of the grid and cell
+    // decisions for visual inspection of localisation and classification.
     if (const char* ovp = getenv("GB_VISION_DUMP_OVERLAY")) {
         cv::Mat vis = crop.clone();
         if (vis.type() == CV_8UC3) {
@@ -2053,15 +2086,17 @@ ScanResult finishWithGeometry(const cv::Mat& masked, int size,
             cv::imwrite(ovp, vis);
         }
     }
-    // ★★ 2026-12-09：识图单帧的质量兜底 —— 黑白不交替时动态搜一遍候选读数（见 rescueReadBoard）。
-    //   不依赖调用方是否传了 sync 阈值：没传就用默认 5 项，照样尝试（识图要质量）。
+    // Single-frame quality fallback: when colours do not alternate, dynamically
+    // search candidate readings (see rescueReadBoard). Uses the default five
+    // thresholds when the caller passes none, since image recognition prioritises
+    // quality.
     if (forceSync && !recogStrict) {
         static const SyncRecogParams kDefaultParams;
         rescueReadBoard(crop, g, sync ? *sync : kDefaultParams, board, diag);
     }
     if (!recogStrict) repairParity(board, crop, g, diag);
-    // ★ 2026-12-09 调试：GB_VISION_DUMP_CNN=<csv> 输出逐格棋子 CNN 的分类与置信度，
-    //   用来判断「颜色读错」到底是像素阈值问题还是 CNN 也分不出来。
+    // Debug: GB_VISION_DUMP_CNN=<csv> writes each cell's CNN class and confidence
+    // to diagnose whether colour errors come from pixel thresholds or the CNN.
     if (const char* cnnDump = getenv("GB_VISION_DUMP_CNN")) {
         if (gb::cnn::ready() && crop.type() == CV_8UC3) {
             FILE* fp = fopen(cnnDump, "w");
@@ -2128,19 +2163,21 @@ ScanResult scanSub(const cv::Mat& rgbIn, int size, const ScanHint& hint,
   cv::Mat masked = rgbIn.clone();
   maskExcluded(masked, exclude, (int)offX, (int)offY);
 
-  // ★ 2026-10-14（用户：「识别棋子前期非常快，随着游戏时间变长就变慢了，是不是管道堆积？」）
-  //   实测定位（真实运行日志 %TEMP%\GomokuTrainer.log + 管道基准 tools/_bench_pipe.cpp）：
-  //   不是管道堆积 —— 管道/shm/outbox 全部有界且平稳（300 连发中位 30~54ms 无增长）。
-  //   真凶是 **suspect 帧的重复全搜**：几何锁定/缓存命中时读子本只要 ~50-150ms，但读出
-  //   suspect（棋子越多越容易：贴边/遮挡/低置信）就会 ①2x 裁剪重读 ②stab 缓存重读
-  //   ③再跌落到 findBoardRects+refineGrid+第三次读 —— 同样的像素一遍遍搜，单 tick 从
-  //   ~0.3s 涨到 0.5-1s（p90 4.7s，叠加 auto 全屏重搜窗口最长 10.7s），正好是
-  //   「越往后越慢」。修法：几何还活着时，suspect 帧的**全区域重搜限流 1.2s 一次**，
-  //   窗口内直接把 suspect 结果交还宿主（页面本就有 suspectTip 处理，行为不变、只去掉
-  //   无谓的重复搜索）；liveness 判死（几何失效）不受限流，照常重定位。
-  //   （2026-10-14 11:19 曾按用户方案试过「锁定态 suspect 一律早退、不自动全搜」，
-  //    真机反馈反而更慢 —— 锁定几何一旦失真，suspect 垃圾局面每帧刷新导致页面/引擎
-  //    反复重算；已整体回退到本限流版，回退见 git-less 项目日志。）
+  // Per-frame cost grows as the game progresses. Profiling (real logs plus pipe
+  // benchmark) ruled out pipeline backlog: pipes, shared memory and the outbox
+  // are bounded and flat (300 sends at 30-54 ms median with no growth). The
+  // cause is repeated full searches on suspect frames: a locked/cached reading
+  // normally costs ~50-150 ms, but a suspect result triggers (1) 2x crop re-read,
+  // (2) stab cache re-read, and (3) findBoardRects + refineGrid + a third read.
+  // The same pixels are searched repeatedly, stretching a tick from ~0.3 s to
+  // 0.5-1 s (p90 4.7 s, up to 10.7 s with an auto full-screen re-search).
+  // Mitigation: while the geometry is still alive, throttle full-region
+  // re-searches for suspect frames to once per 1.2 s and return the suspect
+  // result within that window (the page already handles suspectTip). A dead
+  // liveness check is not throttled and relocalises normally. Returning every
+  // suspect frame early without a full search was tried and made real games
+  // slower because stale geometry kept producing bad boards; that was reverted
+  // in favour of this throttle.
   ScanResult suspectHold;
   bool haveSuspectHold = false;
 
@@ -2159,19 +2196,18 @@ ScanResult scanSub(const cv::Mat& rgbIn, int size, const ScanHint& hint,
   }
 
   static StabGeo stab;
-  // ★★ 2026-10-13（用户：「当前棋盘识别的准度较低」＋「自动框选棋盘的逻辑，学习桌面版本
-  //   助手的参数和算法」）：
-  //   10-12 21:10 那次「帧差复用」性能优化（280ms → 118ms）把**棋盘是否移动的判定整个
-  //   删掉了** —— 只剩 `stab.sp > 0` 就直接用上一帧的几何去读子，并且把 liveness 闸门
-  //   从 0.25 放宽到 0.18。后果：棋盘被拖动 / 窗口被缩放 / 页面滚动 / 换平台切换边框时，
-  //   仍然拿**过期的线位置**去读子 ⇒ 整盘错位，这就是「准度较低」。
-  //   桌面版助手（Desktop version/，10-09 那份）用的就是**带 boardWindowChanged 判定**的
-  //   老参数，所以这里按它的口径恢复：几何指纹变了（平均灰度差 > 2.2）⇒ 老老实实全屏重定位。
-  //   （一颗棋子只占窗口 ~0.2% 面积，指纹差约 0.3 ≪ 2.2，所以正常落子**不会**触发重扫，
-  //    复用的加速仍然保留；只有棋盘真的动了才重扫。）
-  // ★ 2026-10-18 修订：几何复用不再对 sync 关闭 —— sync 现在只替换「棋子判定」，
-  //   棋盘定位仍走自制逻辑，所以这条缓存几何复用对 sync 同样安全且必要（否则每帧都要
-  //   重新找盘，正是「算得快但不准/棋盘不方正」的来源）。
+  // Restore geometry-change detection: an earlier frame-difference optimisation
+  // (280 ms -> 118 ms) removed the board-moved check entirely, using the previous
+  // frame's geometry whenever stab.sp > 0 and relaxing the liveness gate from
+  // 0.25 to 0.18. Dragging or resizing the board, scrolling or switching
+  // platforms then reused stale line positions and misread the board. Restore the
+  // desktop assistant's fingerprint check: if the geometry fingerprint changes
+  // (mean grayscale difference > 2.2), relocalise the full screen. One stone
+  // covers ~0.2% of the window and changes the fingerprint by ~0.3, well below
+  // 2.2, so normal moves do not trigger a re-scan. Geometry reuse remains enabled
+  // for sync as well, since sync now replaces only stone classification while
+  // localisation stays local; disabling reuse there forced a fresh board search
+  // every frame and produced inaccurate, non-square boards.
   if (!probe && stab.has && (int)stab.xl.size() == size && (int)stab.yl.size() == size &&
       stab.sp > 0 && !boardWindowChanged(masked, stab.xl, stab.yl, stab.sp)) {
       long long readMs = 0;
@@ -2201,11 +2237,11 @@ ScanResult scanSub(const cv::Mat& rgbIn, int size, const ScanHint& hint,
       s_lastGeoFullRetry = nowMs;        // 窗口外：放行一次全搜并刷新时钟
   }
 
-  // ★★ 2026-10-18 修订（用户：「定位只走自制，禁用 sync 的 Hough 找盘」）：
-  //   连线识别维持混合口径 —— 棋盘定位一律走自制的 findBoardRects + refineGrid（方正、边框稳），
-  //   只有「棋子黑白判定」用同步算法的 syncCellInfo。同步工具的 locateBoardSync（HoughLinesP
-  //   独立求 gapV/gapH）**不再接入连线识别路径**：它会把已方正的网格改成非正方形，并让找盘
-  //   多跑一遍 Hough，正是「棋盘不是方的、识别还慢」的来源。函数本体保留（未接线），便于回退。
+  // Keep board localisation entirely local (findBoardRects + refineGrid) for
+  // link recognition and use only the sync stone classifier (syncCellInfo). The
+  // sync tool's locateBoardSync (HoughLinesP computing gapV/gapH independently)
+  // is no longer connected to the link path: it skewed square grids and added an
+  // extra Hough pass. The function is kept unwired for possible fallback.
   cv::Mat gray;
     cv::cvtColor(masked, gray, cv::COLOR_RGB2GRAY);
     if (perf) {
@@ -2225,13 +2261,14 @@ ScanResult scanSub(const cv::Mat& rgbIn, int size, const ScanHint& hint,
         }
     }
     const long long _t1 = perf ? (long long)(cv::getTickCount() * 1000 / cv::getTickFrequency()) : 0;
-    // ★★ 2026-10-19（用户：「识图不太智能，明明能识别却没识别出来，优化图片适应性」）：
-    //   找盘 / 定型从「只试第一个候选」升级为**阶梯重试**：
-    //     车道 1：原图灰度，topn=4 逐个 refine（以前只 refine 第 1 个候选，错一个整帧就废）
-    //     车道 2：3×3 高斯（压 JPEG 块效应 / 相机噪点）
-    //     车道 3：CLAHE 均衡（压不均匀光照 / 低对比）
-    //     车道 4：1.5× 放大（细线、棋盘在整张图里很小）
-    //   只有前面车道失败才往下走 —— 正常图仍是原来的耗时。
+    // Ladder retry for board finding/refinement instead of trying only the first
+    // candidate:
+    //   lane 1: original grayscale, topn=4 refined individually
+    //   lane 2: 3x3 Gaussian (JPEG block artefacts and camera noise)
+    //   lane 3: CLAHE equalisation (uneven lighting / low contrast)
+    //   lane 4: 1.5x upscale (thin lines, small boards)
+    // Later lanes run only if earlier ones fail, so normal images keep the original
+    // cost.
     bool haveGeo = false;
     RefineResult geo;
     int lane = 0;
@@ -2341,8 +2378,9 @@ ScanResult scanSub(const cv::Mat& rgbIn, int size, const ScanHint& hint,
     }
     double spacing = geo.spacing != 0 ? geo.spacing : cand.step;
     
-    // ★ 2026-10-18 修订：自制定位（findBoardRects + refineGrid）产出的正交几何 →
-    //   读子换成交互算法的 syncCellInfo（sync 非空时）。
+    // After local localisation (findBoardRects + refineGrid) produces orthogonal
+    // geometry, switch stone reading to the sync classifier (syncCellInfo) when
+    // sync data is available.
     ScanResult res = finishWithGeometry(masked, size, geo.xLines, geo.yLines,
                                         spacing, multi, offX, offY, &tReadMs, false, sync, forceSync);
     if (lane > 1 && res.diag.type == Json::OBJ) res.diag.set("lane", Json::makeInt(lane));
@@ -2368,8 +2406,9 @@ ScanResult scanOnce(const cv::Mat* rgbIn, int size, const ScanHint& hint,
     if (!rgb) {
         int ox = 0, oy = 0;
         CapSelect();
-        // ★ 2026-10-18：连线稳态每拍只读「已框定区域」，按 region 直接抓取即可，
-        //   不必整屏抓取后再裁（详见 captureScreenRect 注释）。越界/失败自动回退整屏。
+        // In steady-state link mode, capture only the locked region directly (see
+        // captureScreenRect); out-of-bounds or failed captures fall back to a full
+        // screen capture and crop.
         if (region && region->size() >= 4 && g_capMode == CapMode::GDI) {
             directRegion = captureScreenRect(
                 owned, ox, oy,

@@ -1066,9 +1066,10 @@ Json recognizeCore(const cv::Mat& img, const cv::Mat& gray, int size) {
     out.set("black", stonesJson(svc, 1));
     out.set("white", stonesJson(svc, 2));
 
-    // ★ 2026-12-09：这条自适应识图路径原来**完全不读手数** —— 同步定位失败退回这里
-    //   的几张题面截图因此只有黑白列表、moves 为空（识图等于没用）。几何本来就在手上
-    //   （xsI/ysI/step），直接复用同一套读子流程即可。
+    // This adaptive recognition path previously ignored move numbers, so problem
+    // screenshots that fell back here after sync localisation failed had only
+    // black/white lists and an empty moves array. Geometry (xsI/ysI/step) is
+    // already available; reuse the same stone-reading pipeline.
     {
         GeoLike g;
         g.size = size;

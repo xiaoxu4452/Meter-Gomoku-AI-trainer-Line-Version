@@ -33,10 +33,11 @@ function bgThinkStart() {
   if (!rep) return;
   var budget = aiTurnBudget();
   if (budget < BG_PONDER_MIN_MS) return;
-  // ★ 2026-12-11 (user: 等人时仪表盘评分偏向极端): rep 是「对手的预测应手」，必须摆**对手自己的
-  //   颜色**。旧代码摆的是 3-curColor() —— 那恰好是 AI 自己的颜色，等于让 AI 连走两步：引擎看到
-  //   本方白多一颗子，评估一路顶到 ±6000 的截断值，仪表盘在整段等人时间里灌满极端分。
-  //   摆上对手的子之后轮到 AI 走，所以这次提问的 side 就是 AI 这一方。
+  // rep is the opponent's predicted reply and must be placed with the opponent's
+  // colour. The old code used 3-curColor(), which is the AI's own colour: the
+  // engine then saw an extra stone for its own side and drove the dashboard
+  // evaluation to the +/-6000 clamp for the whole waiting period. Placing the
+  // opponent's stone makes it the AI's turn, so the request side is the AI.
   var human = curColor();
   var me = 3 - human;
   var b2 = G.board.map(function (row) { return row.slice(); });

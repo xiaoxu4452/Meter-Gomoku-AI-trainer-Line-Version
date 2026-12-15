@@ -65,9 +65,15 @@ static ICoreWebView2Controller* g_controller = nullptr;
 static ICoreWebView2Environment* g_env = nullptr;
 static std::atomic<bool> g_running{true};
 static std::atomic<int> g_wvFailKind{-1};
-
+// Sandbox downgrade flag. Some antivirus engines block the Chromium renderer
+// sandbox: the controller is created, the renderer exits immediately (kind=1)
+// and the page never loads; adding --no-sandbox restores PAGE READY at once.
+// Always start with the full sandbox and downgrade once only after repeated
+// failures exhaust the retry budget, recording the downgrade in the log.
 static std::atomic<bool> g_wvNoSandbox{false};
-
+// Deliberate rebuild steps (ladder step 2 rebuild / step 3 downgrade) bypass the
+// 3 s throttle in RecoverMainWebView; otherwise the follow-up step a few hundred
+// milliseconds later would be swallowed and the downgrade would never happen.
 static std::atomic<bool> g_wvRebuildUrgent{false};
 
 static HANDLE g_job = nullptr;
@@ -128,10 +134,10 @@ static void CreateSetWindow();
 
 #define GB_BRAND_NAME L"Meter Gomoku"
 #define GB_BRAND_ACCENT L"Meter"
-#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.57）"
+#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.58）"
 
 static const wchar_t* kRvcCls = L"GbCalcReviewChart";
-static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.57";
+static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.58";
 static HWND      g_rvcHwnd = nullptr;
 static ICoreWebView2* g_rvcWebview = nullptr;
 static ICoreWebView2Controller* g_rvcController = nullptr;
@@ -352,7 +358,8 @@ static void LogMsg(const std::string& s) {
   fclose(f);
 }
 
-
+// 工作线程可能在主窗关闭/重建 WebView 的同时投递消息。先原子取走并 AddRef，
+// 用完再 Release，避免 g_webview 被别的线程 Release 后出现 use-after-free。
 static ICoreWebView2* WebviewAcquire() {
   ICoreWebView2* p = reinterpret_cast<ICoreWebView2*>(
       InterlockedCompareExchangePointer(reinterpret_cast<PVOID*>(&g_webview), nullptr, nullptr));
@@ -1150,8 +1157,9 @@ static void DbWorkerLoop() {
       continue;
     }
 
-    // YixinBoard: yxdbtotxt / yxdbtolib / yxdbtsplit。引擎只认窄字符路径，
-    // 先写 ASCII 临时文件再 CopyFileW 回用户选中的真路径。
+    // YixinBoard: yxdbtotxt / yxdbtolib / yxdbtsplit. The engine accepts narrow-char
+    // paths only; write an ASCII temporary file and copy it to the user-selected
+    // path with CopyFileW.
     if (j.action == "exportTxt" || j.action == "exportTxtAll" ||
         j.action == "exportLib" || j.action == "split") {
       if (!proc.alive() || proc.target != target || proc.rule != j.rule) {
@@ -5582,15 +5590,13 @@ class ProcFailHandler : public Cb<ICoreWebView2ProcessFailedEventHandler> {
     }
     if (k == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE ||
         k == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
-      // ★ 重试预算：渲染进程连续崩溃时**绝不能无限重导航**。
-      // 2026-12-10 真机上出过一次：UDF 被另一份实例/残留进程独占，渲染进程一起来就被打死，
-      // 旧逻辑每 8 秒重导航一轮、连刷 6 分钟，用户只看到永久遮罩，日志也被刷爆（126 行 [boot]，
-      // 全是 navigation FAILED err=9），完全看不出病根。现在的阶梯是：
-      //   1~2 次：立即重来（瞬时抖动/GC 崩溃这种最常见，代价最低）
-      //   3 次  ：退避 1.2s 并升级为**全控制器重建**（换掉坏掉的浏览器进程，
-      //           而不是反复往同一棵已经死掉的树上挂）
-      //   4 次  ：最后再试一次
-      //   >5 次 ：停手，把原因写进日志，交给上层/用户，而不是继续刷屏
+      // Retry budget: never navigate endlessly after repeated render-process crashes.
+      // The ladder is:
+      //   1-2: reload immediately (transient crashes, lowest cost)
+      //   3  : back off 1.2 s and escalate to a full controller rebuild (replace the
+      //        failed browser process instead of hanging on a dead tree)
+      //   4  : one final attempt
+      //   >5 : stop, log the cause and hand control back instead of spamming logs
       const int n = ++fails_;
       char b[192];
       snprintf(b, sizeof(b), "[wv2] render process died (kind=%d) attempt %d/%d",
@@ -5951,8 +5957,9 @@ static void RecoverMainWebView() {
   if (kind < 0) return;
   static DWORD lastRecover = 0;
   DWORD now = GetTickCount();
-  // 刻意发起的那几步（第 2 步重建 / 第 3 步降级）要走 urgent 通道；节流只用来挡
-  // 「同一轮里反复 Recover」这种自动风暴 —— 现在 fails_ 计数已经把风暴堵死了。
+  // Intentionally triggered recovery steps (step 2 rebuild / step 3 downgrade)
+  // use the urgent path; throttling only suppresses repeated automatic Recover
+  // calls within one round, which fails_ already limits.
   const bool urgent = g_wvRebuildUrgent.exchange(false);
   if (!urgent && lastRecover && now - lastRecover < 3000) return;
   lastRecover = now;

@@ -2283,7 +2283,18 @@ function rvaJobEngineRule(rule) {
 function rvaJobCode(mv) {
   try { return movesToCode(mv) || ''; } catch (e) { return ''; }
 }
-function rvaJobKeyOf(mv, rule) { return rvaJobCode(mv) + '|' + (+rule || 0); }
+// The rule in a job key must be normalised to 0/1/2; it is the sole criterion
+// for identifying which job belongs to the current board. Some callers passed
+// a normalised value (rvaJobSpecFromCurrent) while others passed raw S.rule
+// (rvaJobForCurrent / rvaJobDisplayed with +S.rule||0, possibly 5/6/7/8 for
+// swap openings). The same position could produce two different keys, leaving
+// job.ui false at completion so the result was never committed and history was
+// not saved. Normalising here keeps every call site consistent.
+function rvaJobKeyOf(mv, rule) {
+  var r = +rule;
+  if (!(r === 0 || r === 1 || r === 2)) r = 0;
+  return rvaJobCode(mv) + '|' + r;
+}
 function rvaJobSameBoard(job, spec) {
   return !!(job && !job.discard && !job.stop && !job.finished && spec && job.key === spec.key);
 }
@@ -2411,7 +2422,17 @@ function rvaJobFinish(job) {
   job.stop = false;
   if (job.runStart) { job.anaMs = (+job.anaMs || 0) + (Date.now() - job.runStart); job.runStart = 0; }
   if (RVA_JOB === job) RVA_JOB = null;
-  var disp = !!job.ui && !job.discard;
+  // Completion must not rely only on job.ui: that is a one-time snapshot of
+  // whether this board was shown when the job started. Pasting new code,
+  // switching batch items, or inconsistent rule keys (fixed in rvaJobKeyOf)
+  // can make that snapshot diverge from the currently displayed board, leaving
+  // RVA.run set after the final move, RVA.lastCompleted unset and history never
+  // saved. Use a live key check as a fallback: commit whenever the job's board
+  // is the current board, regardless of where the analysis started. Background
+  // batch jobs (different boards) still use the batchMsg branch.
+  var curShown = false;
+  try { curShown = rvaJobDisplayed(job); } catch (eD) {}
+  var disp = !job.discard && (!!job.ui || curShown);
   job.ui = false;
   if (!job.discard) {
     try { rvaJobPersist(job, !!job.completed); } catch (e0) {}
@@ -3170,7 +3191,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.57';
+  document.title = 'Chart · Meter Gomoku 4.58';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -3201,7 +3222,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.57';
+  document.title = 'Chart · Meter Gomoku 4.58';
 
     document.body.innerHTML =
     '<div class="rvc-only"><div class="rvc-head">' +

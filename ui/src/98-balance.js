@@ -129,9 +129,7 @@ function balCommitCur() {
   BAL.cur = [];
 }
 
-// 平衡准度：现在搜索不再被 MAX_NODE 截断（见宿主 BuildAskCmds），配对随深度持续刷新，
-// 停止时用的就是最深一帧 —— 与屏幕上的标记一致（所见即所得），深度通常 28-32，
-// 高于参考包被 2.5M 节点截断时的 24-25。
+// Balance accuracy: the search is no longer capped by MAX_NODE (see host BuildAskCmds), so paired results keep updating as depth grows; stopping keeps the deepest frame, matching the marks on screen (typically depth 28-32 vs 24-25 when the reference bundle was capped at 2.5M nodes).
 function balKeepBest(pr, evn) {
   if (!pr || !pr.length) return;
   BAL.best = { pv: pr.slice(), depth: BAL.depth || 0, ev: (typeof evn === 'number') ? evn : null };
@@ -814,7 +812,7 @@ function boot() {
     if (S.paused) { S.paused = false; save(); refreshUI(); maybeAi(); return; }
     aiAssistOnce();
   };
-  // 移动棋谱时收起「AI 执子」面板：用户点的是导航键，不该留着一个挡棋的悬浮弹窗。
+  // Close the AI-side popup when navigating the game so it cannot cover the board while stepping.
   function navWithPopClose(fn) {
     return function () { closeAiSidePop(); return fn.apply(this, arguments); };
   }
@@ -1223,7 +1221,7 @@ function boot() {
     els.btn_aiside.onclick = function (e) {
       e.stopPropagation();
       if (els.aiSidePop) {
-        // 打开「AI 执子」只是展开面板，不代替用户选边：绝不自动打开 AI 执黑。
+        // Opening the "AI side" control only expands the panel; it never selects a side automatically.
         var open = els.aiSidePop.hidden;
         if (open) closeMovePops();
         els.aiSidePop.hidden = !open;
@@ -1530,7 +1528,7 @@ function boot() {
     }
         if (m.type === 'dbPicked') {
       if (!m.ok) return;
-      // 用户已确认文件：旧库的标注立刻作废；后续所有查询/回执都带新 gen。
+      // The user confirmed a file: invalidate old library annotations; all subsequent queries/replies carry the new gen.
       dbSessionBegin();
       tellHost({ engine: 1, op: 'db', id: Date.now() & 0x7fffffff,
         q: { action: m.action, path: m.path, name: m.name, coord: m.coord,

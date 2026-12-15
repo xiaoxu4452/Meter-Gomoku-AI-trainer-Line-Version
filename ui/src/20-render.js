@@ -288,7 +288,7 @@ function dbMarksReset(repaint) {
   try { if (typeof dbAnnotBtnSync === 'function') dbAnnotBtnSync(); } catch (eS) {}
   if (repaint) { try { paint(); } catch (eP) {} }
 }
-/* 用户确认了一个库动作（新建/打开/保存/清除）：旧会话立刻作废，旧标注马上消失。 */
+/* A confirmed database action (new/open/save/clear) invalidates the old session and clears old annotations immediately. */
 function dbSessionBegin() {
   DB_BOOK.gen = (DB_BOOK.gen + 1) | 0;
   DB_BOOK.active = false; DB_BOOK.path = ''; DB_BOOK.writable = false;
@@ -772,12 +772,19 @@ function paint() {
   }
 
   
-  var gpv = null, psd = curColor();
-  if (PV_HOVER && PV_RENDER.length) {
+  var gpv = null, psd = curColor(), ghot = -1;
+  // A hovered code carries the line it was hovering (PV_HOVER.line): the analysis refresh rewrites
+  // PV_RENDER every tick, and remapping the hover by coordinate used to drop the preview instantly.
+  // The whole route is previewed (gomocalc foreshadows the stones that follow), otherwise hovering
+  // the first code - which sits under the candidate badge - would draw a single, invisible stone.
+  var hline = (PV_HOVER && PV_HOVER.line && PV_HOVER.line.length) ? PV_HOVER.line : PV_RENDER;
+  if (PV_HOVER && hline.length) {
     var ghi = PV_HOVER.i | 0;
-    if (ghi >= 0 && ghi < PV_RENDER.length) {
-      gpv = PV_RENDER.slice(0, ghi + 1);
-      psd = (PV_SIDE === 1 || PV_SIDE === 2) ? PV_SIDE : curColor();
+    if (ghi >= 0 && ghi < hline.length) {
+      gpv = hline.slice(0);
+      ghot = ghi;
+      psd = (PV_HOVER.side === 1 || PV_HOVER.side === 2) ? PV_HOVER.side
+           : ((PV_SIDE === 1 || PV_SIDE === 2) ? PV_SIDE : curColor());
     }
   }
   if (!gpv && PV_PREVIEW && PV_PREVIEW.moves.length) {
@@ -792,15 +799,16 @@ function paint() {
       if (p[0] < 0 || p[1] < 0 || p[0] >= N || p[1] >= N) return;
       if (G.board[p[1]] && G.board[p[1]][p[0]]) return;
       var col = (i % 2 === 0) ? psd : 3 - psd;
+      var hot = (i === ghot);
       var cx = pad + p[0] * gap, cy = pad + p[1] * gap;
-      ctx.globalAlpha = (col === 1) ? 0.56 : 0.66;
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.globalAlpha = hot ? 0.92 : ((col === 1) ? 0.40 : 0.50);
+      ctx.beginPath(); ctx.arc(cx, cy, hot ? r : r * 0.9, 0, Math.PI * 2);
       ctx.fillStyle = (col === 1) ? css('--blk') : css('--wht'); ctx.fill();
       ctx.globalAlpha = 1;
       ctx.lineWidth = Math.max(1.2, gap * 0.045);
       ctx.strokeStyle = (col === 1) ? 'rgba(255,255,255,.42)' : 'rgba(70,58,35,.45)';
       ctx.stroke();
-      ctx.globalAlpha = 0.92;
+      ctx.globalAlpha = hot ? 1 : 0.80;
       ctx.fillStyle = (col === 1) ? '#f4f1e8' : '#2b261c';
       ctx.fillText(String(i + 1), cx, cy);
     });
@@ -993,7 +1001,13 @@ function paint() {
 }
 
 function aiDecorOn() { return !RV_MODE && !G.review && (!RVA_MODE || !!RVA.anaOpen) && S.anaData !== false; }
-function pvOverlayOn() { return aiDecorOn() && (RVA_MODE || (S.mode !== 'place' && S.mode !== 'endgame')); }
+// A route code that is hovered (or clicked) always previews its line: the main board boots in
+// place mode (a saved profile keeps S.mode = 'place'), which used to switch the overlay off and
+// made "hover a coordinate in 分析路线" look dead.
+function pvOverlayOn() {
+  return aiDecorOn() && (RVA_MODE || !!PV_HOVER || !!PV_PREVIEW ||
+                         (S.mode !== 'place' && S.mode !== 'endgame'));
+}
 
 // ---- analysis marks: thin ring + translucent fill, rank colour, win rate / score ----
 var LIVE_MARK_PAL = [
