@@ -2151,10 +2151,10 @@ body:not(.setwin) .card[data-id="setup"] .sec[data-sec="view"]{display:none}
 
 /* Trainer history & batch card: standard dock card shell, but it fills the available
    window height so the batch list adapts dynamically as the window resizes. */
-.card[data-id="hist"]:not([hidden]){height:calc(100vh - var(--appHdrH,40px) - 1px);
+.card[data-id="hist"]:not([hidden]):not(.collapsed){height:calc(100vh - var(--appHdrH,40px) - 1px);
   min-height:12rem; display:flex; flex-direction:column}
-body:not(.rva) .card[data-id="hist"]:not([hidden]){height:calc(100vh - var(--appHdrH,40px) - .9rem)}
-.card[data-id="hist"]>.card-b{flex:1 1 auto; min-height:0; display:flex; overflow:hidden}
+body:not(.rva) .card[data-id="hist"]:not([hidden]):not(.collapsed){height:calc(100vh - var(--appHdrH,40px) - .9rem)}
+.card[data-id="hist"]:not(.collapsed)>.card-b{flex:1 1 auto; min-height:0; display:flex; overflow:hidden}
 .rva-batchp.trn-hist{flex:1 1 auto; height:auto; min-height:0; max-height:none;
   margin:0; padding:0; border:0; border-radius:0; background:transparent; overflow:hidden}
 .trn-hist .bp-list{flex:1 1 auto; min-height:0; max-height:none}
