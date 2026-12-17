@@ -29,6 +29,8 @@ function liveAnaClear() {
   liveAnaStopJob();
   LIVE_AN.items = []; LIVE_AN.picked = [];
   LIVE_AN.key = ''; LIVE_AN.cid = ''; LIVE_AN.t0 = 0; LIVE_AN.depth = 0; LIVE_AN.frozen = false; LIVE_AN.lastUi = 0;
+  liveAnaResetVer(''); LIVE_AN_VER.drop = {};
+  liveAnaCandRangeWiden(false);
   liveDashClockStop();
   liveDashReset();
   paint();
@@ -100,20 +102,55 @@ function liveAnaToggle() {
 }
 
 
+// Continuation of a candidate without its own first move: two candidates that share it describe
+// the same route (the engine only re-orders its rank slots), so the later one is an extension.
+function liveAnaRouteKey(c) {
+  var ln = (c && c.line) ? c.line : null;
+  if (!ln || ln.length < 2) return '';
+  var out = [];
+  for (var i = 1; i < ln.length; i++) out.push(ln[i][0] + ',' + ln[i][1]);
+  return out.join(' ');
+}
+function liveAnaDropped(c) {
+  if (!LIVE_AN_VER || !LIVE_AN_VER.drop) return false;
+  return !!LIVE_AN_VER.drop[LIVE_AN_VER.key + '|' + c.x + ',' + c.y];
+}
 function liveAnaPick(cs, n, prev) {
-  var cap = Math.max(1, Math.min(8, Math.round(n || anaIp())));
-  var seen = {}, out = [];
+  var cap = Math.max(1, Math.min(81, Math.round(n || anaIp())));
+  var seen = {}, seenRoute = {}, out = [];
   function add(c) {
     if (!c || out.length >= cap) return;
     var k = c.x + ',' + c.y;
     if (seen[k]) return;
     if (G.board[c.y] && G.board[c.y][c.x]) return;
+    if (liveAnaDropped(c)) return;              // the verification pass proved this one dead
+    var rk = liveAnaRouteKey(c);
+    if (rk) {
+      if (seenRoute[rk]) { c.ext = true; return; }
+      seenRoute[rk] = 1;
+    }
     seen[k] = 1;
     out.push(c);
   }
   (cs || []).forEach(add);
   (prev || []).forEach(add);
   return out;
+}
+// Rank order: the verification pass owns it once it has run for this position, the engine's own
+// PV order holds before that, and extension points always sink to the bottom.
+function liveAnaOrderApply() {
+  var picked = LIVE_AN.picked;
+  if (!picked || picked.length < 2) return;
+  var ord = LIVE_AN_VER.order;
+  picked.sort(function (a, b) {
+    if (!!a.ext !== !!b.ext) return a.ext ? 1 : -1;
+    var ka = ord ? ord[a.x + ',' + a.y] : null;
+    var kb = ord ? ord[b.x + ',' + b.y] : null;
+    if (ka == null && kb == null) return 0;
+    if (ka == null) return 1;
+    if (kb == null) return -1;
+    return ka - kb;
+  });
 }
 function liveAnaStrength(c) {
   
@@ -137,6 +174,7 @@ function liveAnaApply(res) {
   cs.sort(function (a, b) { return liveAnaStrength(b) - liveAnaStrength(a); });
   LIVE_AN.items = cs;
   LIVE_AN.picked = liveAnaPick(cs, anaIp(), LIVE_AN.picked);
+  liveAnaOrderApply();
   setPvLine((LIVE_AN.picked[0] && LIVE_AN.picked[0].line) || [], liveAnaSide());
   
   rtSet(LIVE_AN.picked, liveAnaSide());
@@ -149,6 +187,12 @@ function liveAnaApply(res) {
   G.ana.marks = LIVE_AN.picked.map(function (c, i) {
     return { live: true, x: c.x, y: c.y, wr: c.wr, ev: c.ev, rank: i, depth: LIVE_AN.depth };
   });
+  // keep the point-count field equal to what is actually on the board (dedupe/limits can
+  // return fewer points than requested), unless the user is typing in it right now
+  try {
+    if (els.num_nbest && document.activeElement !== els.num_nbest)
+      els.num_nbest.value = String(G.ana.marks.length);
+  } catch (eNB) {}
   var now = Date.now();
   if (now - LIVE_AN.lastUi >= 620) {
     LIVE_AN.lastUi = now;
@@ -156,6 +200,7 @@ function liveAnaApply(res) {
     renderAna(T('liveAnaRun').replace('{d}', String(LIVE_AN.depth || 0)), true);
   }
   if (now - (LIVE_AN.lastPaint || 0) >= 260) { LIVE_AN.lastPaint = now; paint(); }
+  liveAnaMaybeVerify(cs);
 }
 function liveAnaRows() {
   G.ana.rows = (LIVE_AN.picked || []).map(function (c, i) {
@@ -180,7 +225,7 @@ function rtClear() {
   rtRender();
 }
 function rtSet(cands, side) {
-  var cap = Math.max(1, Math.min(8, anaIp()));
+  var cap = Math.max(1, Math.min(81, anaIp()));
   var rows = (cands || []).slice(0, cap).map(function (c) {
     var line = (c.line && c.line.length) ? c.line : [[c.x, c.y]];
     return {
@@ -563,6 +608,7 @@ function liveAnaStart() {
   if (!LIVE_AN.on) return;
       if (G.busy) { liveAnaScheduleRetry(220); return; }
   if (!liveAnaWanted()) return;
+  liveAnaCandRangeWiden(true);
   var gen = ++LIVE_AN.gen;
   liveAnaStopJob();
   var mvN = G.moves.length;
@@ -571,12 +617,13 @@ function liveAnaStart() {
   LIVE_AN.cid = cid;
   LIVE_AN.key = liveAnaKeyNow();
   LIVE_AN.mate = false;
+  LIVE_AN.startAt = Date.now();
   if (!LIVE_AN.t0) LIVE_AN.t0 = Date.now();
   G.ana.busy = true; G.ana.kind = 'live';
   renderAna(T('liveAnaRun').replace('{d}', String(LIVE_AN.depth || 0)), true);
   var ended = false;
   var h = LocalAI.live({
-    board: G.board, moveList: [], matchMs: 600000, turnMs: 3600000, timeUsedMs: 0,
+    board: G.board, moveList: [], matchMs: 600000, turnMs: nbestMs(3600000, anaIp()), timeUsedMs: 0,
     topN: anaIp(), rule: engineRule(), cid: cid, lane: 'main', side: side,
     liveId: LocalAI.nextLiveId(), tag: T('tagLiveAna'),
   }, function (res) {
@@ -597,14 +644,143 @@ function liveAnaStart() {
   if (!ended && gen === LIVE_AN.gen) LIVE_AN.handle = h;
   if (LIVE_AN.on) liveDashClockStart();
 }
+// Rapfi's candidate range caps the root move list: SQUARE3_LINE4 tops out around 40 points, so a
+// 81-point board only exists with FULL_BOARD. The wide multi-point lane widens the range for its
+// own run; every other lane gets the user's setting back through applyEngineConfig().
+var LIVE_AN_WIDE = false;
+function liveAnaCandRangeWiden(on) {
+  var want = !!on && anaIp() > 40;
+  if (!want && !LIVE_AN_WIDE) return;
+  LIVE_AN_WIDE = want;
+  if (!want) { try { applyEngineConfig(); } catch (e0) {} return; }
+  try {
+    var wMode = (S.weights === 'classic' || S.weights === 'nnue') ? S.weights : defaultWeightsMode();
+    LocalAI.config(S.cores, S.hashMB, wMode,
+                   { caution: 5, maxDepth: S.maxDepth || 0, maxNodes: S.maxNodes || 0,
+                     variant: S.variant || '' });
+  } catch (e1) {}
+}
 function liveAnaScheduleRetry(ms) {
   if (!LIVE_AN.on || !liveAnaWanted()) return;
+  if (LIVE_AN_VER.on) return;            // the verification pass has the engine right now
   if (LIVE_AN.timer) clearTimeout(LIVE_AN.timer);
   LIVE_AN.timer = setTimeout(function () { LIVE_AN.timer = 0; liveAnaStart(); }, ms || 350);
 }
 
+// ---- verification pass (二次校验) ----
+// Rapfi answers every root move from one multiPV search, and with N points each line is only
+// N-times shallower. A root slot can therefore keep a healthy number while its continuation is
+// already lost ("first move fine, line worse"). So the page plays the top K points on a copy of
+// the board and searches the reply for a few hundred ms: that second opinion sets the ranking,
+// and a point the check proves dead leaves the board instead of squatting in the top ranks.
+// K = min(N, 16) and a wall-clock cap keep the cost bounded (one engine lane, ~5 s worst case).
+var LIVE_AN_VER = { on: false, key: '', done: false, order: null, vals: null, drop: null, startAt: 0 };
+var LIVE_AN_VER_K = 16;
+var LIVE_AN_VER_CAP_MS = 6000;
+function liveAnaVerKey(side) { return boardFp() + ':' + side + ':' + anaIp(); }
+function liveAnaVerMs(N) { return N <= 8 ? 400 : (N <= 24 ? 300 : 220); }
+function liveAnaResetVer(key) {
+  LIVE_AN_VER.on = false;
+  LIVE_AN_VER.key = key;
+  LIVE_AN_VER.done = false;
+  LIVE_AN_VER.order = null;
+  LIVE_AN_VER.vals = null;
+}
+function liveAnaMaybeVerify(cs) {
+  if (LIVE_AN_VER.on || !LIVE_AN.on || G.busy) return;
+  var N = anaIp();
+  if (N < 2 || !cs || cs.length < 2) return;
+  var key = liveAnaVerKey(liveAnaSide());
+  if (LIVE_AN_VER.key === key && LIVE_AN_VER.done) return;
+  // let the first round of PVs settle: a check on half-filled slots would only re-rank noise
+  if (LIVE_AN.depth < 6 && Date.now() - (LIVE_AN.startAt || Date.now()) < 4000) return;
+  liveAnaVerify(cs, key);
+}
+async function liveAnaVerify(cs, key) {
+  var N = anaIp(), side = liveAnaSide();
+  var gen = LIVE_AN.gen, mvN = G.moves.length;
+  var list = cs.slice(0, Math.min(cs.length, N, LIVE_AN_VER_K));
+  if (list.length < 2) return;
+  if (!LIVE_AN_VER.drop) LIVE_AN_VER.drop = {};
+  liveAnaResetVer(key);
+  LIVE_AN_VER.on = true;
+  LIVE_AN_VER.startAt = Date.now();
+  var board0 = G.board.map(function (r) { return r.slice(); });
+  var ms = liveAnaVerMs(N), vals = {};
+  liveAnaStopJob();                        // one engine lane: the stream yields to the check
+  G.ana.busy = true; G.ana.kind = 'verify';
+  try {
+    for (var i = 0; i < list.length; i++) {
+      if (gen !== LIVE_AN.gen || !LIVE_AN.on || G.moves.length !== mvN) return;
+      if (Date.now() - LIVE_AN_VER.startAt > LIVE_AN_VER_CAP_MS) break;
+      var c = list[i];
+      var b = board0.map(function (r) { return r.slice(); });
+      b[c.y][c.x] = side;
+      var res = null;
+      try {
+        res = await LocalAI.analyze({
+          board: b, moveList: [], matchMs: 600000, turnMs: ms, timeUsedMs: 0, dyn: 0,
+          topN: 1, rule: engineRule(), cid: 'calc-ver-' + mvN + '-' + i,
+          lane: 'main', side: 3 - side, liveId: LocalAI.nextLiveId(),
+          tag: T('tagLiveAna'), exclusive: true, noPonder: true, noTick: true,
+        }, ms + 9000);
+      } catch (e) { res = null; }
+      var c0 = (res && res.candidates && res.candidates.length) ? res.candidates[0] : null;
+      var wr = (c0 && c0.wrKnown && typeof c0.winrate === 'number') ? (1 - c0.winrate) : null;
+      vals[c.x + ',' + c.y] = { wr: wr, ev: c0 ? fmtEval(c0.eval) : '',
+                                claimed: c.wr, depth: c0 ? (c0.depth || 0) : 0 };
+    }
+  } finally {
+    LIVE_AN_VER.on = false;
+    LIVE_AN_VER.vals = vals;
+    G.ana.busy = false; G.ana.kind = '';
+    if (LIVE_AN.on) LIVE_AN_VER.done = true;
+  }
+  if (gen !== LIVE_AN.gen || !LIVE_AN.on || G.moves.length !== mvN) { liveAnaScheduleRetry(150); return; }
+  liveAnaApplyVer(key, list, vals);
+  liveAnaScheduleRetry(150);
+}
+// Re-rank by the second opinion; a point the check proves dead is dropped from the set.
+function liveAnaApplyVer(key, list, vals) {
+  var side = liveAnaSide();
+  if (LIVE_AN.key !== liveAnaKeyNow()) return;
+  var order = {}, rest = [], i = 0;
+  list.forEach(function (c) {
+    var v = vals[c.x + ',' + c.y], k = c.x + ',' + c.y;
+    if (!v) return;
+    var claim = (typeof v.claimed === 'number') ? v.claimed : 0.5;
+    if (typeof v.wr === 'number') {
+      // "first move fine, continuation lost": the short search says this point is clearly
+      // worse than the engine claimed -> keep it off every top rank.
+      if (v.wr < claim - 0.35 || (v.wr < 0.05 && claim >= 0.35)) {
+        LIVE_AN_VER.drop[key + '|' + k] = 1;
+        c.ext = true;
+        return;
+      }
+      order[k] = (v.wr * 1000) | 0;
+    } else {
+      rest.push(k);
+    }
+  });
+  // dense 0..n ordering: verified first (best win rate), unverified engine order after them
+  var ks = Object.keys(order).sort(function (a, b) { return order[b] - order[a]; });
+  ks.forEach(function (k) { order[k] = i++; });
+  rest.forEach(function (k) { order[k] = i++; });
+  LIVE_AN_VER.order = order;
+  LIVE_AN.picked = liveAnaPick(LIVE_AN.items, anaIp(), LIVE_AN.picked);
+  liveAnaOrderApply();
+  setPvLine((LIVE_AN.picked[0] && LIVE_AN.picked[0].line) || [], side);
+  G.ana.marks = LIVE_AN.picked.map(function (c, idx) {
+    return { live: true, x: c.x, y: c.y, wr: c.wr, ev: c.ev, rank: idx, depth: LIVE_AN.depth };
+  });
+  liveAnaRows();
+  rtSet(LIVE_AN.picked, side);
+  paint();
+}
+
 function liveAnaFreeze() {
   LIVE_AN.on = false;
+  liveAnaCandRangeWiden(false);
   LIVE_AN.gen++;
   liveAnaStopJob();
   LIVE_AN.frozen = true;
@@ -629,6 +805,8 @@ function liveAnaTouch(restartMs) {
   liveAnaStopJob();
   LIVE_AN.items = []; LIVE_AN.picked = []; LIVE_AN.depth = 0;
   LIVE_AN.lastUi = 0; LIVE_AN.frozen = false; LIVE_AN.mate = false;
+  liveAnaResetVer('');              // ranks and drops belong to the position that was checked
+  LIVE_AN_VER.drop = {};
   PV_HOVER = null; PV_PREVIEW = null; setPvLine([]);
   liveAnaWipeMarks();
   if (LIVE_AN.on) {

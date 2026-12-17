@@ -1010,16 +1010,24 @@ function pvOverlayOn() {
 }
 
 // ---- analysis marks: thin ring + translucent fill, rank colour, win rate / score ----
-var LIVE_MARK_PAL = [
-  { fill: 'rgba(0,194,201,.34)',  ring: 'rgba(0,210,218,.98)' },
-  { fill: 'rgba(96,200,120,.30)', ring: 'rgba(110,214,134,.96)' },
-  { fill: 'rgba(196,216,86,.30)', ring: 'rgba(212,228,104,.96)' },
-  { fill: 'rgba(196,216,86,.20)', ring: 'rgba(212,228,104,.80)' },
-  { fill: 'rgba(196,216,86,.17)', ring: 'rgba(212,228,104,.70)' },
-  { fill: 'rgba(196,216,86,.15)', ring: 'rgba(212,228,104,.62)' },
-  { fill: 'rgba(196,216,86,.13)', ring: 'rgba(212,228,104,.55)' },
-  { fill: 'rgba(196,216,86,.11)', ring: 'rgba(212,228,104,.48)' },
+// Rank colour ramp, interpolated over however many points are on the board:
+// sky blue -> cyan green -> green -> yellow green -> kraft yellow -> orange -> orange red.
+var LIVE_PAL_STOPS = [
+  [0, 194, 201], [0, 206, 150], [60, 196, 92], [176, 212, 72],
+  [211, 188, 98], [242, 162, 52], [232, 88, 58]
 ];
+function liveMarkPal(rank, n) {
+  var last = LIVE_PAL_STOPS.length - 1;
+  var t = (n > 1) ? Math.max(0, Math.min(1, rank / (n - 1))) : 0;
+  var f = t * last, i = Math.min(last - 1, Math.floor(f)), u = f - i;
+  var a = LIVE_PAL_STOPS[i], b = LIVE_PAL_STOPS[i + 1];
+  var r = Math.round(a[0] + (b[0] - a[0]) * u);
+  var g = Math.round(a[1] + (b[1] - a[1]) * u);
+  var bl = Math.round(a[2] + (b[2] - a[2]) * u);
+  var fa = (0.34 - 0.23 * t).toFixed(3), ra = (0.98 - 0.50 * t).toFixed(3);
+  return { fill: 'rgba(' + r + ',' + g + ',' + bl + ',' + fa + ')',
+           ring: 'rgba(' + r + ',' + g + ',' + bl + ',' + ra + ')' };
+}
 function drawRingLabels(ctx, px, py, r, topTxt, botTxt, fsScale, fitF) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   var sc = fsScale || 1;
@@ -1046,20 +1054,108 @@ function drawRingLabels(ctx, px, py, r, topTxt, botTxt, fsScale, fitF) {
   ctx.fillStyle = '#ffffff'; ctx.fillText(botTxt, px, py + r * 0.34);
 }
 
+// The analysis point count goes up to 81, but the ring keeps the size it has always had:
+// shrinking with the point count made the win rate and score unreadable, and the user asked
+// for a constant ring size even when dozens of points share the board.
+function liveRingRadius(gap, n) {
+  return Math.max(9, gap * 0.47);
+}
+// Same measurement the inline analysis marks use (anaInlineMetrics), so the two ring families
+// shrink by one rule; the font ratio is the one the 8-point rings always had (win rate 0.66r /
+// score 0.52r). If the two lines cannot be read inside the ring, it keeps the score only.
+function liveRingPlan(ctx, r, topTxt, botTxt) {
+  var fam = '"Segoe UI",system-ui,sans-serif';
+  var mt = anaInlineMetrics(ctx, { badge: topTxt, label: botTxt }, r);
+  var rf = Math.max(6.6, Math.min(r * 0.66, mt.rf * 1.35));
+  var ef = Math.max(6.2, Math.min(r * 0.52, mt.ef * 1.15));
+  var capW = r * 1.62;
+  ctx.font = '700 ' + rf + 'px ' + fam;
+  while (rf > 5.8 && ctx.measureText(topTxt).width > capW) {
+    rf -= 0.4; ctx.font = '700 ' + rf + 'px ' + fam;
+  }
+  ctx.font = '600 ' + ef + 'px ' + fam;
+  while (ef > 5.6 && botTxt && ctx.measureText(botTxt).width > capW) {
+    ef -= 0.3; ctx.font = '600 ' + ef + 'px ' + fam;
+  }
+  var need = rf + ef * 1.10 + Math.max(1, r * 0.06);
+  return { two: !!botTxt && rf >= 6.0 && ef >= 5.8 && need <= r * 1.86, rf: rf, ef: ef };
+}
+// Rank tag: the same rounded badge the inline marks already use for multi-digit ranks,
+// pinned to the ring's upper-left corner in the ANA_PAL rank colour.
+function liveRankTag(ctx, px, py, r, txt, fill) {
+  var fam = '"Segoe UI",system-ui,sans-serif';
+  var fs = Math.max(7, r * 0.54);
+  ctx.font = '700 ' + fs + 'px ' + fam;
+  var tw = ctx.measureText(txt).width;
+  var h = Math.max(9.5, fs * 1.56);
+  var w = Math.max(h, tw + h * 0.62);
+  var cx = px - r * 0.98, cy = py - r * 0.98;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2);
+  else ctx.rect(cx - w / 2, cy - h / 2, w, h);
+  ctx.fillStyle = fill; ctx.fill();
+  // the rank badge keeps its shape but with a hairline outline (half the old thickness)
+  ctx.lineWidth = Math.max(0.55, h * 0.065);
+  ctx.strokeStyle = 'rgba(255,255,255,.94)'; ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = '700 ' + fs + 'px ' + fam;
+  ctx.fillText(txt, cx, cy + 0.5);
+}
 function drawLiveMarks(ctx, marks, pad, gap) {
-  marks.slice(0, 8).forEach(function (mk) {
+  var n = marks.length;
+  if (!n) return;
+  var fam = '"Segoe UI",system-ui,sans-serif';
+  var rBase = liveRingRadius(gap, n);
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  marks.forEach(function (mk) {
+    if (mk.x == null || mk.y == null || mk.x < 0 || mk.y < 0) return;
     var px = pad + mk.x * gap, py = pad + mk.y * gap;
-    var r = Math.max(9, gap * 0.47);
-    var best = (mk.rank === 0);
-    var pal = LIVE_MARK_PAL[Math.max(0, Math.min(LIVE_MARK_PAL.length - 1, mk.rank | 0))];
+    var rank = mk.rank | 0;
+    var r = rBase;
+    var best = (rank === 0);
+    var pal = liveMarkPal(rank, n);
     ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.fillStyle = pal.fill; ctx.fill();
-    ctx.lineWidth = best ? Math.max(2.2, gap * 0.072) : Math.max(1.1, gap * 0.038);
+    ctx.lineWidth = best ? Math.max(1.9, gap * 0.060) : Math.max(0.95, gap * 0.032);
     ctx.strokeStyle = pal.ring; ctx.stroke();
-    drawRingLabels(ctx, px, py, r,
-      Math.round((typeof mk.wr === 'number' ? mk.wr : 0.5) * 100) + '%',
-      String(mk.ev || ''));
+
+    var topTxt = Math.round((typeof mk.wr === 'number' ? mk.wr : 0.5) * 100) + '%';
+    var botTxt = (mk.ev == null) ? '' : String(mk.ev);
+    var plan = liveRingPlan(ctx, r, topTxt, botTxt);
+    if (plan.two) {
+      // win rate on top, score underneath - the same two-line ring the 8-point view always had,
+      // just measured against the smaller radius instead of a fixed cell size
+      var yT = py - r * 0.16, yB = py + r * 0.44;
+      ctx.font = '700 ' + plan.rf + 'px ' + fam;
+      ctx.lineWidth = Math.max(1.3, plan.rf * 0.24);
+      ctx.strokeStyle = 'rgba(0,0,0,.55)';
+      ctx.strokeText(topTxt, px, yT);
+      ctx.fillStyle = '#ffffff'; ctx.fillText(topTxt, px, yT);
+      ctx.font = '600 ' + plan.ef + 'px ' + fam;
+      ctx.lineWidth = Math.max(1.2, plan.ef * 0.24);
+      ctx.strokeText(botTxt, px, yB);
+      ctx.fillStyle = '#ffffff'; ctx.fillText(botTxt, px, yB);
+    } else {
+      var txt = botTxt || topTxt;
+      var fs = Math.max(7, r * 0.68);
+      ctx.font = '700 ' + fs + 'px ' + fam;
+      while (fs > 6.4 && ctx.measureText(txt).width > r * 1.50) {
+        fs -= 0.4;
+        ctx.font = '700 ' + fs + 'px ' + fam;
+      }
+      ctx.lineWidth = Math.max(1.6, fs * 0.26);
+      ctx.strokeStyle = 'rgba(0,0,0,.52)';
+      ctx.strokeText(txt, px, py + 0.5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(txt, px, py + 0.5);
+    }
+    var tag = String(rank + 1);
+    if (!plan.two) tag += ' ' + topTxt;        // no room for two lines: win rate rides on the tag
+    var tp = ANA_PAL[Math.max(0, Math.min(ANA_PAL.length - 1, anaTierOf(rank)))];
+    liveRankTag(ctx, px, py, r, tag, tp.badge);
   });
+  ctx.restore();
 }
 
 function drawOpenGuide(ctx, g, r) {

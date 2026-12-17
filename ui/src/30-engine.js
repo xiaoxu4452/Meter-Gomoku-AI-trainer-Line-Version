@@ -17,6 +17,16 @@ function engineRule() {
   return (r === 0 || r === 1 || r === 2 || r === 5) ? r : 0;
 }
 
+// 选点数越多，单条 PV 越浅（Rapfi 每轮对每条 PV 各做一次完整根搜索），
+// 因此按选点数放大一次性的思考预算：effMs = base * f(N)，f(N)=max(1, min(6, (N/8)^0.6))。
+// 保底不低于 base；上限不超过 matchMs（若 matchMs 比 base 还小则以 base 为准，绝不缩减）。
+function nbestMs(base, n) {
+  base = Math.max(200, Math.round(+base || 0));
+  var k = Math.max(1, Math.min(6, Math.pow(Math.max(1, +n || 1) / 8, 0.6)));
+  var cap = Math.max(base, Math.round(+((S && S.matchMs) || 0)));
+  return Math.max(base, Math.min(cap, Math.round(base * k)));
+}
+
 async function analyze(turnMs, topN, lane, side, tag, opt) {
 
   if (linkSessionOn()) return Promise.reject(new Error('link session: main analyze paused'));
@@ -30,11 +40,12 @@ async function analyze(turnMs, topN, lane, side, tag, opt) {
   if (liveWasOn && !(opt && opt.keepLive)) { try { liveAnaStopJob(); } catch (eLS) {} }
   var ply = G.moves.length;
   var effSide = (side === 1 || side === 2) ? side : curColor();
+  var effMs = nbestMs(turnMs, topN);
   try {
     var r = await LocalAI.analyze({
 
       board: (opt && opt.board) || G.board, moveList: [],
-      matchMs: 600000, turnMs: turnMs, timeUsedMs: 0,
+      matchMs: 600000, turnMs: effMs, timeUsedMs: 0,
       dyn: S.dynTime !== false ? 1 : 0,
       topN: topN, rule: engineRule(), cid: 'calc-' + ply + (lane ? '-' + lane : ''),
       lane: lane || 'main', side: (side === 1 || side === 2) ? side : 0,
@@ -44,7 +55,7 @@ async function analyze(turnMs, topN, lane, side, tag, opt) {
 
       urgent: (opt && opt.user) ? 'user' : !!(opt && opt.urgent),
       noPonder: (opt && opt.noPonder !== undefined) ? !!opt.noPonder : true,
-    }, Math.max(9000, turnMs + 9000));
+    }, Math.max(9000, effMs + 9000));
     if (r && r.candidates) r.candidates.forEach(function (c) { if (c) c.side = effSide; });
     if (G.engineOffline) { G.engineOffline = false; G.retryLeft = null; refreshUI(); }
     return r;
@@ -675,12 +686,12 @@ function applyGameState(o) {
       (o.mode === 'play' || o.mode === 'place' || o.mode === 'endgame')) S.mode = o.mode;
   var st = o.sett || {};
   var nb = Math.round(+st.nbest || 0);
-  if (nb >= 1 && nb <= 8) S.nbest = nb;
+  if (nb >= 1 && nb <= 81) S.nbest = nb;
   var tm = +st.turnMs || 0;
   if (tm >= 200 && tm <= 300000) S.turnMs = tm;
   GAME_TS = +o.ts || 0;
   try { if (els.sel_rule) els.sel_rule.value = String(S.rule); } catch (e) {}
-  try { if (els.num_nbest) els.num_nbest.value = String(anaIp()); } catch (e) {}
+  try { if (els.num_nbest) els.num_nbest.value = String((typeof LIVE_AN !== 'undefined' && LIVE_AN && LIVE_AN.on && G.ana.marks && G.ana.marks.length) ? G.ana.marks.length : anaIp()); } catch (e) {}
   try { if (els.num_turn) els.num_turn.value = turnSecs(); } catch (e) {}
   try { syncSideUI(); } catch (e) {}
   recomputeOver();
