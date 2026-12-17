@@ -159,6 +159,17 @@ struct SearchOptions
 
     /// MultiPV mode, normally set to 1
     uint16_t multiPV = 1;
+    /// Number of leading PV lines that keep the full iterative deepening when
+    /// multiPV is large. Lines after this prefix are searched only in the
+    /// shallow enumeration phase. 0 disables the split.
+    uint16_t multiPVDeep = 8;
+    /// Depth of the single shallow iteration that enumerates all requested
+    /// multiPV lines; deeper iterations keep only the leading block.
+    int multiPVWideDepth = 6;
+    /// Use the hierarchical schedule for wide multiPV requests. Analysis asks
+    /// (YXNBEST/YXTURN with pv>0) keep it on; YXSEARCHDEFEND turns it off so
+    /// every scanned point keeps deepening like the reference scan.
+    bool multiPVHierarchical = true;
     /// Playing strength control (0~100, 100 for maximum strength level)
     uint16_t strengthLevel = 100;
     /// Balance mode (default is BALANCE_NONE)

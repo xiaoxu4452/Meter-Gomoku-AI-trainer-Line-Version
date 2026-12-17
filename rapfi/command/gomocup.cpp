@@ -113,12 +113,14 @@ void think(Board                             &board,
            uint16_t                           multiPV     = 1,
            Search::SearchOptions::BalanceMode balanceMode = Search::SearchOptions::BALANCE_NONE,
            bool                               swapable    = false,
-           bool                               disableOpeningQuery = false)
+           bool                               disableOpeningQuery = false,
+           bool                               hierarchicalMultiPV = true)
 {
-    options.multiPV             = multiPV;
-    options.balanceMode         = balanceMode;
-    options.swapable            = swapable;
-    options.disableOpeningQuery = disableOpeningQuery;
+    options.multiPV              = multiPV;
+    options.balanceMode          = balanceMode;
+    options.swapable             = swapable;
+    options.disableOpeningQuery  = disableOpeningQuery;
+    options.multiPVHierarchical  = hierarchicalMultiPV;
 
     // If threads are pondering, stop them now and wait for them to finish.
     // This must precede the config reload below: loadConfig quiesces the
@@ -326,6 +328,14 @@ void getOption()
     }
     else if (token == "VCT_RECON_NODES") {
         std::cin >> options.vctReconNodes;
+    }
+    else if (token == "MULTI_PV_DEEP") {
+        std::cin >> val;
+        options.multiPVDeep = static_cast<uint16_t>(std::clamp<int>(int(val), 0, 256));
+    }
+    else if (token == "MULTI_PV_WIDE_DEPTH") {
+        std::cin >> val;
+        options.multiPVWideDepth = std::clamp<int>(int(val), 1, 32);
     }
     else if (token == "SHOW_DETAIL") {
         std::cin >> val;
@@ -601,9 +611,10 @@ void turnMultiPV()
     options.balanceMode = Search::SearchOptions::BALANCE_NONE;
     board->move(options.rule, *pos);
     if (pv <= 0)
-        think(*board, std::max<uint16_t>(board->movesLeft(), 1));
+        think(*board, std::max<uint16_t>(board->movesLeft(), 1),
+              Search::SearchOptions::BALANCE_NONE, false, false, false);
     else
-        think(*board, std::max<uint16_t>(std::min(pv, 64), 1));
+        think(*board, std::min<uint16_t>(std::max(pv, 1), std::max<uint16_t>(board->movesLeft(), 1)));
 }
 
 void getPosition(bool startThink)
@@ -774,7 +785,10 @@ void balance(Search::SearchOptions::BalanceMode mode)
 void searchDefend()
 {
     options.multiPV = board->movesLeft();
-    think(*board, std::max<uint16_t>(options.multiPV, 1));
+    // The defend scan deepens every point (reference behaviour): keep the
+    // classical full multiPV path instead of the wide-snapshot analysis split.
+    think(*board, std::max<uint16_t>(options.multiPV, 1),
+          Search::SearchOptions::BALANCE_NONE, false, false, false);
 }
 
 /// VCT / VCF threat-space reconnaissance for the current position.
