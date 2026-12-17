@@ -446,7 +446,8 @@
           <span class="hint" id="candRangeHint"></span>
         </div>
         <div class="row"><label id="t_multiPv">分析点数</label>
-          <select id="sel_multiPv"></select>
+          <input id="sel_multiPv" class="num-in" type="number" min="1" max="81" step="1"
+                 inputmode="numeric">
           <span class="hint" id="multiPvHint"></span>
         </div>
 
@@ -531,7 +532,7 @@
 
 
         <div class="row nbestRow"><label id="t_nbest">分析点数</label>
-          <input id="num_nbest" type="number" min="1" max="8" step="1" value="3">
+          <input id="num_nbest" type="number" min="1" max="81" step="1" value="3">
         </div>
       </div>
     </section>

@@ -470,7 +470,7 @@ function wireAnalysis() {
     toast(T('anBalnSet').replace('{n}', String(n)));
   };
   els.num_nbest.onchange = function () {
-    S.nbest = Math.max(1, Math.min(8, Math.round(+els.num_nbest.value || 3)));
+    S.nbest = Math.max(1, Math.min(81, Math.round(+els.num_nbest.value || 3)));
     els.num_nbest.value = String(S.nbest);
     if (els.sel_multiPv) els.sel_multiPv.value = String(S.nbest);
     save();
@@ -684,15 +684,9 @@ function buildSelects() {
   }
   if (els.multiPvHint) els.multiPvHint.textContent = T('multiPvHint');
   if (!migFlag('multiPv3') && (S.nbest === undefined || S.nbest === 4)) { S.nbest = 3; save(); }
-  var mpNow = Math.max(1, Math.min(8, Math.round(+S.nbest || 3)));
+  var mpNow = Math.max(1, Math.min(81, Math.round(+S.nbest || 3)));
   S.nbest = mpNow;
-  if (els.sel_multiPv) {
-    var mpOpts = [];
-    for (var mi = 1; mi <= 8; mi++) {
-      mpOpts.push('<option value="' + mi + '"' + (mi === mpNow ? ' selected' : '') + '>' + mi + T('multiPvUnit') + '</option>');
-    }
-    els.sel_multiPv.innerHTML = mpOpts.join('');
-  }
+  if (els.sel_multiPv) els.sel_multiPv.value = String(mpNow);
   var MD_OPTS = [0, 24, 32, 40, 48, 56, 64, 72, 88, 100];
   var mdNow = S.maxDepth;
   if (!(mdNow === 0 || (mdNow >= 4 && mdNow <= 128))) mdNow = 100;
@@ -1289,7 +1283,7 @@ function boot() {
     S.candRange = +els.sel_candRange.value; save(); applyEngineConfig();
   };
   if (els.sel_multiPv) els.sel_multiPv.onchange = function () {
-    S.nbest = Math.max(1, Math.min(8, Math.round(+els.sel_multiPv.value || 3)));
+    S.nbest = Math.max(1, Math.min(81, Math.round(+els.sel_multiPv.value || 3)));
     els.sel_multiPv.value = String(S.nbest);
     if (els.num_nbest) els.num_nbest.value = String(S.nbest);
     save();

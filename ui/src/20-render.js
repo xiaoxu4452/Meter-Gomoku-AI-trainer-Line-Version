@@ -1084,11 +1084,11 @@ function liveRingPlan(ctx, r, topTxt, botTxt) {
 // pinned to the ring's upper-left corner in the ANA_PAL rank colour.
 function liveRankTag(ctx, px, py, r, txt, fill) {
   var fam = '"Segoe UI",system-ui,sans-serif';
-  var fs = Math.max(7, r * 0.54);
+  var fs = Math.max(6, r * 0.44);
   ctx.font = '700 ' + fs + 'px ' + fam;
   var tw = ctx.measureText(txt).width;
-  var h = Math.max(9.5, fs * 1.56);
-  var w = Math.max(h, tw + h * 0.62);
+  var h = Math.max(8, fs * 1.42);
+  var w = Math.max(h, tw + h * 0.5);
   var cx = px - r * 0.98, cy = py - r * 0.98;
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2);

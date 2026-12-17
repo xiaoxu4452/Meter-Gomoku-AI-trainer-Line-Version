@@ -452,6 +452,24 @@ void ABSearcher::search(SearchThread &th)
     // Limit multiPV to the size of root moves
     sd.multiPv = std::min<uint32_t>(sd.multiPv, th.rootMoves.size());
 
+    // Hierarchical multi-PV: when a wide root list is requested, enumerate every
+    // line at a single shallow depth, then keep deepening only the leading block.
+    // Every line is still a full root search; the tail keeps its shallow score/PV
+    // instead of being re-searched at deep iterations, so the top lines keep the
+    // depth they would have had with a narrow multi-PV.
+    const uint32_t requestedMultiPv = sd.multiPv;
+    uint32_t       deepMultiPv     = 0;
+    int            wideDepth       = 0;
+    bool           wideDone        = false;
+    if (options.multiPVHierarchical && !rmp.enabled()
+        && options.balanceMode == SearchOptions::BALANCE_NONE
+        && options.multiPVDeep > 0 && requestedMultiPv > options.multiPVDeep) {
+        deepMultiPv = std::min<uint32_t>(options.multiPVDeep, requestedMultiPv);
+        // Keep the wide snapshot reachable even when maxDepth is pinned below it
+        // (fixed-depth analysis must still return more than the leading block).
+        wideDepth   = std::min<int>(std::max<int>(options.multiPVWideDepth, startDepth), maxDepth);
+    }
+
     for (sd.rootDepth = startDepth; sd.rootDepth <= maxDepth && !th.engine.isTerminating();
          sd.rootDepth = pickNextDepth(th.engine, th.id, sd.rootDepth)) {
         // Sync modifications in database client to database storage
@@ -485,6 +503,22 @@ void ABSearcher::search(SearchThread &th)
             notifyRootSplitPhaseOver();
         }
 #endif
+
+        // Only one shallow iteration enumerates the whole root list; every other
+        // iteration searches the leading block. On a tight clock (first eighth of
+        // the budget already used) take the wide snapshot right away so the top
+        // lines still get the depth they would have had at 8 PVs.
+        if (deepMultiPv) {
+            bool wideIteration = false;
+            if (!wideDone) {
+                bool tight = options.timeLimit && ctx.timectl.maximum() > 0
+                             && ctx.timectl.elapsed() * 8 >= ctx.timectl.maximum();
+                wideIteration = static_cast<int>(sd.rootDepth) >= wideDepth || tight;
+                if (wideIteration)
+                    wideDone = true;
+            }
+            sd.multiPv = wideIteration ? requestedMultiPv : deepMultiPv;
+        }
 
         // MultiPV loop. We perform a full root search for each PV line
 #ifdef GB_YBWC_ROOT
@@ -604,6 +638,8 @@ void ABSearcher::search(SearchThread &th)
 
     if (!mainThread)
         return;
+
+    sd.multiPv = requestedMultiPv;
 
     // Save time adjustment information for next search
     previousBestValue     = bestValue;

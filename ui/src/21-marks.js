@@ -122,7 +122,7 @@ var LocalAI = (function () {
       q.mode = (b.mode === 'two') ? 'two' : 'one';
       q.bias = b.bias | 0;
     } else {
-                  q.topN = Math.max(1, Math.min(24, b.topN | 0));
+                  q.topN = Math.max(1, Math.min(81, b.topN | 0));
       q.pondering = !b.noPonder;
       if (b.scan) q.mode = 3;
       // VCT (4) / VCF-only (5) reconnaissance: depth = attacker moves, nodes = threat-node cap.

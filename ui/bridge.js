@@ -531,7 +531,7 @@ function LT(k) { var d = LBAL[S.lang === 'en' ? 'en' : 'zh'] || LBAL.zh; return 
           q.mode = (b.mode === 'two') ? 'two' : 'one';
           q.bias = b.bias | 0;
         } else {
-          q.topN = Math.max(1, Math.min(8, b.topN | 0));
+          q.topN = Math.max(1, Math.min(81, b.topN | 0));
           q.pondering = !b.noPonder;
         }
         return { id: ++seq, timer: null, resolve: resolve, onTick: b.onTick, op: op || 'ask',

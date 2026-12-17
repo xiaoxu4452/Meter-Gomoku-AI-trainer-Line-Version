@@ -1284,9 +1284,22 @@ static void SortSearchedPrefix(ParseState& st, int upto) {
 // (The uncommitted round is still emitting ranks; its DEPTH has been reported but candidates are incomplete -
 static void CommitRound(ParseState& st) {
   if (st.pend.empty()) return;
+  // Hierarchical multi-PV: the engine enumerates every requested root candidate in
+  // the shallow wide round, then deepens only the leading block so later rounds
+  // report a smaller NUMPV. Keep the tail from the wider round behind the fresh
+  // deep prefix instead of dropping those points from the table.
+  bool keptTail = false;
+  if (st.sortPv && st.numPv > 0 && st.pendNumPv > 0 && st.pendNumPv < st.numPv
+      && st.cands.size() == (size_t)st.numPv) {
+    st.pend.resize((size_t)st.numPv);
+    for (int i = st.pendNumPv; i < st.numPv; ++i)
+      if (st.pend[(size_t)i].x < 0 && st.cands[(size_t)i].x >= 0)
+        st.pend[(size_t)i] = st.cands[(size_t)i];
+    keptTail = true;
+  }
   st.cands.swap(st.pend);
   st.pend.clear();
-  st.numPv = st.pendNumPv;
+  st.numPv = keptTail ? (int)st.cands.size() : st.pendNumPv;
   // showing it would offset depth by one round - the 'completed' value in official `MESSAGE Depth <done>-<current>` uses this convention.)
   // The engine just re-sorted the searched prefix right after this PV (see SortSearchedPrefix).
   // Normal asks / scans follow it; balance PVs are not root candidates and are not sorted.
@@ -1636,7 +1649,10 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // silently truncated to YXNBEST 8, so the played move often fell outside the candidate list and had to be inferred from the next position,
   // subtracting two different searches => jittery loss estimates and unstable grades. The cap is now 24 (Rapfi trims again by
   // rootMoves.size() internally), so the review gets the full root candidate list.
-  int topN = req.topN < 1 ? 1 : (req.topN > 24 ? 24 : req.topN);
+  // ★ 2026-12-17: the analysis panel may now ask for up to 81 points (the whole 9x9 first-move box / full root list),
+  // so the cap follows the UI: 81. Rapfi still trims to rootMoves.size() internally (search/ab/search.cpp:451), so a
+  // narrow position simply returns fewer rows.
+  int topN = req.topN < 1 ? 1 : (req.topN > 81 ? 81 : req.topN);
   // Live analysis (multi-PV or the defend scan) tells the engine not to advance its board
   // when a search is stopped: the board then equals the asked position, so the next position
   // of the same analysis can be sent as YXTURN x,y <pv> (one stone forward, history + TT kept).

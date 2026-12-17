@@ -4,6 +4,30 @@ function anaLiveRun(kind, topN, tagKey) {
   var side = curColor(), t0 = Date.now(), lastUi = 0, lastPaint = 0;
   var ended = false;
   var lastSeen = Date.now(), wdRetries = 0, wd = null;
+  // Multi-point lane: the engine deepens the leading 8 PVs and only enumerates
+  // the tail up to a shallow depth. Remember that tail snapshot for this position
+  // so each later top-8 update is displayed as top-8 deep followed by shallow tail.
+  var tail = { key: '', list: [] };
+  var tailKey = function () { return mvN + ':' + topN + ':' + boardFp() + ':' + side; };
+  function mergeTail(cs) {
+    if (topN <= 8) return cs;
+    var k = tailKey();
+    if (cs.length > 8) {
+      tail.key = k;
+      tail.list = cs.slice(8);
+      return cs;
+    }
+    if (tail.key !== k || !tail.list.length) return cs;
+    var out = [], seen = {};
+    cs.slice(0, 8).forEach(function (c) { seen[c.x + ',' + c.y] = 1; out.push(c); });
+    for (var i = 0; i < tail.list.length && out.length < topN; i++) {
+      var c = tail.list[i], kk = c.x + ',' + c.y;
+      if (seen[kk]) continue;
+      seen[kk] = 1;
+      out.push(c);
+    }
+    return out;
+  }
   var h = LocalAI.live({
     board: G.board, moveList: [], matchMs: 600000, turnMs: 3600000, timeUsedMs: 0,
     topN: topN, rule: engineRule(), cid: 'calc-' + kind + '-' + mvN, lane: 'main', side: side,
@@ -15,6 +39,7 @@ function anaLiveRun(kind, topN, tagKey) {
       return c && c.x >= 0 && c.y >= 0 && !(G.board[c.y] && G.board[c.y][c.x]);
     });
     if (!cs.length) return;
+    cs = mergeTail(cs);
     var depth = (res && res.depth) || cs[0].depth || 0;
     if (kind === 'calc') {
       var c0 = cs[0];
@@ -96,7 +121,7 @@ function anaGuard(minStones) {
   if (G.moves.length < (minStones || 0)) { renderAna(T('anEmpty')); return false; }
   return true;
 }
-function anaIp() { return Math.max(1, Math.min(8, Math.round(+S.nbest || 3))); }
+function anaIp() { return Math.max(1, Math.min(81, Math.round(+S.nbest || 3))); }
 
 async function anaCalc() {
   if (!anaGuard(0)) return;
@@ -360,6 +385,6 @@ function drawDefendMarks(ctx, cells, pad, gap) {
 
 var LIVE_AN = {
   on: false, gen: 0, handle: null, items: [], picked: [], depth: 0,
-  timer: 0, key: '', cid: '', t0: 0, frozen: false, lastUi: 0,
+  timer: 0, key: '', cid: '', t0: 0, frozen: false, lastUi: 0, startAt: 0,
 };
 

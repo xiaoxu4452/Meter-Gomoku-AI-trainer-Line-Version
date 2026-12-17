@@ -1708,6 +1708,8 @@ html[lang="en"] body.linkOn #hdr .brand::after{ content:'· Linking'; }
 .num-in:focus{border-color:var(--accent)}
 .num-in::-webkit-outer-spin-button,.num-in::-webkit-inner-spin-button{-webkit-appearance:none; margin:0}
 .num-in{-moz-appearance:textfield}
+#sel_multiPv{width:4.4rem; text-align:center; -moz-appearance:auto}
+#sel_multiPv::-webkit-outer-spin-button,#sel_multiPv::-webkit-inner-spin-button{-webkit-appearance:auto; margin:0}
 
 .duo{display:flex; align-items:center; gap:.3rem; flex:1 1 100%; min-width:0}
 .duo select{flex:1.618 1 0; min-width:0}

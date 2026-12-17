@@ -372,14 +372,7 @@ function applyLang() {
     if (els.inp_maxNodes) { els.inp_maxNodes.placeholder = d.phNone || ''; els.inp_maxNodes.title = d.phNodes || ''; }
     if (els.sel_maxDepth) els.sel_maxDepth.title = d.phDepth || '';
     if (els.sel_maxNodes) els.sel_maxNodes.title = d.phNodes || '';
-    if (els.sel_multiPv) {
-      var mpSel = Math.max(1, Math.min(8, Math.round(+S.nbest || 1)));
-      var mpHtml = [];
-      for (var mi = 1; mi <= 8; mi++) {
-        mpHtml.push('<option value="' + mi + '"' + (mi === mpSel ? ' selected' : '') + '>' + mi + (d.multiPvUnit || '') + '</option>');
-      }
-      els.sel_multiPv.innerHTML = mpHtml.join('');
-    }
+    if (els.sel_multiPv) els.sel_multiPv.value = String(Math.max(1, Math.min(81, Math.round(+S.nbest || 1))));
     cpSyncSegs();
     applyCardVis();
     if (!G.ana.busy && !G.ana.rows.length) renderAna(d.anIdle, true);
