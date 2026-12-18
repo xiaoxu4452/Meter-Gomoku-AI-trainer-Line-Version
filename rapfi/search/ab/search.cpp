@@ -348,18 +348,34 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
         vctLimits.maxDepth = std::max(2, opts.vctReconDepth);
         vctLimits.maxNodes = opts.vctReconNodes;
 
-        VCT::Result vctResult = VCT::solve(*th.board, opts.rule.rule, vctLimits);
-        if (vctResult.win && !vctResult.line.empty()) {
-            std::vector<Pos> pv  = vctResult.line;
-            Pos              best = pv.front();
-            ctx.bestMove     = best;
-            ctx.resultAction = ActionType::Move;
-            ctx.printer.printBestmoveWithoutSearch(th,
-                                                   best,
-                                                   mate_in(int(pv.size())),
-                                                   vctResult.depth,
-                                                   &pv);
-            return nullptr;
+        // Never let root reconnaissance consume the turn: under a finite clock cap it
+        // to a small slice of the remaining budget and skip it when there is not enough
+        // time left for a real search afterwards. Without this, a no-win lookup can
+        // exhaust the whole budget and the following search stops at depth 0.
+        bool   allowVct = true;
+        Time   vctMs    = 250;
+        if (opts.timeLimit && ctx.timectl.maximum() > 0) {
+            const Time left = std::max<Time>(0, ctx.timectl.maximum() - ctx.timectl.elapsed());
+            if (left < 200)
+                allowVct = false;
+            else
+                vctMs = std::min<Time>(left / 4, 250);
+        }
+        if (allowVct) {
+            vctLimits.timeLimit = vctMs;
+            VCT::Result vctResult = VCT::solve(*th.board, opts.rule.rule, vctLimits);
+            if (vctResult.win && !vctResult.line.empty()) {
+                std::vector<Pos> pv  = vctResult.line;
+                Pos              best = pv.front();
+                ctx.bestMove     = best;
+                ctx.resultAction = ActionType::Move;
+                ctx.printer.printBestmoveWithoutSearch(th,
+                                                       best,
+                                                       mate_in(int(pv.size())),
+                                                       vctResult.depth,
+                                                       &pv);
+                return nullptr;
+            }
         }
     }
 
@@ -405,6 +421,31 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
             ctx.bestMove = dbWinMove;
             ctx.printer.printBestmoveWithoutSearch(th, dbWinMove, dbWinValue, dbWinDepth, nullptr);
             return nullptr;
+        }
+    }
+
+    // If the clock was already exhausted before a single root iteration completed
+    // (e.g. by an expensive optional pre-search phase), never hand back an empty PV:
+    // rootMoves was generated in policy order and every entry carries a legal move.
+    if (bestThread->rootMoves.empty()) {
+        // Should be unreachable (trivial-move handling returns earlier), but keep the
+        // contract: a search must always produce a move when one exists.
+        ctx.bestMove = Pos::NONE;
+        return nullptr;
+    }
+    RootMove &fallbackRoot = bestThread->rootMoves[0];
+    if (fallbackRoot.value == VALUE_NONE) {
+        fallbackRoot.value = VALUE_ZERO;  // neutral score; pv[0] is already the generated legal move
+        if (fallbackRoot.pv.empty() || fallbackRoot.pv[0] == Pos::NONE) {
+            // A mid-iteration stop must never hand back the sentinel move: use the
+            // first root candidate that still carries a legal generated move.
+            auto validRoot = std::find_if(bestThread->rootMoves.begin(), bestThread->rootMoves.end(),
+                                          [](const RootMove &rm) {
+                                              return !rm.pv.empty() && rm.pv[0] != Pos::NONE
+                                                     && rm.pv[0].valid();
+                                          });
+            if (validRoot != bestThread->rootMoves.end() && validRoot != bestThread->rootMoves.begin())
+                std::swap(fallbackRoot, *validRoot);
         }
     }
 
@@ -460,13 +501,15 @@ void ABSearcher::search(SearchThread &th)
     const uint32_t requestedMultiPv = sd.multiPv;
     uint32_t       deepMultiPv     = 0;
     int            wideDepth       = 0;
+    int            wideAnchor      = 0;
+    bool           wideStarted     = false;
     bool           wideDone        = false;
     if (options.multiPVHierarchical && !rmp.enabled()
         && options.balanceMode == SearchOptions::BALANCE_NONE
         && options.multiPVDeep > 0 && requestedMultiPv > options.multiPVDeep) {
         deepMultiPv = std::min<uint32_t>(options.multiPVDeep, requestedMultiPv);
-        // Keep the wide snapshot reachable even when maxDepth is pinned below it
-        // (fixed-depth analysis must still return more than the leading block).
+        // Keep the first wide enumeration reachable even when maxDepth is pinned
+        // below it (fixed-depth analysis must still return more than the leading block).
         wideDepth   = std::min<int>(std::max<int>(options.multiPVWideDepth, startDepth), maxDepth);
     }
 
@@ -504,13 +547,29 @@ void ABSearcher::search(SearchThread &th)
         }
 #endif
 
-        // Only one shallow iteration enumerates the whole root list; every other
-        // iteration searches the leading block. On a tight clock (first eighth of
-        // the budget already used) take the wide snapshot right away so the top
-        // lines still get the depth they would have had at 8 PVs.
+        // Hierarchical multi-PV schedule. The leading block is searched at every
+        // depth; the tail is re-enumerated by a full-width round every
+        // multiPVWideInterval depths (or once, when the interval is 0). Periodic
+        // catch-up rounds keep every returned point within a couple of plies of
+        // the leading block, so deep analysis never freezes the tail at depth 6.
         if (deepMultiPv) {
             bool wideIteration = false;
-            if (!wideDone) {
+            if (options.multiPVWideInterval > 0) {
+                if (!wideStarted) {
+                    bool tight = options.timeLimit && ctx.timectl.maximum() > 0
+                                 && ctx.timectl.elapsed() * 8 >= ctx.timectl.maximum();
+                    if (static_cast<int>(sd.rootDepth) >= wideDepth || tight) {
+                        wideStarted = true;
+                        wideAnchor  = static_cast<int>(sd.rootDepth);
+                        wideIteration = true;
+                    }
+                }
+                else {
+                    const int since = static_cast<int>(sd.rootDepth) - wideAnchor;
+                    wideIteration = since > 0 && since % options.multiPVWideInterval == 0;
+                }
+            }
+            else if (!wideDone) {
                 bool tight = options.timeLimit && ctx.timectl.maximum() > 0
                              && ctx.timectl.elapsed() * 8 >= ctx.timectl.maximum();
                 wideIteration = static_cast<int>(sd.rootDepth) >= wideDepth || tight;

@@ -1284,22 +1284,30 @@ static void SortSearchedPrefix(ParseState& st, int upto) {
 // (The uncommitted round is still emitting ranks; its DEPTH has been reported but candidates are incomplete -
 static void CommitRound(ParseState& st) {
   if (st.pend.empty()) return;
-  // Hierarchical multi-PV: the engine enumerates every requested root candidate in
-  // the shallow wide round, then deepens only the leading block so later rounds
-  // report a smaller NUMPV. Keep the tail from the wider round behind the fresh
-  // deep prefix instead of dropping those points from the table.
-  bool keptTail = false;
-  if (st.sortPv && st.numPv > 0 && st.pendNumPv > 0 && st.pendNumPv < st.numPv
-      && st.cands.size() == (size_t)st.numPv) {
-    st.pend.resize((size_t)st.numPv);
-    for (int i = st.pendNumPv; i < st.numPv; ++i)
-      if (st.pend[(size_t)i].x < 0 && st.cands[(size_t)i].x >= 0)
-        st.pend[(size_t)i] = st.cands[(size_t)i];
-    keptTail = true;
+  // Hierarchical multi-PV: complete deep rounds report only the leading block and a
+  // periodic wide round refreshes every point. Keep the previous snapshot's points
+  // behind the fresh prefix whenever the new round is shorter (or was stopped part
+  // way through a wide round), de-duplicating by coordinate. This lives in the C++
+  // parser so every client (trainer, review app, batch) gets one consistent table.
+  if (st.sortPv && st.numPv > 0 && (int)st.pend.size() < st.numPv && !st.cands.empty()) {
+    std::vector<std::pair<int, int>> seen;
+    seen.reserve(st.pend.size() + 4);
+    for (const Candidate& c : st.pend)
+      if (c.x >= 0) seen.emplace_back(c.x, c.y);
+    for (const Candidate& old : st.cands) {
+      if ((int)st.pend.size() >= st.numPv) break;
+      if (old.x < 0) continue;
+      bool dup = false;
+      for (const auto& p : seen)
+        if (p.first == old.x && p.second == old.y) { dup = true; break; }
+      if (dup) continue;
+      st.pend.push_back(old);
+      seen.emplace_back(old.x, old.y);
+    }
   }
   st.cands.swap(st.pend);
   st.pend.clear();
-  st.numPv = keptTail ? (int)st.cands.size() : st.pendNumPv;
+  st.numPv = (int)st.cands.size();
   // showing it would offset depth by one round - the 'completed' value in official `MESSAGE Depth <done>-<current>` uses this convention.)
   // The engine just re-sorted the searched prefix right after this PV (see SortSearchedPrefix).
   // Normal asks / scans follow it; balance PVs are not root candidates and are not sorted.
@@ -1709,7 +1717,11 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // analysis point): the engine proves a forced VCT/VCF line at the root and answers +M
   // immediately instead of spending its budget rediscovering it. Multi-PV/play/scan keep
   // the reference behaviour (off) so a timed search never pays the recon cost.
-  const int wantVctRecon = (req.live && req.mode == 0 && topN == 1) ? 1 : 0;
+  // Root VCT reconnaissance stays off on the product search path. It runs before the
+  // alpha-beta search starts and can spend hundreds of milliseconds on quiet positions
+  // (or the whole short budget), which delays the first result and can starve the
+  // search; the dedicated look-ahead commands (mode 4/5) still call it explicitly.
+  const int wantVctRecon = 0;
   if (wantVctRecon != g_appliedVctRecon) {
     g_appliedVctRecon = wantVctRecon;
     c += "INFO VCT_RECON " + std::to_string(wantVctRecon) + "\n";

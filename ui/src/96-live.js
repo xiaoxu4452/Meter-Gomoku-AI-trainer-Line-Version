@@ -12,35 +12,13 @@ function liveAnaSide() {
 function liveAnaKeyNow() { return G.moves.length + ':' + liveAnaSide() + ':' + boardFp(); }
 function liveAnaCidNow() { return 'calc-live-' + G.moves.length; }
 
-// ---- live analysis tail cache (engine hierarchical multi-PV) ----
-// When more than 8 points are requested, Rapfi enumerates every root candidate up
-// to a shallow depth and then keeps only the leading 8 PVs deepening (see
-// search/ab/search.cpp: multiPVDeep / multiPVWideDepth). Remember the shallow tail
-// for this position and append it behind each deep top-8 update, so the leading
-// ranks keep the strength/depth of the old max-8 lane and the tail is clearly shallower.
-var LIVE_AN_TAIL = { key: '', list: [] };
-function liveAnaTailKey() { return liveAnaKeyNow() + ':' + anaIp(); }
-function liveAnaTailClear() { LIVE_AN_TAIL.key = ''; LIVE_AN_TAIL.list = []; }
-function liveAnaMergeTail(cs) {
-  if (anaIp() <= 8) return cs;
-  var k = liveAnaTailKey();
-  if (cs.length > 8) {
-    LIVE_AN_TAIL.key = k;
-    LIVE_AN_TAIL.list = cs.slice(8);
-    return cs;
-  }
-  if (LIVE_AN_TAIL.key !== k || !LIVE_AN_TAIL.list.length) return cs;
-  var out = [], seen = {};
-  cs.slice(0, 8).forEach(function (c) { seen[c.x + ',' + c.y] = 1; out.push(c); });
-  var cap = Math.max(1, Math.min(81, anaIp()));
-  for (var i = 0; i < LIVE_AN_TAIL.list.length && out.length < cap; i++) {
-    var c = LIVE_AN_TAIL.list[i], kk = c.x + ',' + c.y;
-    if (seen[kk]) continue;
-    seen[kk] = 1;
-    out.push(c);
-  }
-  return out;
-}
+// ---- live analysis (engine hierarchical multi-PV) ----
+// When more than 8 points are requested, Rapfi enumerates the wide root list
+// periodically and deepens only the leading 8 PVs (search/ab/search.cpp:
+// multiPVDeep / multiPVWideInterval). The host parser (CommitRound in C++)
+// appends the previous snapshot's tail behind each shorter deep round, so the
+// candidates already arrive as deep top-8 followed by the shallower tail and
+// the UI must keep host order (no client-side tail cache, no win-rate re-sort).
 
 function liveAnaStopJob() {
   if (LIVE_AN.handle) { try { LIVE_AN.handle.stop(); } catch (e) {} LIVE_AN.handle = null; }
@@ -58,7 +36,6 @@ function liveAnaClear() {
   LIVE_AN.gen++;
   liveAnaStopJob();
   LIVE_AN.items = []; LIVE_AN.picked = [];
-  liveAnaTailClear();
   LIVE_AN.key = ''; LIVE_AN.cid = ''; LIVE_AN.t0 = 0; LIVE_AN.depth = 0; LIVE_AN.frozen = false; LIVE_AN.lastUi = 0;
   liveDashClockStop();
   liveDashReset();
@@ -180,10 +157,9 @@ function liveAnaApply(res) {
   });
   
   // Keep the engine/host order: the leading deep block is already sorted by value
-  // at the current depth and the host appends the cached shallow tail behind it.
+  // at the current depth and the host appends the previous tail behind it.
   // Re-sorting by win rate here would let a shallow tail point jump ahead of the
   // deep top-8 block.
-  cs = liveAnaMergeTail(cs);
   LIVE_AN.items = cs;
   LIVE_AN.picked = liveAnaPick(cs, anaIp(), LIVE_AN.picked);
   setPvLine((LIVE_AN.picked[0] && LIVE_AN.picked[0].line) || [], liveAnaSide());
@@ -670,8 +646,6 @@ function liveAnaStart() {
   if (!LIVE_AN.on) return;
       if (G.busy) { liveAnaScheduleRetry(220); return; }
   if (!liveAnaWanted()) return;
-  var tailK = liveAnaTailKey();
-  if (LIVE_AN_TAIL.key && LIVE_AN_TAIL.key !== tailK) liveAnaTailClear();
   var gen = ++LIVE_AN.gen;
   liveAnaStopJob();
   var mvN = G.moves.length;
@@ -719,7 +693,6 @@ function liveAnaScheduleRetry(ms) {
 
 function liveAnaFreeze() {
   LIVE_AN.on = false;
-  liveAnaTailClear();
   LIVE_AN.gen++;
   liveAnaStopJob();
   LIVE_AN.frozen = true;
@@ -744,7 +717,6 @@ function liveAnaTouch(restartMs) {
   liveAnaStopJob();
   LIVE_AN.items = []; LIVE_AN.picked = []; LIVE_AN.depth = 0;
   LIVE_AN.lastUi = 0; LIVE_AN.frozen = false; LIVE_AN.mate = false;
-  liveAnaTailClear();
   PV_HOVER = null; PV_PREVIEW = null; setPvLine([]);
   liveAnaWipeMarks();
   if (LIVE_AN.on) {

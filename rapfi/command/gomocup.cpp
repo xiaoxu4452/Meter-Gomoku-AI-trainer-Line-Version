@@ -337,6 +337,10 @@ void getOption()
         std::cin >> val;
         options.multiPVWideDepth = std::clamp<int>(int(val), 1, 32);
     }
+    else if (token == "MULTI_PV_WIDE_INTERVAL") {
+        std::cin >> val;
+        options.multiPVWideInterval = std::clamp<int>(int(val), 0, 32);
+    }
     else if (token == "SHOW_DETAIL") {
         std::cin >> val;
         switch (val) {

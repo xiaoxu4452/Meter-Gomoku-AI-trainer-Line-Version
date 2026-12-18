@@ -163,9 +163,15 @@ struct SearchOptions
     /// multiPV is large. Lines after this prefix are searched only in the
     /// shallow enumeration phase. 0 disables the split.
     uint16_t multiPVDeep = 8;
-    /// Depth of the single shallow iteration that enumerates all requested
-    /// multiPV lines; deeper iterations keep only the leading block.
+    /// Depth of the first iteration that enumerates all requested multiPV
+    /// lines; deeper iterations keep only the leading block except periodic
+    /// catch-up rounds.
     int multiPVWideDepth = 6;
+    /// Re-enumerate all requested lines every this many depths so the tail
+    /// keeps improving within a couple of plies of the leading block instead
+    /// of freezing at the first wide snapshot. 0 keeps the single-snapshot
+    /// schedule.
+    int multiPVWideInterval = 2;
     /// Use the hierarchical schedule for wide multiPV requests. Analysis asks
     /// (YXNBEST/YXTURN with pv>0) keep it on; YXSEARCHDEFEND turns it off so
     /// every scanned point keeps deepening like the reference scan.
