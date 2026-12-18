@@ -1,31 +1,31 @@
 {
   "schema": 1,
-  "generated": "2026-12-17T14:37:01Z",
+  "generated": "2026-12-18T06:23:04Z",
   "variants": {
     "sse": {
       "source": "built",
       "file": "RapfiEngine-sse.exe",
-      "sha256": "d5dc98f5a05d91b5317111992ffaad0072ae5236d924e06c7358eb726b6d6f00"
+      "sha256": "ed3e61693f5b3acedf930e791953eda93aa8f8097e342d8ce4537d3d544f8927"
     },
     "avx2": {
       "source": "built",
       "file": "RapfiEngine-avx2.exe",
-      "sha256": "517c9215d54310bb6ef569caf00dab17cc529fbb69914168c33f8d8e84b5be8d"
+      "sha256": "e568c184abaf734e4fbc3de6bc76075e1ac9732fa9e21c86b356c176ec275d06"
     },
     "avxvnni": {
       "source": "built",
       "file": "RapfiEngine-avxvnni.exe",
-      "sha256": "52263ae53d33bb8ef3a3216ea2ef06b193a067567c3e8f8e25355db6ecb59be4"
+      "sha256": "a9ffe9c11401bcc4c97fc40775756a098d7ec7c2fe7c354124fe4e5600d71190"
     },
     "avx512": {
       "source": "built",
       "file": "RapfiEngine-avx512.exe",
-      "sha256": "b31815253971254d5d9b2da2bc09f384af9e6b269d770496fdab757eb54cac86"
+      "sha256": "75aa4e4e82435c8684ff0b44412e1256ede04763b61bb6301d8692e122dca0eb"
     },
     "avx512vnni": {
       "source": "built",
       "file": "RapfiEngine-avx512vnni.exe",
-      "sha256": "5e9513e0f701626e9372b9587d45e50b5cc8df43701e60e6e9418a3b0888ec26"
+      "sha256": "56f9d695596a4cfdc0751e1455676d882965f08453086a71e0caed2b617d1c0b"
     }
   }
 }

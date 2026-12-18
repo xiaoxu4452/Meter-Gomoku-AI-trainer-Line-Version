@@ -84,6 +84,7 @@ struct Context
     Rule            rule;
     uint64_t        nodes     = 0;
     uint64_t        maxNodes  = 0;
+    Time            deadline  = 0;  // absolute steady-clock ms (0 = no wall-clock cap)
     bool            aborted   = false;
     bool            foursOnly = false;
     FailTable      *fail      = nullptr;
@@ -165,6 +166,10 @@ bool attackNode(Board &board, int depth, Context &ctx)
     if (ctx.aborted)
         return false;
     if (ctx.maxNodes && ++ctx.nodes > ctx.maxNodes) {
+        ctx.aborted = true;
+        return false;
+    }
+    if (ctx.deadline && (ctx.nodes & 1023u) == 0 && now() >= ctx.deadline) {
         ctx.aborted = true;
         return false;
     }
@@ -298,13 +303,16 @@ template <Rule R>
 Result solveImpl(Board &board, const Limits &limits)
 {
     Result result;
-    const  Color attacker = board.sideToMove();
+    const  Color attacker   = board.sideToMove();
+    const  Time  startTime  = now();
+    const  Time  deadline   = limits.timeLimit > 0 ? startTime + limits.timeLimit : 0;
     // One table across all iterative-deepening rounds: a "no win in d" proven at depth d
     // also holds for every shallower re-search of the same position.
     FailTable failTable;
 
     for (int depth = 1; depth <= limits.maxDepth; depth++) {
-        if (limits.maxNodes && result.nodes >= limits.maxNodes) {
+        if ((limits.maxNodes && result.nodes >= limits.maxNodes)
+            || (deadline && now() >= deadline)) {
             result.aborted = true;
             break;
         }
@@ -313,6 +321,7 @@ Result solveImpl(Board &board, const Limits &limits)
         ctx.rule      = R;
         // The cap is global across iterative-deepening rounds, not per round.
         ctx.maxNodes  = limits.maxNodes ? limits.maxNodes - result.nodes : 0;
+        ctx.deadline  = deadline;
         ctx.foursOnly = limits.foursOnly;
         ctx.fail      = &failTable;
 

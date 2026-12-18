@@ -19,6 +19,7 @@
 #pragma once
 
 #include "../core/pos.h"
+#include "../core/time.h"
 #include "../core/types.h"
 
 #include <cstdint>
@@ -50,6 +51,7 @@ struct Limits
 {
     int      maxDepth  = 12;       ///< Attacker moves in the deepest line tried.
     uint64_t maxNodes  = 2000000;  ///< Attack nodes before giving up (0 = unlimited).
+    Time     timeLimit = 0;        ///< Wall-clock cap in ms (0 = unlimited, checked every 1024 nodes).
     bool     foursOnly = false;    ///< Restrict attacker moves to fours (VCF), no three-threats.
 };
 
