@@ -40,6 +40,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -327,7 +328,9 @@ void getOption()
         options.vctReconDepth = std::clamp<int>(int(val), 2, 32);
     }
     else if (token == "VCT_RECON_NODES") {
-        std::cin >> options.vctReconNodes;
+        uint64_t v = 0;
+        if (std::cin >> v)
+            options.vctReconNodes = std::clamp<uint64_t>(v, 10000ULL, 2000000000ULL);
     }
     else if (token == "MULTI_PV_DEEP") {
         std::cin >> val;
@@ -611,7 +614,11 @@ void turnMultiPV()
     if (!pos.has_value())
         return;
     int pv = 1;
-    std::cin >> pv;
+    if (!(std::cin >> pv)) {
+        std::cin.clear();
+        pv = 1;
+    }
+    pv = std::clamp(pv, 0, 1024);
     options.balanceMode = Search::SearchOptions::BALANCE_NONE;
     board->move(options.rule, *pos);
     if (pv <= 0)
@@ -694,7 +701,8 @@ void getPosition(bool startThink)
 
         // The read loop validated coordinates against an empty board, so
         // duplicated coordinates can only be rejected here, against the
-        // actual position built so far.
+        // actual position built so far. runProtocol() discards the rest of
+        // this line on return, so leftover coord tokens never become commands.
         if (!board->isLegal(pos)) {
             ERRORL("Coord is not valid or empty.");
             return;
@@ -810,7 +818,7 @@ void searchVct(bool foursOnly)
 
     Search::VCT::Limits limits;
     limits.maxDepth  = depth;
-    limits.maxNodes  = std::max<uint64_t>(options.vctReconNodes, 200000);
+    limits.maxNodes  = std::clamp<uint64_t>(std::max<uint64_t>(options.vctReconNodes, 200000), 200000, 2000000000ULL);
     limits.foursOnly = foursOnly;
 
     const Time            t0     = now();
@@ -959,6 +967,19 @@ bool runProtocol()
     if (std::cin.eof())
         return true;
 
+    // Every protocol command is line-delimited. Whatever this command leaves
+    // unread (trailing tokens, or a stream stuck in failbit after a malformed
+    // numeric argument) must never leak into the next command read: the guard
+    // clears the stream state and discards the remainder of the line on every
+    // exit path, including early error returns and the busy/thinking drop.
+    struct LineGuard {
+        ~LineGuard()
+        {
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        }
+    } lineGuard;
+
     // We assume the command is in uppercase, but also support lowercase
     upperInplace(cmd);
 
@@ -985,10 +1006,10 @@ bool runProtocol()
 #endif
         return false;
     }
-    // Any other command is dropped while thinking; discard the rest of its
-    // line as well, so its argument tokens are not parsed as commands later.
+    // Any other command is dropped while thinking; LineGuard discards the rest
+    // of its line as well, so its argument tokens are not parsed as commands later.
     else if (thinking)
-        return std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n'), false;
+        return false;
 
 #ifdef MULTI_THREADING
     std::lock_guard<std::mutex> lock(protocolMutex);

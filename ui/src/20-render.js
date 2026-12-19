@@ -836,91 +836,6 @@ function paint() {
     ctx.restore();
   }
 
-  if (G.fwd && G.fwd.on && G.fwd.line.length && aiDecorOn()) {
-    var show = fwdShowIdx();
-
-    if (G.fwd.kind && G.fwd.vcxAt >= 0) {
-      ctx.save();
-      ctx.setLineDash([Math.max(3, gap * 0.16), Math.max(2.5, gap * 0.12)]);
-      ctx.lineWidth = Math.max(1.4, gap * 0.05);
-      ctx.strokeStyle = 'rgba(96,146,248,.85)';
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.beginPath();
-      var dashStarted = false;
-      var dFrom = Math.max(G.fwd.committed + 1, G.fwd.vcxAt);
-      for (var di = dFrom; di <= show && di < G.fwd.line.length; di++) {
-        var dm = G.fwd.line[di];
-        var dxp = pad + dm.x * gap, dyp = pad + dm.y * gap;
-        if (!dashStarted) { ctx.moveTo(dxp, dyp); dashStarted = true; }
-        else ctx.lineTo(dxp, dyp);
-      }
-      if (dashStarted) ctx.stroke();
-      ctx.restore();
-    }
-
-    if (G.fwd.vcxAt >= 0 && G.fwd.vcxMarks.length) {
-      for (var mi = 0; mi < G.fwd.vcxMarks.length; mi++) {
-        var mk0 = G.fwd.vcxMarks[mi];
-        if (mk0.i < G.fwd.vcxAt || mk0.i > show || mk0.i <= G.fwd.committed) continue;
-        if (mk0.t < 4) continue;
-        var mpx = pad + mk0.x * gap, mpy = pad + mk0.y * gap;
-        ctx.save();
-        if (mk0.t >= 5) {
-          ctx.setLineDash([Math.max(4, gap * 0.30), Math.max(3, gap * 0.18)]);
-          ctx.lineWidth = Math.max(1.8, gap * 0.06);
-          ctx.strokeStyle = 'rgba(59,108,242,.68)';
-          ctx.beginPath(); ctx.arc(mpx, mpy, r * 1.72, 0, Math.PI * 2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(mpx, mpy, r * 1.22, 0, Math.PI * 2); ctx.stroke();
-        } else {
-          ctx.setLineDash([Math.max(3.5, gap * 0.22), Math.max(2.5, gap * 0.14)]);
-          ctx.lineWidth = Math.max(1.5, gap * 0.052);
-          ctx.strokeStyle = 'rgba(88,164,246,.60)';
-          var hw = r * 1.62;
-          ctx.beginPath(); ctx.rect(mpx - hw, mpy - hw, hw * 2, hw * 2); ctx.stroke();
-        }
-        ctx.restore();
-      }
-    }
-    for (var fi = 0; fi <= show && fi < G.fwd.line.length; fi++) {
-
-      if (fi <= G.fwd.committed) continue;
-      var fm = G.fwd.line[fi];
-      var fx = pad + fm.x * gap, fy = pad + fm.y * gap;
-
-      ctx.globalAlpha = (G.fwd.vcxAt >= 0 && fi >= G.fwd.vcxAt) ? 0.8 : 0.52;
-      ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2);
-      ctx.fillStyle = css(fm.c === 1 ? '--blk' : '--wht'); ctx.fill();
-      var gr = ctx.createLinearGradient(fx - r, fy - r, fx + r, fy + r);
-      if (fm.c === 1) { gr.addColorStop(0, 'rgba(140,200,255,.95)'); gr.addColorStop(1, 'rgba(190,150,255,.95)'); }
-      else { gr.addColorStop(0, 'rgba(120,220,235,.95)'); gr.addColorStop(1, 'rgba(170,190,255,.95)'); }
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = gr;
-      ctx.lineWidth = Math.max(1.2, gap * 0.035);
-      ctx.stroke();
-
-      ctx.globalAlpha = 0.98;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      if (S.showNum) {
-
-        ctx.font = '600 ' + Math.max(7, gap * 0.42) + 'px "Segoe UI",system-ui,sans-serif';
-        var ng2 = ctx.createLinearGradient(fx - r, fy - r, fx + r, fy + r);
-        if (fm.c === 1) { ng2.addColorStop(0, '#8ec9ff'); ng2.addColorStop(1, '#d0a8ff'); }
-        else { ng2.addColorStop(0, '#17b3d4'); ng2.addColorStop(1, '#7d8fe2'); }
-        ctx.fillStyle = ng2;
-        ctx.fillText(String(G.fwd.base + fi + 1), fx, fy + 0.5);
-      } else {
-        ctx.font = '700 ' + Math.max(9, Math.round(r * 0.95)) + 'px "Segoe UI",system-ui,sans-serif';
-        var ng = ctx.createLinearGradient(fx - r, fy - r, fx + r, fy + r);
-        if (fm.c === 1) { ng.addColorStop(0, '#8ec9ff'); ng.addColorStop(1, '#d0a8ff'); }
-        else { ng.addColorStop(0, '#4fd4ea'); ng.addColorStop(1, '#9fb2ff'); }
-        ctx.fillStyle = ng;
-        ctx.fillText(String(fi + 1), fx, fy + 0.5);
-      }
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  
   for (var sy = 0; sy < N; sy++) for (var sx = 0; sx < N; sx++) {
     var sc = G.board[sy][sx];
     if (!sc) continue;
@@ -1054,7 +969,7 @@ function drawRingLabels(ctx, px, py, r, topTxt, botTxt, fsScale, fitF) {
   ctx.fillStyle = '#ffffff'; ctx.fillText(botTxt, px, py + r * 0.34);
 }
 
-// The analysis point count goes up to 81, but the ring keeps the size it has always had:
+// The analysis point count goes up to 32, but the ring keeps the size it has always had:
 // shrinking with the point count made the win rate and score unreadable, and the user asked
 // for a constant ring size even when dozens of points share the board.
 function liveRingRadius(gap, n) {
@@ -1297,25 +1212,6 @@ var FB_MARKS = null, FB_KEY = '';
 
 function renjuRule() { var r = ruleForRender(); return r === 2 || r === 6 || r === 7 || r === 8; }
 function renjuRulesOn() { var r = +S.rule; return r === 2 || r === 6 || r === 7 || r === 8; }
-
-function renjuForcedLoss(b, side) {
-  if (side !== 1 || RV_MODE || !renjuRulesOn()) return null;
-  var x, y, fives = [];
-  for (y = 0; y < N; y++) for (x = 0; x < N; x++) {
-    if (b[y][x]) continue;
-    b[y][x] = 1;
-    var bWin = winAt(b, x, y, 1, true);            b[y][x] = 0;
-    if (bWin) return null;                         b[y][x] = 2;
-    var wWin = winAt(b, x, y, 2, false);
-    b[y][x] = 0;
-    if (wWin) fives.push([x, y]);
-  }
-  if (!fives.length) return null;
-  if (fives.length > 1) return { kind: 'multi', x: fives[0][0], y: fives[0][1], n: fives.length };
-  var k = renjuForbidKind(b, fives[0][0], fives[0][1]);
-  if (!k) return null;
-  return { kind: k, x: fives[0][0], y: fives[0][1] };
-}
 
 function forbiddenMarks() {
   if (RV_MODE || !renjuRule() || G.over) return [];

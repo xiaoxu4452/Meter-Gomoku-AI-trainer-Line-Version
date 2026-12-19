@@ -66,9 +66,6 @@ function anaSolo(keep) {
   if (keep !== 'bal' && typeof BAL !== 'undefined' && BAL && BAL.on) {
     try { balAbort(); } catch (eAS2) {}
   }
-  if (keep !== 'fwd' && G.fwd && G.fwd.on) {
-    try { fwdOff(); } catch (eAS3) {}
-  }
   G.ana.gen++;
   G.ana.busy = false;
   if (G.ana.kind !== 'defend' || keep !== 'scan') G.ana.kind = '';
@@ -118,7 +115,7 @@ function liveAnaRouteKey(c) {
   return out.join(' ');
 }
 function liveAnaPick(cs, n, prev) {
-  var cap = Math.max(1, Math.min(81, Math.round(n || anaIp())));
+  var cap = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(n || anaIp())));
   var seen = {}, seenRoute = {}, out = [];
   function add(c) {
     if (!c || out.length >= cap) return;
@@ -212,7 +209,7 @@ function rtClear() {
   rtRender();
 }
 function rtSet(cands, side) {
-  var cap = Math.max(1, Math.min(81, anaIp()));
+  var cap = Math.max(1, Math.min(MAX_AN_POINTS, anaIp()));
   var rows = (cands || []).slice(0, cap).map(function (c) {
     var line = (c.line && c.line.length) ? c.line : [[c.x, c.y]];
     return {
@@ -246,9 +243,9 @@ function rtSet(cands, side) {
   var oldTop = box.scrollTop;
   var ph = box.querySelector('.rt-empty');
   if (ph) box.removeChild(ph);
-  // Live analysis can show up to 81 points and ticks arrive 3/s: reuse row nodes by
-  // coordinate and touch only rows whose text/line changed instead of rebuilding the
-  // whole list (the old innerHTML path made 81-point analysis jittery).
+  // Live analysis can show up to MAX_AN_POINTS points and ticks arrive 3/s: reuse row nodes
+  // by coordinate and touch only rows whose text/line changed instead of rebuilding the
+  // whole list.
   var existing = {};
   [].forEach.call(box.querySelectorAll('.rt-row'), function (el) {
     var k = el.getAttribute('data-k');
@@ -741,7 +738,6 @@ function bgThinkBusyBy() {
   if (aiVsAi()) return 'ai';
   if (LIVE_AN.on) return 'an';
   if (G.ana && G.ana.busy) return 'an';
-  if (G.fwd && G.fwd.busy) return 'fwd';
   return '';
 }
 function bgThinkYield() {

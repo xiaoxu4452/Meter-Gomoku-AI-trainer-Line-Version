@@ -1219,8 +1219,14 @@ function batchSyncSelected() {
 }
 function batchHistEditPersist(force) {
   if (!HOST || !BATCH.curHist || !G.moves) return false;
+  // The history list is a read-only browser. persistGame() runs after every state change
+  // (move, undo, rule switch, new game), and while a history item was loaded it rewrote the
+  // stored SGF/TSV with whatever is on the board now - including an empty new game. Only an
+  // explicit edit (force) or an open batch editor that is not the history list writes back.
+  if (!force && BATCH.hist) return false;
   var code = '';
   try { code = movesToCode(G.moves) || ''; } catch (e) { return false; }
+  if (!code) return false;
     if (BATCH.cur && code === (BATCH.cur.code || '')) return false;     var now = Date.now();
   if (!force && now - (BATCH._histEditT || 0) < 1200) return false;
   BATCH._histEditT = now;

@@ -411,49 +411,8 @@ function balSetMarks(arr) {
   }
 }
 
-var fwdDeselectWired = false;
 function wireAnalysis() {
-  wireCurveHover();
-  if (!els.btn_an_calc) return;
-
-  els.btn_an_calc.onclick = function () { liveAnaToggle(); };
-
-  // The 前瞻 (look-ahead) panel was removed: forced wins are found inside the engine
-  // (VCT/VCF reconnaissance + the VCF search drop); the wiring only runs if an old
-  // page still provides the block (kept for the link/review pages).
-  if (els.btn_fwd) {
-    els.btn_fwd.onclick = function () { fwdToggle(); };
-    if (els.btn_fwd_vcf) els.btn_fwd_vcf.onclick = function () { fwdFind('VCF'); };
-    if (els.btn_fwd_vct) els.btn_fwd_vct.onclick = function () { fwdFind('VCT'); };
-    if (els.btn_fwd_ok) els.btn_fwd_ok.onclick = function () { fwdCommit(); };
-    if (els.btn_fwd_prev) els.btn_fwd_prev.onclick = function () { fwdStep(-1); };
-    if (els.btn_fwd_next) els.btn_fwd_next.onclick = function () { fwdStep(1); };
-  }
-
   if (els.btn_fwd_clear) els.btn_fwd_clear.onclick = function () { clearAllMarks(); };
-  if (els.vcxPop_close) els.vcxPop_close.onclick = function () { if (els.vcxPop) els.vcxPop.hidden = true; };
-
-  // 走势路线上选中某个坐标后，点棋盘 / 面板空白 / 其它按键都取消选择；
-  // 「确定」要留给 fwdCommit，所以按在它身上时不清。（按下即处理，早于按键自己的 click）
-  if (!fwdDeselectWired) {
-    fwdDeselectWired = true;
-    document.addEventListener('pointerdown', function (e) {
-      if (!G.fwd || !G.fwd.on || G.fwd.sel < 0) return;
-      var t = e.target;
-      if (t && t.closest && (t.closest('#fwdSeq') || t.closest('#btn_fwd_ok'))) return;
-      fwdDeselect();
-    }, true);
-  }
-
-  window.addEventListener('keydown', function (e) {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    if (!G.fwd || !G.fwd.on || !G.fwd.line.length) return;
-    if (RV_MODE || G.review) return;
-    var t = e.target;
-    if (t && t.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
-    fwdStep(e.key === 'ArrowLeft' ? -1 : 1);
-    e.preventDefault();
-  });
   els.btn_an_defend.onclick = function () {
     if (G.ana.busy && G.ana.kind === 'defend') { anaDefendStop(); return; }
     aiStandDown(); anaDefend(true);
@@ -470,7 +429,7 @@ function wireAnalysis() {
     toast(T('anBalnSet').replace('{n}', String(n)));
   };
   els.num_nbest.onchange = function () {
-    S.nbest = Math.max(1, Math.min(81, Math.round(+els.num_nbest.value || 3)));
+    S.nbest = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+els.num_nbest.value || 3)));
     els.num_nbest.value = String(S.nbest);
     if (els.sel_multiPv) els.sel_multiPv.value = String(S.nbest);
     save();
@@ -684,7 +643,7 @@ function buildSelects() {
   }
   if (els.multiPvHint) els.multiPvHint.textContent = T('multiPvHint');
   if (!migFlag('multiPv3') && (S.nbest === undefined || S.nbest === 4)) { S.nbest = 3; save(); }
-  var mpNow = Math.max(1, Math.min(81, Math.round(+S.nbest || 3)));
+  var mpNow = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+S.nbest || 3)));
   S.nbest = mpNow;
   if (els.sel_multiPv) els.sel_multiPv.value = String(mpNow);
   var MD_OPTS = [0, 24, 32, 40, 48, 56, 64, 72, 88, 100];
@@ -1283,7 +1242,7 @@ function boot() {
     S.candRange = +els.sel_candRange.value; save(); applyEngineConfig();
   };
   if (els.sel_multiPv) els.sel_multiPv.onchange = function () {
-    S.nbest = Math.max(1, Math.min(81, Math.round(+els.sel_multiPv.value || 3)));
+    S.nbest = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+els.sel_multiPv.value || 3)));
     els.sel_multiPv.value = String(S.nbest);
     if (els.num_nbest) els.num_nbest.value = String(S.nbest);
     save();
@@ -1439,23 +1398,18 @@ function boot() {
       return;
     }
     if (G.review) return;
-    var fwdArrows = !!(G.fwd && G.fwd.on && G.fwd.line && G.fwd.line.length);
     if (e.key === 'ArrowLeft' || k === 'a') {
-      if (e.key === 'ArrowLeft' && fwdArrows) return;
       e.preventDefault(); undoOne(); refreshUI(); return;
     }
     if (e.key === 'ArrowRight' || k === 'd') {
-      if (e.key === 'ArrowRight' && fwdArrows) return;
       e.preventDefault(); redoOne(); return;
     }
     if (e.key === 'ArrowUp' || k === 'w') {
-      if (e.key === 'ArrowUp' && fwdArrows) return;
       e.preventDefault();
       for (var w5 = 0; w5 < 5 && G.redo.length; w5++) redoOne();
       return;
     }
     if (e.key === 'ArrowDown' || k === 's') {
-      if (e.key === 'ArrowDown' && fwdArrows) return;
       e.preventDefault();
       for (var s5 = 0; s5 < 5 && G.moves.length; s5++) undoOne();
       refreshUI();

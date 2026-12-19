@@ -446,7 +446,7 @@
           <span class="hint" id="candRangeHint"></span>
         </div>
         <div class="row"><label id="t_multiPv">分析点数</label>
-          <input id="sel_multiPv" class="num-in" type="number" min="1" max="81" step="1"
+          <input id="sel_multiPv" class="num-in" type="number" min="1" max="32" step="1"
                  inputmode="numeric">
           <span class="hint" id="multiPvHint"></span>
         </div>
@@ -519,7 +519,7 @@
             <button id="btn_an_baln" class="segbtn seg-n" title="平衡点数：点击循环 1 点 → 2 点（空盘固定 3 手）">2 点</button>
           </span>
 
-          <button id="btn_fwd_clear" class="btn" data-i18n="fwdClear" title="清除计算 / 平衡点 / 扫描分析 留在棋盘上的所有标记（不动局面）">清除计算</button>
+          <button id="btn_fwd_clear" class="btn" data-i18n="clearCalc" title="清除计算 / 平衡点 / 扫描分析 留在棋盘上的所有标记（不动局面）">清除计算</button>
         </div>
 
         <!-- 分析路线：几条候选就几条线，行内是引擎的整条 PV（参考 gomocalc 的 bestline 表） -->
@@ -532,7 +532,7 @@
 
 
         <div class="row nbestRow"><label id="t_nbest">分析点数</label>
-          <input id="num_nbest" type="number" min="1" max="81" step="1" value="3">
+          <input id="num_nbest" type="number" min="1" max="32" step="1" value="3">
         </div>
       </div>
     </section>
@@ -661,17 +661,6 @@
       <button id="ab_close" class="btn">关闭</button>
     </div>
     <div id="ab_body" class="modal-body"></div>
-  </div>
-</div>
-
-<div id="vcxPop" class="modal" hidden>
-  <div class="modal-card">
-    <div class="modal-head">
-      <span class="modal-title" id="t_vcxPop">算杀结果</span>
-      <span class="grow"></span>
-      <button id="vcxPop_close" class="btn">关闭</button>
-    </div>
-    <div id="vcxPopBody" class="modal-body"></div>
   </div>
 </div>
 

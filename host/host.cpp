@@ -134,10 +134,10 @@ static void CreateSetWindow();
 
 #define GB_BRAND_NAME L"Meter Gomoku"
 #define GB_BRAND_ACCENT L"Meter"
-#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.58）"
+#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.59）"
 
 static const wchar_t* kRvcCls = L"GbCalcReviewChart";
-static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.58";
+static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.59";
 static HWND      g_rvcHwnd = nullptr;
 static ICoreWebView2* g_rvcWebview = nullptr;
 static ICoreWebView2Controller* g_rvcController = nullptr;
@@ -191,6 +191,64 @@ static std::wstring Join(const std::wstring& a, const std::wstring& b) {
 }
 static bool FileExists(const std::wstring& p) {
   return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+// Persistent per-user data directory (%LOCALAPPDATA%\MeterGomoku). Window positions, UI
+// prefs, recognition params and the current game state all live here; %TEMP% is wiped by
+// Windows Disk Cleanup and reboots, which is why those settings kept resetting.
+static std::wstring PersistDir() {
+  wchar_t b[MAX_PATH] = {0};
+  std::wstring d;
+  if (GetEnvironmentVariableW(L"LOCALAPPDATA", b, MAX_PATH) && b[0]) d = std::wstring(b) + L"\\MeterGomoku";
+  else d = ExeDir();
+  CreateDirectoryW(d.c_str(), nullptr);
+  return d;
+}
+// Returns the persistent path for a preference file, migrating the old %TEMP% copy once.
+static std::wstring PersistFile(const wchar_t* name, const wchar_t* legacyTmpName) {
+  std::wstring f = Join(PersistDir(), name);
+  if (!FileExists(f) && legacyTmpName) {
+    wchar_t tmp[MAX_PATH] = {0};
+    if (GetTempPathW(MAX_PATH, tmp) > 0) {
+      std::wstring legacy = Join(std::wstring(tmp), legacyTmpName);
+      if (FileExists(legacy)) CopyFileW(legacy.c_str(), f.c_str(), FALSE);
+    }
+  }
+  return f;
+}
+
+// Last settings patch pushed by the main window (`mainSync`). localStorage commits lazily
+// in WebView2 and the host tears the page down on exit, so a settings change made shortly
+// before closing could be lost. Mirror it on disk in the persistent directory and replay it
+// after the page has restored its snapshot, so every look/engine/rule setting survives even
+// when the localStorage write never landed.
+static bool g_mainPatchLoaded = false;
+static void EnsureMainPatchLoaded() {
+  if (g_mainPatchLoaded) return;
+  g_mainPatchLoaded = true;
+  FILE* f = _wfopen(PersistFile(L"GomokuTrainer.settings.json", L"GomokuTrainer.settings.json").c_str(), L"rb");
+  if (!f) return;
+  std::string o;
+  char b[4096];
+  size_t n;
+  while ((n = fread(b, 1, sizeof(b), f)) > 0 && o.size() < (256u << 10)) o.append(b, n);
+  fclose(f);
+  if (!o.empty() && o[0] == '{') g_mainPatch = o;
+}
+static void SaveMainPatchToDisk(const std::string& patch) {
+  if (patch.empty() || patch[0] != '{' || patch.size() > (256u << 10)) return;
+  std::wstring f = PersistFile(L"GomokuTrainer.settings.json", L"GomokuTrainer.settings.json");
+  std::wstring tmp = f + L".tmp";
+  FILE* fp = _wfopen(tmp.c_str(), L"wb");
+  if (!fp) return;
+  fwrite(patch.data(), 1, patch.size(), fp);
+  fflush(fp);
+  fclose(fp);
+  if (!MoveFileExW(tmp.c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    FILE* f2 = _wfopen(f.c_str(), L"wb");
+    if (f2) { fwrite(patch.data(), 1, patch.size(), f2); fclose(f2); }
+    DeleteFileW(tmp.c_str());
+  }
 }
 
 #ifdef GB_SUITE_ENGINE
@@ -2385,9 +2443,7 @@ static bool VselScanRect(const std::string& s, RECT& out, double& stepOut) {
 
 static std::atomic<int> g_visRcGray(50);        static std::atomic<int> g_visRcBlackOff(96);    static std::atomic<int> g_visRcWhiteOff(96);    static std::atomic<int> g_visRcBlackPct(33);    static std::atomic<int> g_visRcWhitePct(33);    
 static std::wstring VisRecogPrefFile() {
-  wchar_t tmp[MAX_PATH] = { 0 };
-  GetTempPathW(MAX_PATH, tmp);
-  return Join(std::wstring(tmp), L"GomokuTrainer.visrecog");
+  return PersistFile(L"GomokuTrainer.visrecog", L"GomokuTrainer.visrecog");
 }
 
 static void ClampVisRecog(int& gray, int& blackOff, int& whiteOff, int& blackPct, int& whitePct) {
@@ -4739,16 +4795,7 @@ long long TotalPhysKB() { return (long long)MemTotalMB() * 1024; }
 }  // namespace host
 }  // namespace eng
 
-static std::wstring StateDir() {
-  std::wstring d;
-  wchar_t b[MAX_PATH] = {0};
-  if (GetEnvironmentVariableW(L"LOCALAPPDATA", b, MAX_PATH) && b[0])
-    d = std::wstring(b) + L"\\MeterGomoku";
-  else
-    d = ExeDir();
-  CreateDirectoryW(d.c_str(), nullptr);
-  return d;
-}
+static std::wstring StateDir() { return PersistDir(); }
 static std::wstring StateFile() { return Join(StateDir(), L"state.json"); }
 
 static std::string JsonObjAfter(const std::string& s, const char* key) {
@@ -4836,9 +4883,14 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       return S_OK;
     }
     if (s.find("\"stateLoad\"") != std::string::npos) {
+      EnsureMainPatchLoaded();
       std::string st = ReadStateFile();
       PostToPageSoon(std::string("{\"type\":\"stateLoaded\",\"data\":") +
                      (st.empty() ? "null" : st) + "}");
+      // Replay the persisted settings patch after the restored snapshot; the page applies
+      // it through setSync -> setPatchApply, so settings survive a lost localStorage commit.
+      if (!g_mainPatch.empty())
+        PostToPageSoon("{\"type\":\"setSync\",\"patch\":" + g_mainPatch + "}");
       return S_OK;
     }
 
@@ -5028,6 +5080,8 @@ class MsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
       std::string patch = JsonStrAfterDecoded(s, "\"patch\":");
       if (!patch.empty()) {
         g_mainPatch = patch;
+        g_mainPatchLoaded = true;
+        SaveMainPatchToDisk(patch);
         if (g_setWebview) {
           g_setWebview->PostWebMessageAsJson(
               Utf8ToWide("{\"type\":\"setSync\",\"patch\":" + patch + "}").c_str());
@@ -5986,9 +6040,7 @@ static void RecoverMainWebView() {
 }
 
 static std::wstring UiFile() {
-  wchar_t tmp[MAX_PATH] = {0};
-  GetTempPathW(MAX_PATH, tmp);
-  return Join(std::wstring(tmp), L"GomokuTrainer.ui");
+  return PersistFile(L"GomokuTrainer.ui", L"GomokuTrainer.ui");
 }
 
 static void LoadUiPrefs() {
@@ -6047,9 +6099,7 @@ static void SaveUiPrefs(const std::string& s) {
 // EnginePrefFile: the host gets the message synchronously, so writing here beats the page's
 // lazily-committed localStorage. Format: `interval|gray|blackOff|whiteOff|blackPct|whitePct`.
 static std::wstring LinkRecogPrefFile() {
-  wchar_t tmp[MAX_PATH] = {0};
-  GetTempPathW(MAX_PATH, tmp);
-  return Join(std::wstring(tmp), L"GomokuTrainer.linkrecog");
+  return PersistFile(L"GomokuTrainer.linkrecog", L"GomokuTrainer.linkrecog");
 }
 
 static void ClampLinkRecog(int& interval, int& gray, int& blackOff, int& whiteOff,
@@ -6105,9 +6155,7 @@ static void SaveLinkRecogPrefs() {
 }
 
 static std::wstring LinkRecogSlotsFile() {
-  wchar_t tmp[MAX_PATH] = {0};
-  GetTempPathW(MAX_PATH, tmp);
-  return Join(std::wstring(tmp), L"GomokuTrainer.linkrecog.slots");
+  return PersistFile(L"GomokuTrainer.linkrecog.slots", L"GomokuTrainer.linkrecog.slots");
 }
 
 static std::string ReadLinkRecogSlots() {
@@ -6369,9 +6417,7 @@ static const wchar_t* kRvCls = L"GbCalcReview";
 static const wchar_t* kRvTitle = L"复盘 · Gomoku Review";
 
 static std::wstring RvWinPosFile() {
-  wchar_t tmp[MAX_PATH] = {0};
-  GetTempPathW(MAX_PATH, tmp);
-  return Join(std::wstring(tmp), L"GomokuReview.pos");
+  return PersistFile(L"GomokuReview.pos", L"GomokuReview.pos");
 }
 static void PostToRvPage(const std::string& json) {
   if (!g_rvWebview) { g_rvPending = json; return; }
@@ -6675,9 +6721,7 @@ static void OpenReviewWindow(const std::string& recordJson) {
 }
 
 static std::wstring RvcWinPosFile() {
-  wchar_t tmp[MAX_PATH] = {0};
-  GetTempPathW(MAX_PATH, tmp);
-  return Join(std::wstring(tmp), L"GomokuReviewChart.pos");
+  return PersistFile(L"GomokuReviewChart.pos", L"GomokuReviewChart.pos");
 }
 static void PostToChartPage(const std::string& json) {
   if (!g_rvcWebview) { g_rvcPending = json; return; }
@@ -6899,9 +6943,7 @@ static const wchar_t* kVisTitle = L"识图 · Gomoku Vision";
 static const wchar_t* kBrandNameVis = L"Gomoku Vision";
 
 static std::wstring VisWinPosFile() {
-  wchar_t tmp[MAX_PATH] = { 0 };
-  GetTempPathW(MAX_PATH, tmp);
-  return Join(std::wstring(tmp), L"GomokuVis.pos");
+  return PersistFile(L"GomokuVis.pos", L"GomokuVis.pos");
 }
 static void PostToVisPage(const std::string& json) {
   if (!g_visWebview) { g_visPending = json; return; }
@@ -7208,9 +7250,7 @@ static std::atomic<bool> g_linkAuto(false);
 static std::atomic<int>  g_linkClicks(1);           
 
 static std::wstring LinkWinPosFile() {
-  wchar_t tmp[MAX_PATH] = { 0 };
-  GetTempPathW(MAX_PATH, tmp);
-  return Join(std::wstring(tmp), L"GomokuLink.pos");
+  return PersistFile(L"GomokuLink.pos", L"GomokuLink.pos");
 }
 static void PostToLinkPage(const std::string& json) {
   if (!g_linkWebview) { g_linkPending = json; return; }
@@ -9452,12 +9492,10 @@ static const wchar_t* kTitle = GB_BRAND_NAME;
 #endif
 
 static std::wstring WinPosFile() {
-  wchar_t tmp[MAX_PATH] = {0};
-  GetTempPathW(MAX_PATH, tmp);
 #ifdef GB_REVIEW_APP
-  return Join(std::wstring(tmp), L"GomokuReviewApp.pos");
+  return PersistFile(L"GomokuReviewApp.pos", L"GomokuReviewApp.pos");
 #else
-  return Join(std::wstring(tmp), L"GomokuTrainer.pos");
+  return PersistFile(L"GomokuTrainer.pos", L"GomokuTrainer.pos");
 #endif
 }
 static void SaveWinPos() {
@@ -9593,6 +9631,7 @@ class SetMsgHandler : public Cb<ICoreWebView2WebMessageReceivedEventHandler> {
     std::string s = WideToUtf8(raw);
     CoTaskMemFree(raw);
     if (s.find("\"ready\"") != std::string::npos) {
+      EnsureMainPatchLoaded();
       g_setPageReady = true;
       RevealSetPage();
                   ScheduleRvPrewarm(kBootRvPrewarmDelayMs);

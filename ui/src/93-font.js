@@ -550,7 +550,7 @@ function wireSetSetup() {
   var scr = q('#sel_candRange');
   if (scr) scr.onchange = function () { S.candRange = +scr.value; save(); };
   var mp = q('#sel_multiPv');
-  if (mp) mp.onchange = function () { S.nbest = Math.max(1, Math.min(81, Math.round(+mp.value || 3))); save(); syncSetSetup(); };
+  if (mp) mp.onchange = function () { S.nbest = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+mp.value || 3))); save(); syncSetSetup(); };
   var sMd = q('#sel_maxDepth'), iMd = q('#inp_maxDepth');
   if (sMd) sMd.onchange = function () {
     S.maxDepth = +sMd.value | 0;

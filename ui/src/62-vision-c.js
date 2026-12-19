@@ -577,16 +577,6 @@ function rvaRepResult(rule) {
         en: 'Move ' + end.pos + ': ' + (end.winner === 1 ? 'Black' : 'White') + ' plays ' + xy +
             ' and completes five in a row; ' + (end.winner === 1 ? 'Black' : 'White') + ' wins.' };
     }
-    if (end.kind === 'forbidloss') {
-      var fx = (end.fx >= 0) ? coordName(end.fx, end.fy).toUpperCase() : '-';
-      var fname = (end.forbid === 'multi') ? rvaRepT('多个成五点', 'multiple five points')
-                                           : rvaRepForbid(end.forbid);
-      return { winner: 2, kind: 'forbidloss', pos: end.pos, xy: xy, finalWr: finalWr, finalEv: finalEv,
-        zh: '第 ' + end.pos + ' 手白方 ' + xy + ' 抓禁手：黑方唯一防点 ' + fx + ' 为' + fname +
-            '，黑方判负，白方胜。',
-        en: 'Move ' + end.pos + ': White plays ' + xy + ' and catches a forbidden move; Black\'s only block ' +
-            fx + ' is a ' + fname + '; White wins.' };
-    }
     return { winner: 2, kind: end.kind, pos: end.pos, xy: xy, finalWr: finalWr, finalEv: finalEv,
       zh: '第 ' + end.pos + ' 手黑方 ' + xy + ' 走出' + rvaRepForbid(end.kind) +
           '，按连珠规则判负，白方胜。',
@@ -2021,7 +2011,14 @@ function rvaCandWr(c) {
 }
 function rvaFiveOnBoardFor(b, m, rule) {
   if (!m) return 0;
-  var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]], best = 0;
+  // Five in ANY direction wins, even when another direction is longer (overline). In Renju
+  // (and in standard "overline does not win") a move that forms a real five wins even if it
+  // also makes a forbidden/long line - exactly what the engine does (pattern4 checks F5
+  // before OL) and what winAt() does. The old code took the longest run across all four
+  // directions and rejected the move whenever that was > 5, so a winning five that happened
+  // to cross an overline was never recognised as a win: settleMove()/rvaTerminalMove() then
+  // returned null, the game did not end, and review marked the position as unfinished.
+  var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]], ex = exactFiveFor(+rule, m.c);
   for (var d = 0; d < 4; d++) {
     var cnt = 1;
     for (var s = -1; s <= 1; s += 2) {
@@ -2030,11 +2027,9 @@ function rvaFiveOnBoardFor(b, m, rule) {
         cnt++; x += dirs[d][0] * s; y += dirs[d][1] * s;
       }
     }
-    if (cnt > best) best = cnt;
+    if (ex ? (cnt === 5) : (cnt >= 5)) return m.c;
   }
-  if (best < 5) return 0;
-  if (exactFiveFor(+rule, m.c) && best > 5) return 0;
-  return m.c;
+  return 0;
 }
 function rvaTerminalMoveFor(b, m, rule) {
   if (!m) return null;
@@ -2061,12 +2056,7 @@ function rvaGameEndAtFor(moves, n, rule) {
       if (t.kind !== 'five') { t.forbid = t.kind; t.fx = m.x; t.fy = m.y; }
       return t;
     }
-                var fk = renjuForcedLoss(b, 3 - m.c);
-    if (fk) {
-      return { winner: 2, kind: 'forbidloss', forbid: fk.kind, fx: fk.x, fy: fk.y,
-               n: fk.n || 1, forced: true, pos: i };
-    }
-  }
+          }
   return null;
 }
 function rvaSanitizeResFor(res, moves, rule) {
@@ -2079,7 +2069,6 @@ function rvaSanitizeResFor(res, moves, rule) {
     var ok;
     if (i === end.pos) {
       if (end.kind === 'five') ok = !!(d && d.terminal === end.winner && !d.forbid);
-      else if (end.kind === 'forbidloss') ok = !!(d && d.forced && d.forbid === end.forbid);
       else ok = !!(d && d.forbid === end.kind && !d.forced);
     } else {
       ok = !!(d && d.ended);
@@ -3191,7 +3180,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.58';
+  document.title = 'Chart · Meter Gomoku 4.59';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -3222,7 +3211,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.58';
+  document.title = 'Chart · Meter Gomoku 4.59';
 
     document.body.innerHTML =
     '<div class="rvc-only"><div class="rvc-head">' +

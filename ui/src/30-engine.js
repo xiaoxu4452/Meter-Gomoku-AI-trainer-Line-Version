@@ -20,11 +20,10 @@ function engineRule() {
 async function analyze(turnMs, topN, lane, side, tag, opt) {
 
   if (linkSessionOn()) return Promise.reject(new Error('link session: main analyze paused'));
-    var guardBoard = (opt && opt.board) || G.board;
-  var guardSide = (side === 1 || side === 2) ? side : curColor();
-  if (guardSide === 1 && renjuForcedLoss(guardBoard, 1)) {
-    return { candidates: [], best: null, forbidLoss: true, side: 1 };
-  }
+  // NOTE: no "white has two five-points -> black already lost" shortcut here. White's open
+  // four (or any double-five threat) is a forced win, not a terminal state: the game keeps
+  // playing until White actually completes the five (or Black plays a forbidden move), so
+  // analysis keeps returning real engine candidates instead of an empty forbidLoss result.
   try { bgThinkStop(); } catch (eBG) {}
         var liveWasOn = !!(typeof LIVE_AN !== 'undefined' && LIVE_AN && LIVE_AN.on);
   if (liveWasOn && !(opt && opt.keepLive)) { try { liveAnaStopJob(); } catch (eLS) {} }
@@ -168,8 +167,6 @@ async function refreshCoach() {
 var gAiGen = 0;
 async function aiMove() {
   if (G.busy) return;
-    var fkAI = renjuForcedLoss(G.board, curColor());
-  if (fkAI) { endForcedLoss(fkAI); return; }
   if (G.moves.length === 0 && curColor() === 1) {
     // (4.47 fix) the tengen open: G.size never existed, so an empty-board AI-black used to
     // throw "reading 'NaN'" inside place() and the engine never moved at all
@@ -250,8 +247,6 @@ async function aiAssistOnce() {
 
   if (G.busy || G.review || G.over || openActive() ||
       S.mode === 'place' || S.mode === 'endgame') return;
-    var fkA = renjuForcedLoss(G.board, curColor());
-  if (fkA) { endForcedLoss(fkA); return; }
 
   if (S.mode === 'pve' && isAiColor(curColor())) { aiMove(); return; }
   var myGen = ++gAiGen;
@@ -457,7 +452,6 @@ function place(x, y, fromRedo, byAI) {
   paint();
     try { setTimeout(function () { try { sfxStone('place'); } catch (e) {} }, 0); } catch (eSFX) {}
 
-  if (G.fwd && G.fwd.on && !G.fwd.hold) fwdQueue();
   if (keepScan && !G.over) {
     try { scanFollowSoon(0); } catch (e) {}
   }
@@ -519,10 +513,6 @@ function onBoardClick(ev) {
   if (S.mode === 'pve' && curColor() === 1 && renjuRule() && forbiddenAt(x, y)) {
     setStat(null, T('fbBlocked')); paint(); return;
   }
-    if (S.mode !== 'place' && S.mode !== 'endgame') {
-    var fkNow = renjuForcedLoss(G.board, curColor());
-    if (fkNow) { endForcedLoss(fkNow); paint(); return; }
-  }
   if (!place(x, y)) return;
   G.redo = [];
   afterMove();
@@ -537,29 +527,13 @@ function forbidPlayedText(kind, x, y) {
   var xy = coordName(x, y).toUpperCase();
   return T('fbPlayed').replace(/\{xy\}/g, xy).replace('{k}', forbidKindName(kind));
 }
-function forbidLossText(fk) {
-  if (!fk) return T('fbBlocked');
-  if (fk.kind === 'multi') return T('fbCaughtMulti').replace('{n}', String(fk.n || 2));
-  var xy = (fk.x >= 0 && fk.y >= 0) ? coordName(fk.x, fk.y).toUpperCase() : '-';
-  return T('fbCaught').replace(/\{xy\}/g, xy).replace('{k}', forbidKindName(fk.kind));
-}
-function endForcedLoss(fk) {
-  if (!fk) return false;
-  G.over = true;
-  G.overWinner = 2;
-  G.overKind = 'forbidloss';
-  G.overForbid = fk.kind;
-  G.think = [];
-  clearHeat();
-  setStat(G.lastStat, T('over') + ' · ' + forbidLossText(fk));
-  persistGame();
-  refreshUI();
-  return true;
-}
-
 function settleMove() {
   var last = G.moves[G.moves.length - 1];
   var term = last ? rvaTerminalMove(G.board, last) : null;
+  // Belt and braces: the terminal helper and winCheck() must agree; never let a real five
+  // stay unrecognised just because one helper missed it (this is how games used to continue
+  // after a winning move that crossed an overline in another direction).
+  if (!term && last && winCheck(G.board, last.x, last.y, last.c)) term = { winner: last.c, kind: 'five' };
   var editMode = (S.mode === 'place' || S.mode === 'endgame');
     if (term && (term.kind === 'five' || !editMode)) {
     G.over = true;
@@ -574,10 +548,6 @@ function settleMove() {
     refreshUI();
     return true;
   }
-    if (S.mode !== 'place' && S.mode !== 'endgame') {
-    var fk = renjuForcedLoss(G.board, curColor());
-    if (fk) return endForcedLoss(fk);
-  }
   persistGame();
   return false;
 }
@@ -585,7 +555,7 @@ function settleMove() {
 function winTextFor(winColor) {
   var my = myColor();
   if (my === 1 || my === 2) return (winColor === my) ? T('youWin') : T('youLose');
-  return (winColor === 1 ? T('fwdBlack') : T('fwdWhite')) + ' ' + T('youWin');
+  return (winColor === 1 ? T('sideBlack') : T('sideWhite')) + ' ' + T('youWin');
 }
 
 function afterMove() {
@@ -675,7 +645,7 @@ function applyGameState(o) {
       (o.mode === 'play' || o.mode === 'place' || o.mode === 'endgame')) S.mode = o.mode;
   var st = o.sett || {};
   var nb = Math.round(+st.nbest || 0);
-  if (nb >= 1 && nb <= 81) S.nbest = nb;
+  if (nb >= 1 && nb <= MAX_AN_POINTS) S.nbest = nb;
   var tm = +st.turnMs || 0;
   if (tm >= 200 && tm <= 300000) S.turnMs = tm;
   GAME_TS = +o.ts || 0;
@@ -684,10 +654,6 @@ function applyGameState(o) {
   try { if (els.num_turn) els.num_turn.value = turnSecs(); } catch (e) {}
   try { syncSideUI(); } catch (e) {}
   recomputeOver();
-    if (!RVA_MODE && G.over && G.overKind === 'forbidloss') {
-    var fkLoad = renjuForcedLoss(G.board, (G.moves.length % 2 === 0) ? 1 : 2);
-    if (fkLoad) setStat(null, T('over') + ' · ' + forbidLossText(fkLoad));
-  }
   paint();
   refreshCoach();
   return !!G.moves.length;
@@ -721,30 +687,20 @@ try {
 } catch (e) {}
 
 function recomputeOver() {
-  var over = false, winner = 0;
-  for (var i = G.moves.length - 1; i >= 0 && !over; i--) {
-    var m = G.moves[i];
-    if (winCheck(G.board, m.x, m.y, m.c)) { over = true; winner = m.c; }
-  }
-  if (!over) {
-        var lm = G.moves[G.moves.length - 1];
-    var tm = lm ? rvaTerminalMove(G.board, lm) : null;
-    if (tm && tm.kind !== 'five') {
-      over = true; winner = 2;
-      G.overKind = tm.kind; G.overForbid = tm.kind;
-    }
-  }
-  if (!over) {
-    var fk = renjuForcedLoss(G.board, (G.moves.length % 2 === 0) ? 1 : 2);
-    if (fk) {
-      over = true; winner = 2;
-      G.overKind = 'forbidloss'; G.overForbid = fk.kind;
-    }
-  }
-  G.over = over;
-  if (over) G.overWinner = winner;
-  else { G.overKind = ''; G.overForbid = ''; }
-  return over;
+  // Replay the move list chronologically through the single terminal evaluator
+  // (rvaGameEndAtFor) so live play, reload and review always agree on the ending:
+  // a five (any direction, even across an overline), a forbidden move, or White catching
+  // a forbidden forced loss. The old code mixed three independent scans and never set
+  // overKind for a five, leaving stale overKind/overForbid from the previous game.
+  G.over = false; G.overWinner = 0; G.overKind = ''; G.overForbid = '';
+  if (!G.moves.length) return false;
+  var end = rvaGameEndAtFor(G.moves, G.moves.length, S.rule);
+  if (!end) return false;
+  G.over = true;
+  G.overWinner = end.winner || (end.kind === 'five' ? 0 : 2);
+  if (end.kind === 'five') { G.overKind = 'five'; G.overForbid = ''; }
+  else { G.overWinner = 2; G.overKind = end.kind; G.overForbid = end.forbid || end.kind; }
+  return true;
 }
 
 var OPEN = null;
@@ -1487,7 +1443,7 @@ function refreshUI() {
                 ' · ' + egTxt);
   } else {
 
-    var colorName = (c === 1 ? T('fwdBlack') : T('fwdWhite'));
+    var colorName = (c === 1 ? T('sideBlack') : T('sideWhite'));
     if (aiVsAi()) setTurnPill(T('turnAiBoth').replace('{c}', colorName));
     else if (humanBoth()) setTurnPill(T('turnYouBoth').replace('{c}', colorName));
     else setTurnPill(isAiColor(c) ? (G.engineOffline ? T('offlinePill') : T('thinking')) : T('turnYou'));

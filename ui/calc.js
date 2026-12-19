@@ -7,6 +7,7 @@
 window.__gbTop = true;
 
 var N = 15;
+var MAX_AN_POINTS = 32;   // analysis candidate cap (host engine_host.cpp clamps topN to the same value)
 
 var RV_MODE = /(?:^|[?&])rv=1(?:&|$)/.test(window.location.search || '');
 
@@ -98,39 +99,16 @@ var I18N = {
     rvNum: '序号', rvNumHint: '在棋子上标出它是第几手',
     rvKeyHint: 'Ctrl+Z 上一手 · Ctrl+R 重来（回到开局）',
     preview: '预览框', previewHint: '鼠标悬停时显示的圆角方框',
-    fwd: '前瞻',
-    fwdIdle: '点「前瞻」，从当前残局自动推演到五子连珠',
-    fwdRunning: '推演中… 已推 {k} 手',
 
-    fwdEta: '计算中 · 首手预计 {d} 秒内给出（加强全局计算），全程预计 {a} 秒 ~ {b} 秒',
     anEta: '计算中… 预计 {s} 秒内给出',
-    fwdDone: '已模拟推演到五子连珠（共 {n} 手）——引擎模拟线，非算杀必胜：悬浮代码预览、点击确定到那个局势',
-    fwdCap: '推演停在 {n} 手：引擎这一步没给出可下的点（引擎模拟线，非算杀必胜；局面变了会自动重推）',
-    fwdFull: '棋盘已铺满（共 {n} 手）仍未连五 —— 和棋（引擎模拟线，非算杀必胜）',
-    fwdVcf: 'VCF 算杀成功：{n} 手连续冲四必胜（防守每手都被迫）——悬浮代码预览、点击确定',
-    fwdVct: 'VCT 算杀成功：{n} 手连续威胁（冲四/活三）必胜——悬浮代码预览、点击确定',
 
-    fwdVcfHit: '找到VCF杀，共{n}手；进攻方：{c}（序号：奇数=进攻方落子，偶数=防守方落子）',
-    fwdVctHit: '找到VCT杀，共{n}手；进攻方：{c}（序号：奇数=进攻方落子，偶数=防守方落子）',
-    fwdVcfNone: '当前局面，{c}（所选进攻方）不存在VCF强制连续冲四杀棋',
-    fwdVctNone: '当前局面，{c}（所选进攻方）不存在VCT强制连续冲四杀棋',
-    fwdClear: '清除计算',
 
-    markCleared: '已清除棋盘上的所有分析标记（分析计算 / 平衡点 / 扫描分析 / 前瞻 · VCF · VCT）',
-    vcxPopTitle: '算杀结果',
-    fwdAtkAuto: '进攻方：自动 —— 轮走方（算杀题面按惯例 = 子多的一方）。黑/白框只是**指示框，不可点**',
-    fwdAtkB: '进攻方：黑棋（自动判定）',
-    fwdAtkW: '进攻方：白棋（自动判定）',
+    clearCalc: '清除计算',
+    markCleared: '已清除棋盘上的所有分析标记（分析计算 / 平衡点 / 扫描分析）',
+    sideBlack: '黑子', sideWhite: '白子',
+    aiQuietToast: '评估期间已暂停 AI 自动落子',
 
-    fwdFindVcf: 'VCF', fwdFindVct: 'VCT',
-    fwdFindRun: '正在查找{k}……（多线程并行 + 迭代加深）',
 
-    fwdProbing: '正在分析突破口：{r} ……（首次分析可能稍慢，随后逐手向前走；能接手就切进杀棋序列）',
-    fwdVcxLater: '前瞻推进 {k} 手后，进攻方出现 {r} 杀（{n} 手）——已并入推演线，一路走到五连',
-    fwdFiveNoVcx: '已五子连珠（共 {n} 手）—— 全程未出现{c}的 VCF / VCT 进攻可能，也未用到算杀（引擎推演线）',
-    fwdBlack: '黑子', fwdWhite: '白子',
-    fwdOk: '确定',
-    fwdLegend: '进攻方指示框（不可点）：紫框 = 黑子，浅蓝框 = 白子；自动 = 轮走方（算杀题面 = 子多一方）',
     ten: '十打（叫 10 个候选点）',
     docTitle: 'Meter Gomoku',
     dragCard: '按住标题栏可拖动换位；点击小横杠折叠 / 展开卡片',
@@ -158,32 +136,23 @@ var I18N = {
         '「平衡点」= 官方平衡搜索（引擎原生 **YXBALANCETWO 成对**，**不是**对弈引擎的搜索）按你选的「点数」给出黑白双方都没有明显优势的候选点，并把引擎给的评估分一并报出来；棋盘上的平衡点是一个细实线圆环，黑方淡紫、白方天蓝半透明填充，环里写胜率 / 评分 / 序号（|评估| ≤ 50 才是官方平衡窗口内的「平」；评估刻度 ScalingFactor=200 ⇒ 胜率 = sigmoid(评估/200)）；「点数」可在 1~6 之间切换（空盘固定 3 个：黑 1 固定天元，白 2 / 黑 3 由一次**成对**平衡搜索联合给出 —— 成对搜索才是官方口径的「平」，单点搜索在近乎空盘上评估会到 −350~−470，那是「一眼看出谁占优」的根源）；点数为奇数时**收尾那手也走成对搜索、只取这一对的第 1 手**，所以报出的评估分同样在 0 附近；「扫描分析」= 引擎原生 **YXSEARCHDEFEND**（Rapfi 整合包同一算法，宿主**不再补 PASS**）：候选范围临时放全盘，对每一个空点持续深算 —— 每个点的 % 就是「**轮到的一方**落在这里」的胜率（轮到黑是黑子的胜率，轮到白是白子的胜率）；圆环大小**固定**，只按「相对本帧最高胜率」分四档上色：最高一段是原本的蓝，之后依次海蓝、浅天蓝、白蓝，透明度随档位下降，最低一档也只减 25%（仍保留 75%）；搜索越算越深、越算越准，点「停止分析」后**最后一帧保留在棋盘上**，落子或「清除计算」才消失。',
         '「AI 视图」= AI 思考期间在棋盘上铺它的候选点（圆形、格内是评估分），AI 一落子就撤掉。',
         '「分析计算」= 棋盘下方的开关型功能键：开启后在**主车道**持续深算当前局面，铺出引擎当前榜单（最佳点+候选，最多 8 个）；随搜索加深自然微变并收敛，用户落子 / 悔棋自动重开会话，仪表盘用时跨轮累加；再点一次 = 停止。摆盘 / 残局 / 双人手动对弈同样可用。',
-        '「清除计算」与「计算」并排：一键擦掉**本卡里任意项目**留在棋盘上的标记 —— 计算 / 多点分析 / 平衡点的徽标与评估分、扫描分析的固定圆环与百分比，以及前瞻 · VCF · VCT 的序号、虚线与代码链；只清标记，不动局面本身。',
         '「分析路线」= 「计算评估」卡片下方的高框：分析点数设成几就铺几条路线，每条是引擎回吐的整条 PV（名次 / 深度 / 胜率 / 评分 + 坐标链）；鼠标悬停某个坐标 = 预览这条线走到那一手，点一下 = 把这条线钉在棋盘上（搜索刷新也不会丢），再点一次取消；双击某个坐标 = 直接把这条路线走到那一手（gomocalc 的双击落线）。',
         '仪表盘同步给出深度、速度、节点、用时与评估分；下方评估曲线按黑 / 白两条记录整局走势（纵轴随分数自动进位）。',
       ]},
-      { t: '四、前瞻 / VCF / VCT', ps: [
-        '「前瞻」从当前局面逐手推演，一路走到盘面真的五子连珠才结束 —— 不凭引擎的胜负判断提前定性（最坏情况是铺满棋盘判和）。第一手会加强全局计算来找突破口，提示栏同时给出预计耗时区间。',
-        '「VCF」= 连续冲四必胜搜索；「VCT」= 冲四 + 活三连续威胁搜索。两者都跑本地算杀器（多线程并行 + 迭代加深），命中即给出必胜线；没命中会明确告知「所选进攻方不存在该强制杀」。选了 VCF / VCT 时边走边回探，一能接手就切进杀棋序列。',
-        '点「黑子 / 白子」框 = 指定算杀的进攻方（进攻训练选己方色，防守预判选对手色），再点一下取消。',
-        '推演子是半透明的：数字 = 第几手；悬浮代码链可预览到那一手，点击代码选中、「确定」把这一段落到棋盘（之后还能接着往下确定）。',
-        '推演每一步都做必应校验：能连五就连五、对手只差一手成五就必堵、对手活三而自己无四则必应 —— 防守方不会白白送掉杀棋。',
-      ]},
-      { t: '五、复盘', ps: [
+      { t: '四、复盘', ps: [
         '顶栏「复盘」= 直接启动配套的「复盘分析」软件（Review and analyze，独立窗口、独立 Rapfi 引擎进程），分析当前局面不会影响训练器。',
         '「历史」入口已从顶栏移除，界面保持简洁；需要在训练器里逐手回看时，用棋盘下方的「上一步 / 下一步」和「重来」即可。',
       ]},
-      { t: '六、识图（Gomoku Vision）', ps: [
+      { t: '五、识图（Gomoku Vision）', ps: [
         '「上传图片 / 截图」→ 选框自动贴住棋盘（并向外多留约棋盘 1/30 的余量，边缘棋子完整进图）→「识别」；结果同步成局面代码，可复制、也可载入练习。',
         '「修改」= 人工微调：交换黑白子（点一黑一白即互换）、删除棋子、补充黑子 / 白子；Ctrl+Z 撤销。',
         '「VC 模式」= 算杀题模式：黑白子数可以不等，补充黑 / 白子不限数量、删除棋子任意删，左侧提示栏逐条说明。载入练习后自动切成残局模式，只预设进攻方（子多的一方），算杀不会自动开 —— 点「VCF」或「VCT」由你自己决定。',
         '「裁剪」可在识别前先框选图片区域；每次上传的图片自动进「图片抽屉」（超过 150 张清最老），支持多选、删除与复制。',
       ]},
-      { t: '七、规则与外观', ps: [
-        '规则：无禁手 / 无禁手 · 长连不赢 / 连珠（有禁手，黑方三三、四四、长连禁手）；前瞻与算杀都跟随所选规则。',
+      { t: '六、规则与外观', ps: [
         '界面语言只在「设置」窗里切换（中文 / English），切换后训练器与复盘分析等所有窗口同步；「主题」打开主题窗（20 套主题 + 自定义调色板）；右栏卡片可拖动换位、点小横杠折叠，布局自动记忆。',
       ]},
-      { t: '八、连线功能（对战平台 / 外部棋局）', ps: [
+      { t: '七、连线功能（对战平台 / 外部棋局）', ps: [
         '打开与框选：顶部「连线」键打开连线窗 → 点「框选棋盘」在屏幕上拖出目标棋盘的范围 → 点窗栏的「识别」键。框由紫色变蓝绿色、四角出现 L 形角框与定位点 = 识别成功。识别全程静默在后台做（帧间像素差分：画面静止时零消耗，棋子一变才重新识别），框色不会来回闪。',
         '分工：连线窗负责识别与 AI；主窗大棋盘只同步显示识别到的局面与执子设置，不参与评估、不落子 —— 所以不会出现两侧互相抢着算的情况。',
         'AI 执子与思考时间：连线窗的「AI 执黑」/「AI 执白」二者互斥，选中会无条件同步到主窗「对局设置」里的执子；「思考时间」同样同步（两边一个口径）。',
@@ -202,7 +171,6 @@ var I18N = {
     aboutUpdates: '最近更新',
     aboutUpdateList: [
       { v: '4.52', items: [
-        '复盘版：计算评估的「分析路线」加高为完整内板块，去掉嵌套滚动条并隐藏前瞻；黑白柱状图按一黑一白合并成一根柱，标号为手数',
         '图表悬停信息移到上方提示框；曲线常态标签加大并避让曲线，选中棋子加发光虚线框',
         '「其他设置」改为天蓝色文字；左侧控制栏宽度调整为原来的 0.9；界面品牌统一为 Meter',
         '完整支持中英文切换（设置窗或复盘控制栏的中 / EN 键）；适配低分辨率屏幕与 Windows 10 以上系统',
@@ -237,7 +205,6 @@ var I18N = {
         '识别参数真正生效：5 项阈值（灰度 / 黑白偏移、黑 / 白百分比）任意一项偏离默认值就切换到严格判定 —— 结果按你设的参数出，底层的「松阈值重判 / 自制读子 / 局部对比」整条兜底链不再静默改写；只有全部保持默认时才启用兜底',
         '后台思考重做：改用引擎原生 pondering（与官方整合包同一套节奏）—— 开着时对手思考期间引擎就在算我方应对，你一落子它已就绪；关着时引擎落子后立刻停，不再空转（CPU 常年高占用的一大来源）',
         '对局设置新增「style（谨慎度）」六档：0 最激进（5×5 候选）… 5 最谨慎（全盘），默认 3（官方推荐档），带方向说明；同一板块新增「多主变」行（1~8，默认 3）',
-        '「分析点数」与「多主变」共用同一份值、两端双向同步，并接通多点分析、前瞻深算（下限放到 1~2）与扫描分析的候选上限',
         '引擎变体自动基准修正：auto-bench 之前会把 avx2 误判成最快，现在按实测 nps 选出真实最快的变体',
         '候选点去重下沉到引擎回执层：同一个点只出现一次，不再出现重复名次',
         '对局设置卡片分组：只有「引擎」板块（选点范围 / 分析点数 / 线程 / 哈希）用虚线框，其余板块不加框',
@@ -252,7 +219,6 @@ var I18N = {
     aboutApp: 'Meter Gomoku',
     aboutFeatList: [
       '三种模式：对弈（AI 执黑 / AI 执白可自由开关，两个都开即 AI 自打）/ 自由摆盘 / 残局（自摆局面 + 「确定」定盘，重新开始回到该局面）',
-      '前瞻推演：一路走到盘面真的五子连珠；VCF / VCT 本地算杀（多线程并行 + 迭代加深）',
       '计算评估：计算 / 清除计算 / 多点分析 / 平衡点（1 或 2 点）/ 扫描分析，另配 AI 视图与面板下方的「分析路线」框',
       '评估曲线：纵轴随分数动态进位，最大可到 ±1200；仪表盘给出深度 / 速度 / 节点 / 用时',
       '三种规则：无禁手 / 无禁手 · 长连不赢 / 连珠（有禁手）',
@@ -357,7 +323,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     setDescAnalysis: '分析计算、平衡点、扫描分析',
     setDescSetup: '模式、思考时间、规则、引擎参数',
     aiSideB: 'AI 执黑', aiSideW: 'AI 执白', aiTurnLbl: '思考时间',
-    tagBal1: '一手平衡', tagBal2: '二手平衡', tagFwd: '前瞻推演', tagTen: '十打选点',
+    tagBal1: '一手平衡', tagBal2: '二手平衡', tagTen: '十打选点',
     eval: '评估', best: '最佳', curve: '评估曲线', blackCurve: '黑子', whiteCurve: '白子',
     score: '分数', winRate: '胜率',
 
@@ -496,7 +462,6 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     abSysCpu: '处理器', abSysIsa: '指令集', abSysMem: '系统内存',
     abSysCores: '{p} 核 {l} 线程', abSysCache: 'L1 {a} · L2 {b} · L3 {c}',
     abSysUsed: '已用 {u}% · 可用 {a}', abSysEngine: '引擎变体',
-    fwdAiOff: '前瞻已接管引擎：AI 自动落子暂停（关前瞻恢复）',
     vis: '识图',
     visTitle: '识图 · 把棋盘图片变成局面',
     visTtl: '把棋盘图片变成局面',
@@ -554,11 +519,10 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     veAddB: '黑子开始', veAddW: '白子开始',
     veUndo: '撤销', veUndoNone: '没有可撤销的操作（每步落定后才能撤）',
     visCountBad: '★ 黑白数异常（黑 {b} / 白 {w}）—— 已禁用「保存到历史 / 加载到练习」，请用「修改」修正后再试',
-    visVc: 'VC 模式', visVcTip: '算杀题模式：黑白子数不统一也可保存/加载（VCF/VCT 题面常见黑远多于白）；加载到练习后只预设进攻方，算杀由你点「VCF / VCT」自己开',
-    visVcOn: 'VC 模式开：黑白子数不统一也可保存/加载；加载后请自己点「VCF」或「VCT」开始算杀（默认进攻方 = 子多一方）',
+    visVc: 'VC 模式', visVcTip: '题面模式：黑白子数不统一也可保存/加载（残局题面常见黑远多于白）',
+    visVcOn: 'VC 模式开：黑白子数不统一也可保存/加载',
     visVcOff: 'VC 模式关：恢复黑白子数校验（黑=白 或 黑=白+1）',
     visVcPass: '★ VC 模式放行：黑 {b} / 白 {w}（子数不统一），可直接保存/加载',
-    visVcArm: 'VC 模式已就绪：进攻方已预设为子数占优的一色 —— 点「VCF」或「VCT」开始算杀（不会自动开）',
     veSwapHint: '交换模式：点一颗黑子，再点一颗白子 → 这两子互换颜色；可连续交换，再点本键或按 Esc 退出',
     veSwapNext: '已选中 1 颗 —— 再点一颗对面颜色的子即互换',
     veSwapDone: '已互换 · 黑 {b} / 白 {w} · 可继续点选交换',
@@ -591,7 +555,7 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     visCode: '棋盘代码',
     visCodeCopied: '棋盘代码已复制',
 
-    nbest: '分析点数', nbestHint: '至多 81 点（与「对局设置 · 分析点数」同一设置）',
+    nbest: '分析点数', nbestHint: '至多 32 点（与「对局设置 · 分析点数」同一设置）',
     anIdle: '选一个功能键开始计算，结果会标在棋盘上',
     anRunning: '计算中…', anStopped: '已停止计算', anEmpty: '棋盘还是空的：先落几手再算',
     anDraft: '演算中…第 {r} 轮草稿',
@@ -657,8 +621,6 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     fbBlocked: '禁手：黑方不能下在这里（三三 / 四四 / 长连）—— 盘上画红叉的点就是禁手点',
     fbKind33: '三三禁手', fbKind44: '四四禁手', fbKindOL: '长连禁手',
     fbPlayed: '黑方 {xy} 走出{k}，黑方判负，白方胜',
-    fbCaught: '白方抓禁手：下一手 {xy} 成五，黑方 {xy} 为{k}，黑方判负，白方胜',
-    fbCaughtMulti: '白方下一手有 {n} 个成五点，黑方无法全部防守，白方胜',
   },
   en: {
     title: 'Meter Gomoku',
@@ -717,37 +679,14 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     rvNum: 'Numbers', rvNumHint: 'Mark each stone with its move number',
     rvKeyHint: 'Ctrl+Z previous · Ctrl+R restart',
     preview: 'Hover box', previewHint: 'Rounded box shown when hovering the board',
-    fwd: 'Look-ahead',
-    fwdIdle: 'Press "Look-ahead" to auto-play from this position to five-in-a-row',
-    fwdRunning: 'Deriving… {k} moves',
 
-    fwdEta: 'Computing - first move within {d}s (deeper global search), whole run {a}s ~ {b}s',
     anEta: 'Computing… expect within {s}s',
-    fwdDone: 'Simulated to five-in-a-row ({n} moves) - engine self-play line, not a forced mate: hover a code to preview, click to commit',
-    fwdCap: 'Stopped at {n} moves: the engine gave no legal point here (engine self-play line, not a forced mate; re-derives when the position changes)',
-    fwdFull: 'Board is full after {n} moves without a five - a draw (engine self-play line, not a forced mate)',
-    fwdVcf: 'VCF solved: {n} forcing fours win (every defence is forced) - hover a code to preview, click to commit',
-    fwdVct: 'VCT solved: {n} continuous threats (fours / open threes) win - hover a code to preview, click to commit',
 
-    fwdVcfHit: 'VCF win found: {n} moves; attacker: {c} (odd numbers = attacker, even = defender)',
-    fwdVctHit: 'VCT win found: {n} moves; attacker: {c} (odd numbers = attacker, even = defender)',
-    fwdVcfNone: 'No VCF (forcing fours) win exists for {c} (the chosen attacker) in this position',
-    fwdVctNone: 'No VCT (continuous threats) win exists for {c} (the chosen attacker) in this position',
-    fwdClear: 'Clear',
-    markCleared: 'Cleared every analysis mark on the board (Live analysis / Balance picks / Scan def / Lookahead \u00b7 VCF \u00b7 VCT)',
-    vcxPopTitle: 'Solver result',
-    fwdAtkAuto: 'Attacker: auto - the side to move (mate puzzles: the majority side, as usual). The black/white frames are indicators only, not clickable',
-    fwdAtkB: 'Attacker: Black (auto)',
-    fwdAtkW: 'Attacker: White (auto)',
-    fwdFindVcf: 'VCF', fwdFindVct: 'VCT',
-    fwdFindRun: 'Searching {k}… (multi-worker + iterative deepening)',
+    clearCalc: 'Clear calc',
+    markCleared: 'Cleared every analysis mark on the board (Compute / Multi-point / Balanced picks / Scan def)',
+    sideBlack: 'Black', sideWhite: 'White',
+    aiQuietToast: 'AI auto-play paused while evaluating',
 
-    fwdProbing: 'Analysing the breakthrough: {r} ... (the first pass may take a moment, then it walks on; it switches to the kill sequence as soon as one exists)',
-    fwdVcxLater: 'After {k} moves the attacker has a {r} win ({n} moves) - merged into the line, running on to five in a row',
-    fwdFiveNoVcx: 'Reached five in a row in {n} moves - no VCF / VCT attacking chance for {c} ever appeared (engine line throughout)',
-    fwdBlack: 'Black', fwdWhite: 'White',
-    fwdOk: 'Commit',
-    fwdLegend: 'Attacker indicators (not clickable): purple = black, light blue = white; auto = side to move (majority side in mate puzzles)',
     ten: 'Ten-call (10 candidates)',
     docTitle: 'Meter Gomoku',
     dragCard: 'Drag the title bar to move it; click the bar to fold / unfold the card',
@@ -774,32 +713,24 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
         '"Compute" deep-searches the position and marks the best point (press again to stop); "Multi-point" returns 2-8 candidates with rank and score in each badge.',
         '"Balanced 1" picks the candidate whose evaluation is closest to zero; "Balanced 2" plays each candidate out and reads the reply before choosing; "Scan analysis" runs the engine-native YXSEARCHDEFEND exactly as the Rapfi bundle does - no extra pass, the candidate range is widened to the whole board, and every empty point is searched continuously. Each percentage is the win rate of the side to move if it plays there (Black when Black is to move, White when White is). All rings share one fixed size; only the colour changes, in four steps measured against the best value of the frame: the original blue for the top band, then sea blue, light sky blue and white-blue, with opacity falling by band but never dropping below 75%. The search keeps deepening; "Stop analysis" keeps the last frame on the board until you play or press "Clear calc".',
         '"AI view" shows the AI candidates (circles with scores) only while it thinks, and clears the moment it moves.',
-        '"Clear calc" sits next to "Compute": one press wipes whatever any card item left on the board - badges and scores from Compute / Multi-point / Balanced 1 / Balanced 2, the fixed rings and percentages of Scan analysis, and the numbers, dashed lines and code chain of Look-ahead / VCF / VCT. It clears marks only, never the position.',
         'The "Routes" panel sits under the analysis card: set the analysis points to N and N routes are laid out, each with the full engine PV (rank / depth / win rate / score plus the coordinate chain); hover a coordinate to preview up to that move, click to pin the line on the board (it survives search refreshes), click again to release it, and double-click a coordinate to play that route onto the board (gomocalc behaves the same way).',
         'The dashboard shows depth, speed, nodes, time and evaluation; the curve below tracks the whole game for both colours (the axis rescales itself).',
       ]},
-      { t: '4. Look-ahead / VCF / VCT', ps: [
-        '"Look-ahead" derives move by move and only ends when a real five-in-a-row appears - it never stops early on the engine verdict (worst case: the board fills up as a draw). The first move gets a deeper global search to find the breakthrough, and the hint shows an expected duration range.',
-        '"VCF" = continuous-four mate search; "VCT" = four + open-three threat search. Both run the local solver (multi-worker, iterative deepening): a hit gives a forced win line, a miss says plainly that no such forced mate exists. With VCF/VCT selected it re-probes at every step and switches into the kill sequence as soon as one exists.',
-        'Click the Black / White badge to force the attacker (your colour for attack training, the opponent for defence drills); click again to cancel.',
-        'Preview stones are translucent and numbered; hover the code chain to preview up to that move, click a code to select it, then OK commits that stretch onto the board.',
-        'Every derived move passes a must-answer check: complete a five if one exists, block the opponent five, and answer an open three when you have no four of your own - the defence never hands you a free win.',
-      ]},
-      { t: '5. Review', ps: [
+      { t: '4. Review', ps: [
         'The "Review" button launches the companion "Review and analyze" app (its own window and its own Rapfi engine process, so analysing a position never disturbs the trainer).',
         'The History entry has been removed from the top bar to keep the interface clean; to walk through a game inside the trainer, use Previous / Next and Reset below the board.',
       ]},
-      { t: '6. Vision (Gomoku Vision)', ps: [
+      { t: '5. Vision (Gomoku Vision)', ps: [
         'Upload or screenshot - the frame snaps to the board automatically, leaving a ~1/30 board margin so edge stones stay inside - then Recognize; the result is mirrored into a board code you can copy or load into practice.',
         '"Edit" fine-tunes by hand: swap B/W (click one black + one white), remove stones, fill black/white; Ctrl+Z undoes.',
         '"VC Mode" = mate-puzzle mode: unbalanced black/white counts are allowed, filling is unlimited and removal is free, with every rule spelled out in the left hint bar. Loading into practice switches to Endgame and only presets the attacker (the majority side) - the mate search never starts by itself, you press VCF or VCT.',
         '"Crop" lets you frame the picture before recognition; every upload is auto-saved into the picture drawer (oldest dropped past 150), with multi-select, delete and copy.',
       ]},
-      { t: '7. Rules & appearance', ps: [
+      { t: '6. Rules & appearance', ps: [
         'Rules: free-style (no forbidden), overline does not win, Renju (double-three / double-four / overline forbidden), Swap-1, Yamaguchi and Taraguchi-10; look-ahead and mates follow the chosen rule. Swap-style rules open a small popup to pick first or second.',
         'The interface language is switched only in Settings (中文 / English) and is synced to every window, including Review and analyze; "Themes" opens the theme page (20 themes plus a custom palette); right-side cards can be dragged to reorder and folded with the dash, and the layout is remembered.',
       ]},
-      { t: '8. Link mode (play in another app)', ps: [
+      { t: '7. Link mode (play in another app)', ps: [
         'Open and select: press "Link" on the top bar to open the Link window, click "Select board" and drag a rectangle over the target board, then press "Recognize" on its title bar. The box turning teal with L-shaped corner brackets and anchors means success. Recognition runs silently in the background (inter-frame pixel diff: no work at all while the board is still, re-read only when something changes), so the frame colour never flickers.',
         'Who does what: the Link window owns recognition and the AI; the main board only mirrors the recognised position and the AI-side settings - it never evaluates and never drops a stone, so the two windows can never fight over the same search.',
         'AI side and thinking time: "AI plays Black" / "AI plays White" are mutually exclusive, and the choice is mirrored unconditionally into Game Setup in the main window; Thinking time is mirrored the same way.',
@@ -868,7 +799,6 @@ tagDefend: '扫描分析', tagCalc: '计算评估', tagNbest: '多点分析',
     aboutApp: 'Meter Gomoku',
     aboutFeatList: [
       'Three modes: play the AI / free placement / endgame (set up a position and Confirm it; Restart returns to it)',
-      'Look-ahead that runs to a real five-in-a-row; local VCF / VCT mate solver (multi-worker, iterative deepening)',
       'Evaluation: Compute / Clear calc / Multi-point / Balanced 1 or 2 / Scan analysis, plus AI view and the Routes panel',
       'Eval curve with a self-rescaling axis up to +/-1200; dashboard with depth / speed / nodes / time',
       'Three rules: freestyle / overline-loses / Renju (forbidden moves)',
@@ -972,7 +902,7 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     setDescAnalysis: 'Live analysis, balance, scan defence',
     setDescSetup: 'Mode, think time, rules, engine knobs',
     aiSideB: 'AI Black', aiSideW: 'AI White', aiTurnLbl: 'Think time',
-    tagBal1: 'Balance 1', tagBal2: 'Balance 2', tagFwd: 'Look-ahead', tagTen: 'Ten-call',
+    tagBal1: 'Balance 1', tagBal2: 'Balance 2', tagTen: 'Ten-call',
     eval: 'Eval', best: 'Best', curve: 'Eval curve', blackCurve: 'Black', whiteCurve: 'White',
     score: 'Score', winRate: 'Win rate',
     history: 'History', saved: 'Saved', openDrawer: 'History',
@@ -1100,7 +1030,6 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     abSysCpu: 'CPU', abSysIsa: 'ISA', abSysMem: 'Memory',
     abSysCores: '{p}C {l}T', abSysCache: 'L1 {a} · L2 {b} · L3 {c}',
     abSysUsed: '{u}% used · {a} free', abSysEngine: 'Engine build',
-    fwdAiOff: 'Look-ahead took over the engine: AI auto-play paused (restored on close)',
     vis: 'Vision',
     visTitle: 'Vision · turn board pictures into positions',
     visTtl: 'Turn board pictures into positions',
@@ -1133,11 +1062,10 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     visLowRes: 'Low-resolution picture ({w}×{h}); recognition may be inaccurate',
     visOk: 'Recognized {b} black and {w} white stones',
     visCountBad: 'Imbalanced stones (black {b} / white {w}): Save / Load disabled - use Edit to make black=white or black=white+1',
-    visVc: 'VC Mode', visVcTip: 'Mate-puzzle mode: unbalanced stone counts may be saved/loaded (VCF/VCT diagrams often have far more black than white); loading only presets the attacker - you start the mate search yourself with VCF / VCT',
-    visVcOn: 'VC Mode ON: unbalanced counts may be saved/loaded; after loading, press VCF or VCT yourself to start the mate search (attacker defaults to the majority side)',
+    visVc: 'VC Mode', visVcTip: 'Puzzle mode: unbalanced black/white counts may be saved/loaded (positions often have far more black than white)',
+    visVcOn: 'VC Mode ON: unbalanced counts may be saved/loaded',
     visVcOff: 'VC Mode OFF: stone-count check restored (black=white or black=white+1)',
     visVcPass: 'VC Mode allows: black {b} / white {w} (unbalanced) - save/load enabled',
-    visVcArm: 'VC Mode ready: attacker preset to the majority colour - press VCF or VCT to start the mate search (nothing runs automatically)',
     visSuspect: 'The picture may be blurry — result may be inaccurate, please double-check; ',
     visPartial: 'The board may be incomplete (partial view), stones loaded centered; ',
     visNone: 'Upload a picture or take a screenshot first',
@@ -1193,7 +1121,7 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     veEditOn: 'Edit mode: right-click the board for the same menu',
     veEditOff: 'Edit mode off',
     veRightMenu: 'Right-click menu: pick an action',
-    nbest: 'Points', nbestHint: 'Up to 81 (same setting as Analysis points in Game settings)',
+    nbest: 'Points', nbestHint: 'Up to 32 (same setting as Analysis points in Game settings)',
     anIdle: 'Pick a button to compute; results are drawn on the board',
     anRunning: 'Computing…', anStopped: 'Stopped', anEmpty: 'Board is empty: place a few stones first',
     anDraft: 'Drafting… round {r}',
@@ -1262,8 +1190,6 @@ tagDefend: 'Defence scan', tagCalc: 'Evaluate', tagNbest: 'N-best',
     fbBlocked: 'Forbidden: Black may not play here (3-3 / 4-4 / overline) - the red crosses on the board are exactly those points',
     fbKind33: 'double-three', fbKind44: 'double-four', fbKindOL: 'overline',
     fbPlayed: 'Black played {xy} ({k}) - Black loses, White wins',
-    fbCaught: 'White catches a forbidden move: next {xy} makes five, but {xy} is a {k} for Black - Black loses, White wins',
-    fbCaughtMulti: 'White has {n} immediate five points - Black cannot block all, White wins',
   },
 };
 function T(k) { var d = I18N[S.lang] || I18N.zh; return d[k] !== undefined ? d[k] : k; }
@@ -1366,10 +1292,6 @@ var G = {
 
          deferTmr: null },
 
-  fwd: { on: false, gen: 0, line: [], idx: -1, hover: -1, busy: false, timer: 0,
-         committed: -1, hold: false, sel: -1, hoverTimer: 0, base: 0, kind: '', atk: 0,
-
-         wantVcx: false, want: '', want2: '', vcxAt: -1, vcxMarks: [] },
 };
 
 function newBoard() {
@@ -1484,8 +1406,7 @@ function grab() {
    'btn_rv_num',
    't_preview','chk_preview','t_previewHint',
    't_undoMark','chk_undoMark','t_undoMarkHint','t_stoneSound','chk_stoneSound','t_stoneSoundHint',
-   'fwdBox','btn_fwd','btn_fwd_vcf','btn_fwd_vct','btn_fwd_ok','btn_fwd_prev','btn_fwd_next','fwdBody','fwdMsg','fwdSeq','fwdLg','fwdLgB','fwdLgW','btn_fwd_clear',
-   'vcxPop','vcxPopBody','vcxPop_close','t_vcxPop',
+   
    't_engine','t_depth','t_speed','t_nodes','t_time','t_eval','t_best',
    'st_depth','st_speed','st_nodes','st_time','st_eval','st_best','st_line','pvBox',
 
@@ -1793,7 +1714,6 @@ function layoutApply(map) {
   G.coach = []; G.coachGen++;
   anaReset();
   G.missRings = [];
-  if (G.fwd && G.fwd.on && !G.fwd.hold) fwdQueue();
   paint();
   syncCodeUI();
   return true;
@@ -2655,91 +2575,6 @@ function paint() {
     ctx.restore();
   }
 
-  if (G.fwd && G.fwd.on && G.fwd.line.length && aiDecorOn()) {
-    var show = fwdShowIdx();
-
-    if (G.fwd.kind && G.fwd.vcxAt >= 0) {
-      ctx.save();
-      ctx.setLineDash([Math.max(3, gap * 0.16), Math.max(2.5, gap * 0.12)]);
-      ctx.lineWidth = Math.max(1.4, gap * 0.05);
-      ctx.strokeStyle = 'rgba(96,146,248,.85)';
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.beginPath();
-      var dashStarted = false;
-      var dFrom = Math.max(G.fwd.committed + 1, G.fwd.vcxAt);
-      for (var di = dFrom; di <= show && di < G.fwd.line.length; di++) {
-        var dm = G.fwd.line[di];
-        var dxp = pad + dm.x * gap, dyp = pad + dm.y * gap;
-        if (!dashStarted) { ctx.moveTo(dxp, dyp); dashStarted = true; }
-        else ctx.lineTo(dxp, dyp);
-      }
-      if (dashStarted) ctx.stroke();
-      ctx.restore();
-    }
-
-    if (G.fwd.vcxAt >= 0 && G.fwd.vcxMarks.length) {
-      for (var mi = 0; mi < G.fwd.vcxMarks.length; mi++) {
-        var mk0 = G.fwd.vcxMarks[mi];
-        if (mk0.i < G.fwd.vcxAt || mk0.i > show || mk0.i <= G.fwd.committed) continue;
-        if (mk0.t < 4) continue;
-        var mpx = pad + mk0.x * gap, mpy = pad + mk0.y * gap;
-        ctx.save();
-        if (mk0.t >= 5) {
-          ctx.setLineDash([Math.max(4, gap * 0.30), Math.max(3, gap * 0.18)]);
-          ctx.lineWidth = Math.max(1.8, gap * 0.06);
-          ctx.strokeStyle = 'rgba(59,108,242,.68)';
-          ctx.beginPath(); ctx.arc(mpx, mpy, r * 1.72, 0, Math.PI * 2); ctx.stroke();
-          ctx.beginPath(); ctx.arc(mpx, mpy, r * 1.22, 0, Math.PI * 2); ctx.stroke();
-        } else {
-          ctx.setLineDash([Math.max(3.5, gap * 0.22), Math.max(2.5, gap * 0.14)]);
-          ctx.lineWidth = Math.max(1.5, gap * 0.052);
-          ctx.strokeStyle = 'rgba(88,164,246,.60)';
-          var hw = r * 1.62;
-          ctx.beginPath(); ctx.rect(mpx - hw, mpy - hw, hw * 2, hw * 2); ctx.stroke();
-        }
-        ctx.restore();
-      }
-    }
-    for (var fi = 0; fi <= show && fi < G.fwd.line.length; fi++) {
-
-      if (fi <= G.fwd.committed) continue;
-      var fm = G.fwd.line[fi];
-      var fx = pad + fm.x * gap, fy = pad + fm.y * gap;
-
-      ctx.globalAlpha = (G.fwd.vcxAt >= 0 && fi >= G.fwd.vcxAt) ? 0.8 : 0.52;
-      ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2);
-      ctx.fillStyle = css(fm.c === 1 ? '--blk' : '--wht'); ctx.fill();
-      var gr = ctx.createLinearGradient(fx - r, fy - r, fx + r, fy + r);
-      if (fm.c === 1) { gr.addColorStop(0, 'rgba(140,200,255,.95)'); gr.addColorStop(1, 'rgba(190,150,255,.95)'); }
-      else { gr.addColorStop(0, 'rgba(120,220,235,.95)'); gr.addColorStop(1, 'rgba(170,190,255,.95)'); }
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = gr;
-      ctx.lineWidth = Math.max(1.2, gap * 0.035);
-      ctx.stroke();
-
-      ctx.globalAlpha = 0.98;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      if (S.showNum) {
-
-        ctx.font = '600 ' + Math.max(7, gap * 0.42) + 'px "Segoe UI",system-ui,sans-serif';
-        var ng2 = ctx.createLinearGradient(fx - r, fy - r, fx + r, fy + r);
-        if (fm.c === 1) { ng2.addColorStop(0, '#8ec9ff'); ng2.addColorStop(1, '#d0a8ff'); }
-        else { ng2.addColorStop(0, '#17b3d4'); ng2.addColorStop(1, '#7d8fe2'); }
-        ctx.fillStyle = ng2;
-        ctx.fillText(String(G.fwd.base + fi + 1), fx, fy + 0.5);
-      } else {
-        ctx.font = '700 ' + Math.max(9, Math.round(r * 0.95)) + 'px "Segoe UI",system-ui,sans-serif';
-        var ng = ctx.createLinearGradient(fx - r, fy - r, fx + r, fy + r);
-        if (fm.c === 1) { ng.addColorStop(0, '#8ec9ff'); ng.addColorStop(1, '#d0a8ff'); }
-        else { ng.addColorStop(0, '#4fd4ea'); ng.addColorStop(1, '#9fb2ff'); }
-        ctx.fillStyle = ng;
-        ctx.fillText(String(fi + 1), fx, fy + 0.5);
-      }
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  
   for (var sy = 0; sy < N; sy++) for (var sx = 0; sx < N; sx++) {
     var sc = G.board[sy][sx];
     if (!sc) continue;
@@ -2873,7 +2708,7 @@ function drawRingLabels(ctx, px, py, r, topTxt, botTxt, fsScale, fitF) {
   ctx.fillStyle = '#ffffff'; ctx.fillText(botTxt, px, py + r * 0.34);
 }
 
-// The analysis point count goes up to 81, but the ring keeps the size it has always had:
+// The analysis point count goes up to 32, but the ring keeps the size it has always had:
 // shrinking with the point count made the win rate and score unreadable, and the user asked
 // for a constant ring size even when dozens of points share the board.
 function liveRingRadius(gap, n) {
@@ -3117,25 +2952,6 @@ var FB_MARKS = null, FB_KEY = '';
 function renjuRule() { var r = ruleForRender(); return r === 2 || r === 6 || r === 7 || r === 8; }
 function renjuRulesOn() { var r = +S.rule; return r === 2 || r === 6 || r === 7 || r === 8; }
 
-function renjuForcedLoss(b, side) {
-  if (side !== 1 || RV_MODE || !renjuRulesOn()) return null;
-  var x, y, fives = [];
-  for (y = 0; y < N; y++) for (x = 0; x < N; x++) {
-    if (b[y][x]) continue;
-    b[y][x] = 1;
-    var bWin = winAt(b, x, y, 1, true);            b[y][x] = 0;
-    if (bWin) return null;                         b[y][x] = 2;
-    var wWin = winAt(b, x, y, 2, false);
-    b[y][x] = 0;
-    if (wWin) fives.push([x, y]);
-  }
-  if (!fives.length) return null;
-  if (fives.length > 1) return { kind: 'multi', x: fives[0][0], y: fives[0][1], n: fives.length };
-  var k = renjuForbidKind(b, fives[0][0], fives[0][1]);
-  if (!k) return null;
-  return { kind: k, x: fives[0][0], y: fives[0][1] };
-}
-
 function forbiddenMarks() {
   if (RV_MODE || !renjuRule() || G.over) return [];
   var key = S.rule + '#' + boardFp();
@@ -3377,7 +3193,7 @@ var LocalAI = (function () {
       q.mode = (b.mode === 'two') ? 'two' : 'one';
       q.bias = b.bias | 0;
     } else {
-                  q.topN = Math.max(1, Math.min(81, b.topN | 0));
+                  q.topN = Math.max(1, Math.min(MAX_AN_POINTS, b.topN | 0));
       q.pondering = !b.noPonder;
       if (b.scan) q.mode = 3;
       // VCT (4) / VCF-only (5) reconnaissance: depth = attacker moves, nodes = threat-node cap.
@@ -3700,11 +3516,10 @@ function engineRule() {
 async function analyze(turnMs, topN, lane, side, tag, opt) {
 
   if (linkSessionOn()) return Promise.reject(new Error('link session: main analyze paused'));
-    var guardBoard = (opt && opt.board) || G.board;
-  var guardSide = (side === 1 || side === 2) ? side : curColor();
-  if (guardSide === 1 && renjuForcedLoss(guardBoard, 1)) {
-    return { candidates: [], best: null, forbidLoss: true, side: 1 };
-  }
+  // NOTE: no "white has two five-points -> black already lost" shortcut here. White's open
+  // four (or any double-five threat) is a forced win, not a terminal state: the game keeps
+  // playing until White actually completes the five (or Black plays a forbidden move), so
+  // analysis keeps returning real engine candidates instead of an empty forbidLoss result.
   try { bgThinkStop(); } catch (eBG) {}
         var liveWasOn = !!(typeof LIVE_AN !== 'undefined' && LIVE_AN && LIVE_AN.on);
   if (liveWasOn && !(opt && opt.keepLive)) { try { liveAnaStopJob(); } catch (eLS) {} }
@@ -3848,8 +3663,6 @@ async function refreshCoach() {
 var gAiGen = 0;
 async function aiMove() {
   if (G.busy) return;
-    var fkAI = renjuForcedLoss(G.board, curColor());
-  if (fkAI) { endForcedLoss(fkAI); return; }
   if (G.moves.length === 0 && curColor() === 1) {
     // (4.47 fix) the tengen open: G.size never existed, so an empty-board AI-black used to
     // throw "reading 'NaN'" inside place() and the engine never moved at all
@@ -3930,8 +3743,6 @@ async function aiAssistOnce() {
 
   if (G.busy || G.review || G.over || openActive() ||
       S.mode === 'place' || S.mode === 'endgame') return;
-    var fkA = renjuForcedLoss(G.board, curColor());
-  if (fkA) { endForcedLoss(fkA); return; }
 
   if (S.mode === 'pve' && isAiColor(curColor())) { aiMove(); return; }
   var myGen = ++gAiGen;
@@ -4137,7 +3948,6 @@ function place(x, y, fromRedo, byAI) {
   paint();
     try { setTimeout(function () { try { sfxStone('place'); } catch (e) {} }, 0); } catch (eSFX) {}
 
-  if (G.fwd && G.fwd.on && !G.fwd.hold) fwdQueue();
   if (keepScan && !G.over) {
     try { scanFollowSoon(0); } catch (e) {}
   }
@@ -4199,10 +4009,6 @@ function onBoardClick(ev) {
   if (S.mode === 'pve' && curColor() === 1 && renjuRule() && forbiddenAt(x, y)) {
     setStat(null, T('fbBlocked')); paint(); return;
   }
-    if (S.mode !== 'place' && S.mode !== 'endgame') {
-    var fkNow = renjuForcedLoss(G.board, curColor());
-    if (fkNow) { endForcedLoss(fkNow); paint(); return; }
-  }
   if (!place(x, y)) return;
   G.redo = [];
   afterMove();
@@ -4217,29 +4023,13 @@ function forbidPlayedText(kind, x, y) {
   var xy = coordName(x, y).toUpperCase();
   return T('fbPlayed').replace(/\{xy\}/g, xy).replace('{k}', forbidKindName(kind));
 }
-function forbidLossText(fk) {
-  if (!fk) return T('fbBlocked');
-  if (fk.kind === 'multi') return T('fbCaughtMulti').replace('{n}', String(fk.n || 2));
-  var xy = (fk.x >= 0 && fk.y >= 0) ? coordName(fk.x, fk.y).toUpperCase() : '-';
-  return T('fbCaught').replace(/\{xy\}/g, xy).replace('{k}', forbidKindName(fk.kind));
-}
-function endForcedLoss(fk) {
-  if (!fk) return false;
-  G.over = true;
-  G.overWinner = 2;
-  G.overKind = 'forbidloss';
-  G.overForbid = fk.kind;
-  G.think = [];
-  clearHeat();
-  setStat(G.lastStat, T('over') + ' · ' + forbidLossText(fk));
-  persistGame();
-  refreshUI();
-  return true;
-}
-
 function settleMove() {
   var last = G.moves[G.moves.length - 1];
   var term = last ? rvaTerminalMove(G.board, last) : null;
+  // Belt and braces: the terminal helper and winCheck() must agree; never let a real five
+  // stay unrecognised just because one helper missed it (this is how games used to continue
+  // after a winning move that crossed an overline in another direction).
+  if (!term && last && winCheck(G.board, last.x, last.y, last.c)) term = { winner: last.c, kind: 'five' };
   var editMode = (S.mode === 'place' || S.mode === 'endgame');
     if (term && (term.kind === 'five' || !editMode)) {
     G.over = true;
@@ -4254,10 +4044,6 @@ function settleMove() {
     refreshUI();
     return true;
   }
-    if (S.mode !== 'place' && S.mode !== 'endgame') {
-    var fk = renjuForcedLoss(G.board, curColor());
-    if (fk) return endForcedLoss(fk);
-  }
   persistGame();
   return false;
 }
@@ -4265,7 +4051,7 @@ function settleMove() {
 function winTextFor(winColor) {
   var my = myColor();
   if (my === 1 || my === 2) return (winColor === my) ? T('youWin') : T('youLose');
-  return (winColor === 1 ? T('fwdBlack') : T('fwdWhite')) + ' ' + T('youWin');
+  return (winColor === 1 ? T('sideBlack') : T('sideWhite')) + ' ' + T('youWin');
 }
 
 function afterMove() {
@@ -4355,7 +4141,7 @@ function applyGameState(o) {
       (o.mode === 'play' || o.mode === 'place' || o.mode === 'endgame')) S.mode = o.mode;
   var st = o.sett || {};
   var nb = Math.round(+st.nbest || 0);
-  if (nb >= 1 && nb <= 81) S.nbest = nb;
+  if (nb >= 1 && nb <= MAX_AN_POINTS) S.nbest = nb;
   var tm = +st.turnMs || 0;
   if (tm >= 200 && tm <= 300000) S.turnMs = tm;
   GAME_TS = +o.ts || 0;
@@ -4364,10 +4150,6 @@ function applyGameState(o) {
   try { if (els.num_turn) els.num_turn.value = turnSecs(); } catch (e) {}
   try { syncSideUI(); } catch (e) {}
   recomputeOver();
-    if (!RVA_MODE && G.over && G.overKind === 'forbidloss') {
-    var fkLoad = renjuForcedLoss(G.board, (G.moves.length % 2 === 0) ? 1 : 2);
-    if (fkLoad) setStat(null, T('over') + ' · ' + forbidLossText(fkLoad));
-  }
   paint();
   refreshCoach();
   return !!G.moves.length;
@@ -4401,30 +4183,20 @@ try {
 } catch (e) {}
 
 function recomputeOver() {
-  var over = false, winner = 0;
-  for (var i = G.moves.length - 1; i >= 0 && !over; i--) {
-    var m = G.moves[i];
-    if (winCheck(G.board, m.x, m.y, m.c)) { over = true; winner = m.c; }
-  }
-  if (!over) {
-        var lm = G.moves[G.moves.length - 1];
-    var tm = lm ? rvaTerminalMove(G.board, lm) : null;
-    if (tm && tm.kind !== 'five') {
-      over = true; winner = 2;
-      G.overKind = tm.kind; G.overForbid = tm.kind;
-    }
-  }
-  if (!over) {
-    var fk = renjuForcedLoss(G.board, (G.moves.length % 2 === 0) ? 1 : 2);
-    if (fk) {
-      over = true; winner = 2;
-      G.overKind = 'forbidloss'; G.overForbid = fk.kind;
-    }
-  }
-  G.over = over;
-  if (over) G.overWinner = winner;
-  else { G.overKind = ''; G.overForbid = ''; }
-  return over;
+  // Replay the move list chronologically through the single terminal evaluator
+  // (rvaGameEndAtFor) so live play, reload and review always agree on the ending:
+  // a five (any direction, even across an overline), a forbidden move, or White catching
+  // a forbidden forced loss. The old code mixed three independent scans and never set
+  // overKind for a five, leaving stale overKind/overForbid from the previous game.
+  G.over = false; G.overWinner = 0; G.overKind = ''; G.overForbid = '';
+  if (!G.moves.length) return false;
+  var end = rvaGameEndAtFor(G.moves, G.moves.length, S.rule);
+  if (!end) return false;
+  G.over = true;
+  G.overWinner = end.winner || (end.kind === 'five' ? 0 : 2);
+  if (end.kind === 'five') { G.overKind = 'five'; G.overForbid = ''; }
+  else { G.overWinner = 2; G.overKind = end.kind; G.overForbid = end.forbid || end.kind; }
+  return true;
 }
 
 var OPEN = null;
@@ -5167,7 +4939,7 @@ function refreshUI() {
                 ' · ' + egTxt);
   } else {
 
-    var colorName = (c === 1 ? T('fwdBlack') : T('fwdWhite'));
+    var colorName = (c === 1 ? T('sideBlack') : T('sideWhite'));
     if (aiVsAi()) setTurnPill(T('turnAiBoth').replace('{c}', colorName));
     else if (humanBoth()) setTurnPill(T('turnYouBoth').replace('{c}', colorName));
     else setTurnPill(isAiColor(c) ? (G.engineOffline ? T('offlinePill') : T('thinking')) : T('turnYou'));
@@ -5746,7 +5518,6 @@ function visKbEnter() {
 document.addEventListener('keydown', function (e) {
   var t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-  if (G.fwd && G.fwd.on && G.fwd.line.length) return;
   var visOpen = !!(els.visDrawer && !els.visDrawer.hidden);
   var drOpen = !!(els.drawer && !els.drawer.hidden);
   if (visOpen && !drOpen) {
@@ -5986,7 +5757,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.58';
+var APP_VERSION = '4.59';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';
@@ -8044,7 +7815,7 @@ function rvaApplyLang() {
   var mr = rvaEl('rvaMvRight'); if (mr) mr.title = rvaT('mvRightT');
   var det = rvaEl('rvaDetach');
   if (det) { det.textContent = rvaT('detach'); det.title = rvaT('detachTtl'); }
-  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.58）'; } catch (e1) {}
+  try { document.title = (en ? 'Review and analyze' : '复盘分析') + '（Meter Gomoku 4.59）'; } catch (e1) {}
   rvaSyncPin();
   var htitle = rvaEl('rvaHistTitle');
   if (htitle) htitle.textContent = rvaT('histTitle');
@@ -11010,8 +10781,14 @@ function batchSyncSelected() {
 }
 function batchHistEditPersist(force) {
   if (!HOST || !BATCH.curHist || !G.moves) return false;
+  // The history list is a read-only browser. persistGame() runs after every state change
+  // (move, undo, rule switch, new game), and while a history item was loaded it rewrote the
+  // stored SGF/TSV with whatever is on the board now - including an empty new game. Only an
+  // explicit edit (force) or an open batch editor that is not the history list writes back.
+  if (!force && BATCH.hist) return false;
   var code = '';
   try { code = movesToCode(G.moves) || ''; } catch (e) { return false; }
+  if (!code) return false;
     if (BATCH.cur && code === (BATCH.cur.code || '')) return false;     var now = Date.now();
   if (!force && now - (BATCH._histEditT || 0) < 1200) return false;
   BATCH._histEditT = now;
@@ -13022,16 +12799,6 @@ function rvaRepResult(rule) {
         en: 'Move ' + end.pos + ': ' + (end.winner === 1 ? 'Black' : 'White') + ' plays ' + xy +
             ' and completes five in a row; ' + (end.winner === 1 ? 'Black' : 'White') + ' wins.' };
     }
-    if (end.kind === 'forbidloss') {
-      var fx = (end.fx >= 0) ? coordName(end.fx, end.fy).toUpperCase() : '-';
-      var fname = (end.forbid === 'multi') ? rvaRepT('多个成五点', 'multiple five points')
-                                           : rvaRepForbid(end.forbid);
-      return { winner: 2, kind: 'forbidloss', pos: end.pos, xy: xy, finalWr: finalWr, finalEv: finalEv,
-        zh: '第 ' + end.pos + ' 手白方 ' + xy + ' 抓禁手：黑方唯一防点 ' + fx + ' 为' + fname +
-            '，黑方判负，白方胜。',
-        en: 'Move ' + end.pos + ': White plays ' + xy + ' and catches a forbidden move; Black\'s only block ' +
-            fx + ' is a ' + fname + '; White wins.' };
-    }
     return { winner: 2, kind: end.kind, pos: end.pos, xy: xy, finalWr: finalWr, finalEv: finalEv,
       zh: '第 ' + end.pos + ' 手黑方 ' + xy + ' 走出' + rvaRepForbid(end.kind) +
           '，按连珠规则判负，白方胜。',
@@ -14466,7 +14233,14 @@ function rvaCandWr(c) {
 }
 function rvaFiveOnBoardFor(b, m, rule) {
   if (!m) return 0;
-  var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]], best = 0;
+  // Five in ANY direction wins, even when another direction is longer (overline). In Renju
+  // (and in standard "overline does not win") a move that forms a real five wins even if it
+  // also makes a forbidden/long line - exactly what the engine does (pattern4 checks F5
+  // before OL) and what winAt() does. The old code took the longest run across all four
+  // directions and rejected the move whenever that was > 5, so a winning five that happened
+  // to cross an overline was never recognised as a win: settleMove()/rvaTerminalMove() then
+  // returned null, the game did not end, and review marked the position as unfinished.
+  var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]], ex = exactFiveFor(+rule, m.c);
   for (var d = 0; d < 4; d++) {
     var cnt = 1;
     for (var s = -1; s <= 1; s += 2) {
@@ -14475,11 +14249,9 @@ function rvaFiveOnBoardFor(b, m, rule) {
         cnt++; x += dirs[d][0] * s; y += dirs[d][1] * s;
       }
     }
-    if (cnt > best) best = cnt;
+    if (ex ? (cnt === 5) : (cnt >= 5)) return m.c;
   }
-  if (best < 5) return 0;
-  if (exactFiveFor(+rule, m.c) && best > 5) return 0;
-  return m.c;
+  return 0;
 }
 function rvaTerminalMoveFor(b, m, rule) {
   if (!m) return null;
@@ -14506,12 +14278,7 @@ function rvaGameEndAtFor(moves, n, rule) {
       if (t.kind !== 'five') { t.forbid = t.kind; t.fx = m.x; t.fy = m.y; }
       return t;
     }
-                var fk = renjuForcedLoss(b, 3 - m.c);
-    if (fk) {
-      return { winner: 2, kind: 'forbidloss', forbid: fk.kind, fx: fk.x, fy: fk.y,
-               n: fk.n || 1, forced: true, pos: i };
-    }
-  }
+          }
   return null;
 }
 function rvaSanitizeResFor(res, moves, rule) {
@@ -14524,7 +14291,6 @@ function rvaSanitizeResFor(res, moves, rule) {
     var ok;
     if (i === end.pos) {
       if (end.kind === 'five') ok = !!(d && d.terminal === end.winner && !d.forbid);
-      else if (end.kind === 'forbidloss') ok = !!(d && d.forced && d.forbid === end.forbid);
       else ok = !!(d && d.forbid === end.kind && !d.forced);
     } else {
       ok = !!(d && d.ended);
@@ -15636,7 +15402,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.58';
+  document.title = 'Chart · Meter Gomoku 4.59';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -15667,7 +15433,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.58';
+  document.title = 'Chart · Meter Gomoku 4.59';
 
     document.body.innerHTML =
     '<div class="rvc-only"><div class="rvc-head">' +
@@ -16905,7 +16671,6 @@ function ingestExternal(text) {
   openRecord(rec);
   renderDrawer();
 
-  if (o.vc) setTimeout(visVcArm, 450);
   return true;
 }
 
@@ -17392,17 +17157,7 @@ function applyLang() {
     balUI();               
     balPNLabel();
 
-    if (els.btn_fwd) els.btn_fwd.textContent = d.fwd;
-    if (els.btn_fwd_ok) els.btn_fwd_ok.textContent = d.fwdOk;
-    if (els.fwdLg) {
-      els.fwdLg.title = d.fwdLegend;
-
-      var lgEms = els.fwdLg.querySelectorAll('em');
-      if (lgEms[0]) lgEms[0].textContent = d.fwdBlack;
-      if (lgEms[1]) lgEms[1].textContent = d.fwdWhite;
-    }
     document.body.setAttribute('data-lang', S.lang || 'zh');
-    if (els.fwdMsg && !G.fwd.busy && !(G.fwd.line && G.fwd.line.length)) els.fwdMsg.textContent = d.fwdIdle;
     anaCalcUI();
     els.t_nbest.textContent = d.nbest;
     if (els.t_nbestHint) els.t_nbestHint.textContent = d.nbestHint;
@@ -17414,7 +17169,7 @@ function applyLang() {
     if (els.inp_maxNodes) { els.inp_maxNodes.placeholder = d.phNone || ''; els.inp_maxNodes.title = d.phNodes || ''; }
     if (els.sel_maxDepth) els.sel_maxDepth.title = d.phDepth || '';
     if (els.sel_maxNodes) els.sel_maxNodes.title = d.phNodes || '';
-    if (els.sel_multiPv) els.sel_multiPv.value = String(Math.max(1, Math.min(81, Math.round(+S.nbest || 1))));
+    if (els.sel_multiPv) els.sel_multiPv.value = String(Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+S.nbest || 1))));
     cpSyncSegs();
     applyCardVis();
     if (!G.ana.busy && !G.ana.rows.length) renderAna(d.anIdle, true);
@@ -17515,16 +17270,10 @@ function applyLang() {
   if (els.btn_ve_addb) els.btn_ve_addb.textContent = d.veAddB;
   if (els.btn_ve_addw) els.btn_ve_addw.textContent = d.veAddW;
   if (els.btn_ve_undo) els.btn_ve_undo.textContent = d.veUndo;
-  if (els.t_vcxPop) els.t_vcxPop.textContent = d.vcxPopTitle;
-  if (els.vcxPop_close) els.vcxPop_close.textContent = d.aboutClose;
 
   if (els.btn_ve_fillb) els.btn_ve_fillb.textContent = d.veFillB;
   if (els.btn_ve_fillw) els.btn_ve_fillw.textContent = d.veFillW;
   if (els.t_visCode) els.t_visCode.textContent = d.visCode;
-  if (els.btn_fwd_vcf) els.btn_fwd_vcf.textContent = d.fwdFindVcf;
-  if (els.btn_fwd_vct) els.btn_fwd_vct.textContent = d.fwdFindVct;
-
-  if (els.btn_fwd_clear) els.btn_fwd_clear.textContent = d.fwdClear;
   if (els.btn_vd_sel) els.btn_vd_sel.textContent =
     els.btn_vd_sel.classList.contains('accent') ? d.visSelOn : d.visSelOff;
   if (els.btn_vd_all) els.btn_vd_all.textContent = d.visSelAll;
@@ -18628,7 +18377,7 @@ function setPatchApply(p, fromMain, skipLook, fromBoot) {
   if (p.candRange !== undefined && p.candRange !== null && isFinite(+p.candRange) && +p.candRange !== +S.candRange) {
     S.candRange = +p.candRange; setupCh = true; engCh = true;
   }
-  if (p.nbest !== undefined && +p.nbest >= 1 && +p.nbest <= 81 && Math.round(+p.nbest) !== +S.nbest) {
+  if (p.nbest !== undefined && +p.nbest >= 1 && +p.nbest <= MAX_AN_POINTS && Math.round(+p.nbest) !== +S.nbest) {
     S.nbest = Math.round(+p.nbest); setupCh = true;
   }
   if (p.maxDepth !== undefined && isFinite(+p.maxDepth) && (+p.maxDepth | 0) !== +(S.maxDepth || 0)) {
@@ -19481,7 +19230,7 @@ function wireSetSetup() {
   var scr = q('#sel_candRange');
   if (scr) scr.onchange = function () { S.candRange = +scr.value; save(); };
   var mp = q('#sel_multiPv');
-  if (mp) mp.onchange = function () { S.nbest = Math.max(1, Math.min(81, Math.round(+mp.value || 3))); save(); syncSetSetup(); };
+  if (mp) mp.onchange = function () { S.nbest = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+mp.value || 3))); save(); syncSetSetup(); };
   var sMd = q('#sel_maxDepth'), iMd = q('#inp_maxDepth');
   if (sMd) sMd.onchange = function () {
     S.maxDepth = +sMd.value | 0;
@@ -19881,7 +19630,7 @@ function anaGuard(minStones) {
   if (G.moves.length < (minStones || 0)) { renderAna(T('anEmpty')); return false; }
   return true;
 }
-function anaIp() { return Math.max(1, Math.min(81, Math.round(+S.nbest || 3))); }
+function anaIp() { return Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+S.nbest || 3))); }
 
 async function anaCalc() {
   if (!anaGuard(0)) return;
@@ -20216,9 +19965,6 @@ function anaSolo(keep) {
   if (keep !== 'bal' && typeof BAL !== 'undefined' && BAL && BAL.on) {
     try { balAbort(); } catch (eAS2) {}
   }
-  if (keep !== 'fwd' && G.fwd && G.fwd.on) {
-    try { fwdOff(); } catch (eAS3) {}
-  }
   G.ana.gen++;
   G.ana.busy = false;
   if (G.ana.kind !== 'defend' || keep !== 'scan') G.ana.kind = '';
@@ -20268,7 +20014,7 @@ function liveAnaRouteKey(c) {
   return out.join(' ');
 }
 function liveAnaPick(cs, n, prev) {
-  var cap = Math.max(1, Math.min(81, Math.round(n || anaIp())));
+  var cap = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(n || anaIp())));
   var seen = {}, seenRoute = {}, out = [];
   function add(c) {
     if (!c || out.length >= cap) return;
@@ -20362,7 +20108,7 @@ function rtClear() {
   rtRender();
 }
 function rtSet(cands, side) {
-  var cap = Math.max(1, Math.min(81, anaIp()));
+  var cap = Math.max(1, Math.min(MAX_AN_POINTS, anaIp()));
   var rows = (cands || []).slice(0, cap).map(function (c) {
     var line = (c.line && c.line.length) ? c.line : [[c.x, c.y]];
     return {
@@ -20396,9 +20142,9 @@ function rtSet(cands, side) {
   var oldTop = box.scrollTop;
   var ph = box.querySelector('.rt-empty');
   if (ph) box.removeChild(ph);
-  // Live analysis can show up to 81 points and ticks arrive 3/s: reuse row nodes by
-  // coordinate and touch only rows whose text/line changed instead of rebuilding the
-  // whole list (the old innerHTML path made 81-point analysis jittery).
+  // Live analysis can show up to MAX_AN_POINTS points and ticks arrive 3/s: reuse row nodes
+  // by coordinate and touch only rows whose text/line changed instead of rebuilding the
+  // whole list.
   var existing = {};
   [].forEach.call(box.querySelectorAll('.rt-row'), function (el) {
     var k = el.getAttribute('data-k');
@@ -20891,7 +20637,6 @@ function bgThinkBusyBy() {
   if (aiVsAi()) return 'ai';
   if (LIVE_AN.on) return 'an';
   if (G.ana && G.ana.busy) return 'an';
-  if (G.fwd && G.fwd.busy) return 'fwd';
   return '';
 }
 function bgThinkYield() {
@@ -20996,12 +20741,14 @@ function bgThinkStart() {
 function bgThinkHaltEngine() {
   if (G.busy) return;
   if (G.ana && G.ana.busy) return;
-  if (G.fwd && G.fwd.busy) return;
   try { LocalAI.stopLane('main'); } catch (e) {}
 }
 
 function boardDecided() {
-  var b = G.board, N2 = b.length;
+  // Rule-aware "the position is over or an unstoppable four exists": a run of 6 is NOT a
+  // win in standard overline-loses and is a forbidden point (not a win) for Renju black,
+  // so use winAt() with the current rule's exact-five convention instead of n >= 5.
+  var b = G.board, N2 = b.length, r = ruleForRender();
   var DIR = [[1, 0], [0, 1], [1, 1], [1, -1]];
   for (var y = 0; y < N2; y++) for (var x = 0; x < N2; x++) {
     var c = b[y][x];
@@ -21011,11 +20758,25 @@ function boardDecided() {
       if (y - dy >= 0 && y - dy < N2 && x - dx >= 0 && x - dx < N2 && b[y - dy][x - dx] === c) continue;
       var n = 0, px = x, py = y;
       while (px >= 0 && py >= 0 && px < N2 && py < N2 && b[py][px] === c) { n++; px += dx; py += dy; }
-      if (n >= 5) return true;
-      if (n === 4) {
-        var ex = x - dx, ey = y - dy;
-        if (ex >= 0 && ey >= 0 && ex < N2 && ey < N2 && !b[ey][ex] &&
-            px >= 0 && py >= 0 && px < N2 && py < N2 && !b[py][px]) return true;
+      if (n >= 5) { if (winAt(b, x, y, c, exactFiveFor(r, c))) return true; }
+      else if (n === 4) {
+        // Empty endpoints of the run: left = (x-dx, y-dy), right = (px, py) (px/py is the
+        // first non-matching cell after the loop). An open four is decided when at least
+        // one endpoint is a legal five for that side (a forbidden black block does not count).
+        var lx = x - dx, ly = y - dy;
+        if (lx >= 0 && ly >= 0 && lx < N2 && ly < N2 && !b[ly][lx] &&
+            px >= 0 && py >= 0 && px < N2 && py < N2 && !b[py][px]) {
+          var one = false;
+          for (var e = 0; e < 2; e++) {
+            var qx = e ? px : lx, qy = e ? py : ly;
+            if (c === 1 && renjuRule() && renjuForbidKind(b, qx, qy)) continue;
+            b[qy][qx] = c;
+            var w = winAt(b, qx, qy, c, exactFiveFor(r, c));
+            b[qy][qx] = 0;
+            if (w) { one = true; break; }
+          }
+          if (one) return true;
+        }
       }
     }
   }
@@ -21031,91 +20792,7 @@ function sideByCount() {
 }
 
 
-var VCX_BUDGET = 600000;
 
-var VCX_VCF_DEPTH = 64;
-var VCX_VCT_DEPTH = 32;
-var VCX_VCT_ATK_MAX = 16;
-var VCX_WORKER_TIMEOUT = 8000;
-var VCX_WORKER_DEEP = 30000;
-var VCX_STEP_TIMEOUT = 2500;
-
-var VCX_FORBID = false;
-
-var VCX_EXACT_1 = false;
-var VCX_EXACT_2 = false;
-var vcxUsed = 0;
-
-function vcxAnalyze(b, x, y, c) {
-  vcxUsed++;
-  var threats = [], seen = {}, win = false;
-  var DIR = [[1, 0], [0, 1], [1, 1], [1, -1]];
-  for (var d = 0; d < 4; d++) {
-    var dx = DIR[d][0], dy = DIR[d][1];
-    for (var k = -4; k <= 0; k++) {
-      var x0 = x + dx * k, y0 = y + dy * k;
-      var xe = x0 + dx * 4, ye = y0 + dy * 4;
-      if (x0 < 0 || y0 < 0 || xe < 0 || ye < 0 || x0 >= N || y0 >= N || xe >= N || ye >= N) continue;
-      var nC = 1, dead = false;
-      var qs = [];
-      for (var m = 0; m < 5; m++) {
-        if (m === -k) continue;
-        var cx = x0 + dx * m, cy = y0 + dy * m;
-        var v = b[cy][cx];
-        if (v === c) nC++;
-        else if (v === 0) qs.push(cy * N + cx);
-        else { dead = true; break; }
-      }
-      if (dead) continue;
-      if (nC === 5) {
-
-        if (c === 1 ? VCX_EXACT_1 : VCX_EXACT_2) {
-          var rl = 1, s1, cxx, cyy;
-          for (s1 = 1; s1 <= 5; s1++) { cxx = x + dx * s1; cyy = y + dy * s1; if (cxx < 0 || cyy < 0 || cxx >= N || cyy >= N || b[cyy][cxx] !== c) break; rl++; }
-          for (s1 = 1; s1 <= 5; s1++) { cxx = x - dx * s1; cyy = y - dy * s1; if (cxx < 0 || cyy < 0 || cxx >= N || cyy >= N || b[cyy][cxx] !== c) break; rl++; }
-          if (rl !== 5) continue;
-        }
-        win = true; return { win: true, threats: threats };
-      }
-      if (nC === 4 && qs.length === 1 && !seen[qs[0]]) { seen[qs[0]] = 1; threats.push(qs[0]); }
-    }
-  }
-  return { win: win, threats: threats };
-}
-
-function vcxDefCanFive(b, def) {
-  var DIR = [[1, 0], [0, 1], [1, 1], [1, -1]];
-  for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
-    if (b[y][x]) continue;
-    vcxUsed++;
-    for (var d = 0; d < 4; d++) {
-      var dx = DIR[d][0], dy = DIR[d][1];
-      for (var k = -4; k <= 0; k++) {
-        var x0 = x + dx * k, y0 = y + dy * k;
-        var xe2 = x0 + dx * 4, ye2 = y0 + dy * 4;
-        if (x0 < 0 || y0 < 0 || xe2 < 0 || ye2 < 0 || x0 >= N || y0 >= N || xe2 >= N || ye2 >= N) continue;
-        var nC = 1, dead = false;
-        for (var m = 0; m < 5; m++) {
-          if (m === -k) continue;
-          var v = b[y0 + dy * m][x0 + dx * m];
-          if (v === def) nC++;
-          else if (v !== 0) { dead = true; break; }
-        }
-        if (!dead && nC === 5) {
-
-          if (def === 1 ? VCX_EXACT_1 : VCX_EXACT_2) {
-            var rl2 = 1, s2, cx2b, cy2b;
-            for (s2 = 1; s2 <= 5; s2++) { cx2b = x + dx * s2; cy2b = y + dy * s2; if (cx2b < 0 || cy2b < 0 || cx2b >= N || cy2b >= N || b[cy2b][cx2b] !== def) break; rl2++; }
-            for (s2 = 1; s2 <= 5; s2++) { cx2b = x - dx * s2; cy2b = y - dy * s2; if (cx2b < 0 || cy2b < 0 || cx2b >= N || cy2b >= N || b[cy2b][cx2b] !== def) break; rl2++; }
-            if (rl2 !== 5) continue;
-          }
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
 
 function vcxNearStone(b, x, y) {
   for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) {
@@ -21125,62 +20802,6 @@ function vcxNearStone(b, x, y) {
   return false;
 }
 
-function vcxRunLenAt(b, q, c) {
-  c = c || 1;
-  var x = q % N, y = (q / N) | 0, DIR = [[1, 0], [0, 1], [1, 1], [1, -1]];
-  b[y][x] = c;
-  var best = 1;
-  for (var d = 0; d < 4; d++) {
-    var dx = DIR[d][0], dy = DIR[d][1], run = 1, s;
-    for (s = 1; s <= 5; s++) { var cx = x + dx * s, cy = y + dy * s; if (cx < 0 || cy < 0 || cx >= N || cy >= N || b[cy][cx] !== c) break; run++; }
-    for (s = 1; s <= 5; s++) { var cx2 = x - dx * s, cy2 = y - dy * s; if (cx2 < 0 || cy2 < 0 || cx2 >= N || cy2 >= N || b[cy2][cx2] !== c) break; run++; }
-    if (run > best) best = run;
-  }
-  b[y][x] = 0;
-  return best;
-}
-
-function vcxOverlineAt(b, q) { return vcxRunLenAt(b, q, 1) >= 6; }
-
-function vcxFiveReal(b, q, c) {
-  var x = q % N, y = (q / N) | 0;
-  if (x < 0 || y < 0 || x >= N || y >= N || b[y][x]) return false;
-  var need = (c === 1) ? VCX_EXACT_1 : VCX_EXACT_2;
-  var DIR = [[1, 0], [0, 1], [1, 1], [1, -1]];
-  b[y][x] = c;
-  var hit = false;
-  for (var d = 0; d < 4 && !hit; d++) {
-    var dx = DIR[d][0], dy = DIR[d][1];
-    for (var k = -4; k <= 0; k++) {
-      var x0 = x + dx * k, y0 = y + dy * k, xe = x0 + dx * 4, ye = y0 + dy * 4;
-      if (x0 < 0 || y0 < 0 || xe < 0 || ye < 0 || x0 >= N || y0 >= N || xe >= N || ye >= N) continue;
-      var full = true;
-      for (var m = 0; m < 5; m++) if (b[y0 + dy * m][x0 + dx * m] !== c) { full = false; break; }
-      if (full) { hit = true; break; }
-    }
-  }
-  b[y][x] = 0;
-  if (!hit) return false;
-  if (!need) return true;
-  return vcxRunLenAt(b, q, c) === 5;
-}
-
-function vcxRealThreats(b, arr, c, ax, ay) {
-  c = c || 1;
-  var need = (c === 1) ? VCX_EXACT_1 : VCX_EXACT_2;
-  var forbid = VCX_FORBID && c === 1;
-  if (!need && !forbid) return arr;
-  var anchored = (ax != null && ax >= 0);
-  if (anchored) b[ay][ax] = c;
-  var out = [];
-  for (var i = 0; i < arr.length; i++) {
-    var q = arr[i];
-    if (forbid && vcxForbidden(b, q % N, (q / N) | 0)) continue;
-    if (vcxFiveReal(b, q, c)) out.push(q);
-  }
-  if (anchored) b[ay][ax] = 0;
-  return out;
-}
 
 var VCX_PAT_DEAD = 0, VCX_PAT_OL = 1, VCX_PAT_B1 = 2, VCX_PAT_F1 = 3, VCX_PAT_B2 = 4,
     VCX_PAT_F2 = 5, VCX_PAT_F2A = 6, VCX_PAT_F2B = 7, VCX_PAT_B3 = 8, VCX_PAT_B3S = 9,
@@ -21360,539 +20981,6 @@ function renjuForbidKind(b, x, y) {
 
 function vcxForbidden(b, x, y) { return !!renjuForbidKind(b, x, y); }
 
-function vcxVcfTry(b, mv, atk, dLeft) {
-  var def = 3 - atk, line = null;
-  b[mv.y][mv.x] = atk;
-  if (!vcxDefCanFive(b, def)) {
-    if (mv.live) {
-      var q0 = mv.threats[0], q1 = mv.threats[1];
-
-      if (VCX_FORBID && def === 1) {
-        var f0 = vcxForbidden(b, q0 % N, (q0 / N) | 0), f1 = vcxForbidden(b, q1 % N, (q1 / N) | 0);
-        if (f0 && f1) { b[mv.y][mv.x] = 0; return null; }
-        if (f0) { var tq = q0; q0 = q1; q1 = tq; }
-      }
-      line = [{ x: mv.x, y: mv.y, c: atk },
-              { x: q0 % N, y: (q0 / N) | 0, c: def },
-              { x: q1 % N, y: (q1 / N) | 0, c: atk }];
-    } else {
-
-      var qx = mv.q % N, qy = (mv.q / N) | 0;
-
-      if (VCX_FORBID && def === 1 && vcxForbidden(b, qx, qy)) { b[mv.y][mv.x] = 0; return null; }
-      b[qy][qx] = def;
-      var sub = vcxVcfLoop(b, atk, dLeft - 1, 0, 1);
-      b[qy][qx] = 0;
-      if (sub) line = [{ x: mv.x, y: mv.y, c: atk },
-                       { x: qx, y: qy, c: def }].concat(sub);
-    }
-  }
-  b[mv.y][mv.x] = 0;
-  return line;
-}
-
-function vcxVcfLoop(b, atk, dLeft, skip, mod) {
-  if (dLeft <= 0 || vcxUsed > VCX_BUDGET) return null;
-  var cands = [], liveFour = null;
-  for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
-    if (b[y][x] || !vcxNearStone(b, x, y)) continue;
-    if (VCX_FORBID && atk === 1 && vcxForbidden(b, x, y)) continue;
-    var a = vcxAnalyze(b, x, y, atk);
-    if (a.win) return [{ x: x, y: y, c: atk }];
-    var th = vcxRealThreats(b, a.threats, atk, x, y);
-    if (th.length >= 2) { if (!liveFour) liveFour = { live: true, x: x, y: y, threats: th }; }
-    else if (th.length === 1) cands.push({ live: false, x: x, y: y, q: th[0] });
-  }
-  var tries = [];
-  if (liveFour) tries.push(liveFour);
-  for (var i = 0; i < cands.length; i++) tries.push(cands[i]);
-  for (var t = (skip || 0); t < tries.length; t += (mod || 1)) {
-    var line = vcxVcfTry(b, tries[t], atk, dLeft);
-    if (line) return line;
-    if (vcxUsed > VCX_BUDGET) return null;
-  }
-  return null;
-}
-
-function vcxVctCands(b, atk, atkMax) {
-  var fours = [], threes = [];
-  var DIR = [[1, 0], [0, 1], [1, 1], [1, -1]];
-  for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
-    if (b[y][x] || !vcxNearStone(b, x, y)) continue;
-    if (VCX_FORBID && atk === 1 && vcxForbidden(b, x, y)) continue;
-    var a = vcxAnalyze(b, x, y, atk);
-    if (a.win) return [{ x: x, y: y, w: 3, threats: [] }];
-    var th = vcxRealThreats(b, a.threats, atk, x, y);
-    if (th.length >= 2) fours.unshift({ x: x, y: y, w: 2, threats: th });
-    else if (th.length === 1) fours.push({ x: x, y: y, w: 1, threats: th });
-    else {
-      var live = false;
-      b[y][x] = atk;
-      for (var d = 0; d < 4 && !live; d++)
-        for (var k = -4; k <= 4 && !live; k++) {
-          if (k === 0) continue;
-          var qx = x + DIR[d][0] * k, qy = y + DIR[d][1] * k;
-          if (qx < 0 || qy < 0 || qx >= N || qy >= N || b[qy][qx]) continue;
-          var a3 = vcxAnalyze(b, qx, qy, atk);
-          if (vcxRealThreats(b, a3.threats, atk, qx, qy).length >= 2) live = true;
-        }
-      b[y][x] = 0;
-      if (live) threes.push({ x: x, y: y, w: 0, threats: [] });
-    }
-  }
-
-  return fours.concat(threes.slice(0, atkMax));
-}
-
-function vcxVctTry(b, mv, atk, dLeft) {
-  var def = 3 - atk, line = null;
-  if (mv.w === 3) return [{ x: mv.x, y: mv.y, c: atk }];
-  b[mv.y][mv.x] = atk;
-  if (mv.w === 2) {
-    if (!vcxDefCanFive(b, def)) {
-      var q0 = mv.threats[0], q1 = mv.threats[1];
-
-      if (VCX_FORBID && def === 1) {
-        var g0 = vcxForbidden(b, q0 % N, (q0 / N) | 0), g1 = vcxForbidden(b, q1 % N, (q1 / N) | 0);
-        if (g0 && g1) { b[mv.y][mv.x] = 0; return null; }
-        if (g0) { var tq2 = q0; q0 = q1; q1 = tq2; }
-      }
-      line = [{ x: mv.x, y: mv.y, c: atk },
-              { x: q0 % N, y: (q0 / N) | 0, c: def },
-              { x: q1 % N, y: (q1 / N) | 0, c: atk }];
-    }
-  } else if (mv.w === 1) {
-    if (!vcxDefCanFive(b, def)) {
-      var qx = mv.threats[0] % N, qy = (mv.threats[0] / N) | 0;
-
-      if (VCX_FORBID && def === 1 && vcxForbidden(b, qx, qy)) { b[mv.y][mv.x] = 0; return null; }
-      b[qy][qx] = def;
-      var sub = vcxVctLoop(b, atk, dLeft - 1, 0, 1);
-      b[qy][qx] = 0;
-      if (sub) line = [{ x: mv.x, y: mv.y, c: atk }, { x: qx, y: qy, c: def }].concat(sub);
-    }
-  } else {
-    if (!vcxDefCanFive(b, def)) {
-      var replies = vcxDefReplies(b, mv.x, mv.y, atk);
-      var allLose = replies.length > 0, best = null;
-      for (var r = 0; r < replies.length; r++) {
-        var rp = replies[r];
-        b[rp.y][rp.x] = def;
-        var sub2 = vcxVctLoop(b, atk, dLeft - 1, 0, 1);
-        b[rp.y][rp.x] = 0;
-        if (!sub2) { allLose = false; break; }
-        if (!best) best = { rp: rp, sub: sub2 };
-        if (vcxUsed > VCX_BUDGET) break;
-      }
-      if (allLose && best)
-        line = [{ x: mv.x, y: mv.y, c: atk },
-                { x: best.rp.x, y: best.rp.y, c: def }].concat(best.sub);
-    }
-  }
-  b[mv.y][mv.x] = 0;
-  return line;
-}
-
-function vcxVctLoop(b, atk, dLeft, skip, mod) {
-  if (dLeft <= 0 || vcxUsed > VCX_BUDGET) return null;
-  var cands = vcxVctCands(b, atk, VCX_VCT_ATK_MAX);
-  for (var i = (skip || 0); i < cands.length; i += (mod || 1)) {
-    if (vcxUsed > VCX_BUDGET) return null;
-    var line = vcxVctTry(b, cands[i], atk, dLeft);
-    if (line) return line;
-  }
-  return null;
-}
-
-function vcxDefReplies(b, px, py, atk) {
-  var def = 3 - atk, set = {}, list = [];
-  var DIR = [[1, 0], [0, 1], [1, 1], [1, -1]];
-  for (var d = 0; d < 4; d++)
-    for (var k = -4; k <= 4; k++) {
-      if (k === 0) continue;
-      var nx = px + DIR[d][0] * k, ny = py + DIR[d][1] * k;
-      if (nx < 0 || ny < 0 || nx >= N || ny >= N || b[ny][nx]) continue;
-      var key = ny * N + nx;
-      if (set[key]) continue;
-      set[key] = 1;
-      var aA = vcxAnalyze(b, nx, ny, atk);
-      var mustBlock = aA.win || vcxRealThreats(b, aA.threats, atk, nx, ny).length >= 2;
-      var counter = false;
-      if (!mustBlock) {
-        var aD = vcxAnalyze(b, nx, ny, def);
-        counter = aD.win || vcxRealThreats(b, aD.threats, def, nx, ny).length >= 1;
-      }
-      if (!mustBlock && !counter) continue;
-
-      if (VCX_FORBID && def === 1 && vcxForbidden(b, nx, ny)) continue;
-      list.push({ x: nx, y: ny, w: counter ? 0 : 1, d: Math.max(Math.abs(nx - px), Math.abs(ny - py)) });
-    }
-  list.sort(function (a, c) { return (a.w - c.w) || (a.d - c.d); });
-  return list;
-}
-
-function vcxId(loopFn, b, atk, d0, dMax) {
-  for (var d = d0; d <= dMax; d++) {
-    var line = loopFn(b, atk, d, 0, 1);
-    if (line) return line;
-    if (vcxUsed > VCX_BUDGET) return null;
-  }
-  return null;
-}
-
-function vcxAudit(b0, line, renju, ex1, ex2, atk) {
-  if (!line || !line.length) return false;
-  var tb = b0.map(function (row) { return row.slice(); });
-  var expect = atk;
-  for (var i = 0; i < line.length; i++) {
-    var m = line[i];
-    if (!m || m.x < 0 || m.y < 0 || m.x >= N || m.y >= N) return false;
-    if (m.c !== expect) return false;
-    if (tb[m.y][m.x] !== 0) return false;
-    if (renju && m.c === 1 && vcxForbidden(tb, m.x, m.y)) return false;
-    tb[m.y][m.x] = m.c;
-    expect = 3 - expect;
-  }
-  var last = line[line.length - 1];
-  if (last.c !== atk) return false;
-
-  var need = (last.c === 1) ? ex1 : ex2;
-  var DIR = [[1, 0], [0, 1], [1, 1], [1, -1]], hit = false;
-  for (var d = 0; d < 4 && !hit; d++) {
-    var dx = DIR[d][0], dy = DIR[d][1];
-    for (var k = -4; k <= 0; k++) {
-      var x0 = last.x + dx * k, y0 = last.y + dy * k, xe = x0 + dx * 4, ye = y0 + dy * 4;
-      if (x0 < 0 || y0 < 0 || xe < 0 || ye < 0 || x0 >= N || y0 >= N || xe >= N || ye >= N) continue;
-      var full = true;
-      for (var m2 = 0; m2 < 5; m2++) if (tb[y0 + dy * m2][x0 + dx * m2] !== last.c) { full = false; break; }
-      if (full) { hit = true; break; }
-    }
-  }
-  if (!hit) return false;
-  if (need) {
-    var best = 1;
-    for (var d2 = 0; d2 < 4; d2++) {
-      var rx = DIR[d2][0], ry = DIR[d2][1], r0 = 1, s2;
-      for (s2 = 1; s2 < N; s2++) { var ax = last.x + rx * s2, ay = last.y + ry * s2; if (ax < 0 || ay < 0 || ax >= N || ay >= N || tb[ay][ax] !== last.c) break; r0++; }
-      for (s2 = 1; s2 < N; s2++) { var bx = last.x - rx * s2, by = last.y - ry * s2; if (bx < 0 || by < 0 || bx >= N || by >= N || tb[by][bx] !== last.c) break; r0++; }
-      if (r0 > best) best = r0;
-    }
-    if (best !== 5) return false;
-  }
-  return true;
-}
-
-function vcxSolve(b, rule, mode, atkSel) {
-  mode = mode || 'auto';
-  var total = 0;
-  for (var i = 0; i < N; i++) for (var j = 0; j < N; j++) if (b[i][j]) total++;
-  if (total === 0) return null;
-  var toMove = (total % 2 === 0) ? 1 : 2;
-  if (atkSel && atkSel !== toMove) return null;
-  var side = atkSel || toMove;
-  var renju = (rule === 2);
-  VCX_FORBID = (renju && side === 1);
-  VCX_EXACT_1 = exactFiveFor(rule, 1);
-  VCX_EXACT_2 = exactFiveFor(rule, 2);
-  vcxUsed = 0;
-  if (mode !== 'vct') {
-    var tmp = b.map(function (row) { return row.slice(); });
-    var line = vcxId(vcxVcfLoop, tmp, side, 2, VCX_VCF_DEPTH);
-
-    if (line && line.length && vcxAudit(b, line, renju, VCX_EXACT_1, VCX_EXACT_2, side))
-      return { kind: 'VCF', line: line };
-  }
-  if (mode !== 'vcf' && vcxUsed <= VCX_BUDGET) {
-    var tmp2 = b.map(function (row) { return row.slice(); });
-    var line2 = vcxId(vcxVctLoop, tmp2, side, 2, VCX_VCT_DEPTH);
-    if (line2 && line2.length && vcxAudit(b, line2, renju, VCX_EXACT_1, VCX_EXACT_2, side))
-      return { kind: 'VCT', line: line2 };
-  }
-  return null;
-}
-
-function vcxSolveAsync(b, rule, mode) {
-  var atkSel = arguments.length > 3 ? arguments[3] : 0;
-  var tOutArg = arguments.length > 4 ? arguments[4] : 0;
-  mode = mode || 'auto';
-  return new Promise(function (resolve) {
-    var total = 0;
-    for (var i = 0; i < N; i++) for (var j = 0; j < N; j++) if (b[i][j]) total++;
-    if (total === 0) { resolve(null); return; }
-    var toMove = (total % 2 === 0) ? 1 : 2;
-
-    if (atkSel && atkSel !== toMove) { resolve(null); return; }
-    var side = atkSel || toMove;
-    var rj = (rule === 2 && side === 1);
-    VCX_FORBID = rj;
-    var ex1 = exactFiveFor(rule, 1), ex2 = exactFiveFor(rule, 2);
-    VCX_EXACT_1 = ex1; VCX_EXACT_2 = ex2;
-    var tOut = tOutArg || ((mode === 'auto') ? VCX_WORKER_TIMEOUT : VCX_WORKER_DEEP);
-    // VCF/VCT saturates every worker it starts, and the renderer lives on the same cores: four
-    // workers on a four-core laptop is what made the window freeze solid while a kill-search ran.
-    // Keep one core for the UI, never fewer than two workers.
-    var hw = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
-    var nCore = Math.max(2, Math.min(4, hw - 1));
-    var src = 'var N=' + N + ',VCX_BUDGET=' + VCX_BUDGET + ',VCX_VCF_DEPTH=' + VCX_VCF_DEPTH +
-              ',VCX_VCT_DEPTH=' + VCX_VCT_DEPTH + ',VCX_VCT_ATK_MAX=' + VCX_VCT_ATK_MAX +
-              ',VCX_FORBID=' + (rj ? 'true' : 'false') +
-              ',VCX_EXACT_1=' + (ex1 ? 'true' : 'false') +
-              ',VCX_EXACT_2=' + (ex2 ? 'true' : 'false') +
-              ',vcxUsed=0;\n' +
-
-              'var VCX_PAT_DEAD=0,VCX_PAT_OL=1,VCX_PAT_B1=2,VCX_PAT_F1=3,VCX_PAT_B2=4,' +
-              'VCX_PAT_F2=5,VCX_PAT_F2A=6,VCX_PAT_F2B=7,VCX_PAT_B3=8,VCX_PAT_B3S=9,' +
-              'VCX_PAT_F3=10,VCX_PAT_F3S=11,VCX_PAT_B4=12,VCX_PAT_B4S=13,VCX_PAT_F4=14,' +
-              'VCX_PAT_F5=15,VCX_P4_NONE=0,VCX_P4_FORBID=4,VCX_P4_FIVE=5,VCX_P4_BFLEX4=13,' +
-              'VCX_PAT_MEMO=new Map();\n' +
-
-              [vcxAnalyze, vcxDefCanFive, vcxNearStone, vcxOverlineAt, vcxRealThreats,
-               vcxRunLenAt, vcxFiveReal, vcxAudit,
-               vcxLineOf, vcxLinePat, vcxFused4, vcxForbidden, vcxVcfTry, vcxVcfLoop,
-               vcxVctCands, vcxVctTry, vcxVctLoop, vcxDefReplies,
-               exactFiveFor].map(function (f) { return f.toString(); }).join('\n') +
-              '\n;onmessage=function(e){var d=e.data,atk=d.atk,vcxUsed=0;' +
-
-              'var b0=d.board.map(function(r){return r.slice();});' +
-              'var b=b0.map(function(r){return r.slice();});' +
-              'VCX_FORBID=!!d.forbid;VCX_EXACT_1=!!d.ex1;VCX_EXACT_2=!!d.ex2;' +
-              'var line=null;try{' +
-              'if(d.task==="vcf"){for(var dd=2;dd<=' + VCX_VCF_DEPTH + ';dd++){line=vcxVcfLoop(b,atk,dd,d.skip,d.mod);if(line)break;}}' +
-              'else{for(var dd2=2;dd2<=' + VCX_VCT_DEPTH + ';dd2++){line=vcxVctLoop(b,atk,dd2,d.skip,d.mod);if(line)break;}}' +
-              '}catch(err){line=null;}' +
-
-              'if(line&&line.length&&!vcxAudit(b0,line,!!d.forbid,!!d.ex1,!!d.ex2,atk))line=null;' +
-              'postMessage({task:d.task,line:line||null,used:vcxUsed});};';
-    var workers = [], done = false, got = 0, expect = 0, fallenBack = false;
-    function finish(res) {
-      if (done) return;
-      done = true;
-      workers.forEach(function (w) { try { w.terminate(); } catch (e) {} });
-      resolve(res);
-    }
-    var timer = setTimeout(function () { finish(null); }, tOut);
-    function settleOne() {
-      got++;
-      if (got >= expect && !done) { clearTimeout(timer); finish(null); }
-    }
-    try {
-      var blob = new Blob([src], { type: 'application/javascript' });
-      var url = URL.createObjectURL(blob);
-      var tasks = [];
-      if (mode !== 'vct') {
-        if (mode === 'vcf') {
-          for (var v = 0; v < nCore; v++) tasks.push({ task: 'vcf', skip: v, mod: nCore });
-        } else {
-          tasks.push({ task: 'vcf', skip: 0, mod: 1 });
-        }
-      }
-      if (mode !== 'vcf') {
-        var nw = (mode === 'vct') ? nCore : nCore - 1;
-        for (var w = 0; w < Math.max(1, nw); w++) tasks.push({ task: 'vct', skip: w, mod: Math.max(1, nw) });
-      }
-      expect = tasks.length;
-      tasks.forEach(function (t) {
-        var wk = new Worker(url);
-        wk.onmessage = function (ev) {
-          if (done) return;
-          var r = ev.data;
-          if (r && r.line && r.line.length) {
-            clearTimeout(timer);
-            finish({ kind: r.task.toUpperCase(), line: r.line });
-            return;
-          }
-          settleOne();
-        };
-        wk.onerror = function () { settleOne(); };
-        wk.postMessage({ task: t.task, skip: t.skip, mod: t.mod, atk: side,
-                         forbid: rj,
-                         ex1: ex1, ex2: ex2,
-                         board: b.map(function (row) { return row.slice(); }) });
-        workers.push(wk);
-      });
-    } catch (e) {
-      if (fallenBack) return;
-      fallenBack = true;
-      clearTimeout(timer);
-      finish(vcxSolve(b, rule, mode, atkSel));
-    }
-  });
-}
-
-function fwdFindUi() {
-  var k = G.fwd.kind || '';
-  if (els.btn_fwd_vcf) els.btn_fwd_vcf.classList.toggle('find-on', k === 'VCF');
-  if (els.btn_fwd_vct) els.btn_fwd_vct.classList.toggle('find-on', k === 'VCT');
-}
-
-async function fwdTryVcx(b, kind, budgetMs) {
-  var bb = b.map(function (row) { return row.slice(); });
-  var k = (kind === 'auto') ? 'auto' : String(kind).toLowerCase();
-
-  // 1) Engine threat-space reconnaissance (one process, no worker spawn): VCT/VCF lines are
-  //    proven by the same rules the engine plays, and the cost is a bounded threat-node cap.
-  //    A miss falls through to the local worker solver (which also covers the no-host case).
-  if (HOST) {
-    var total = 0;
-    for (var sy = 0; sy < bb.length; sy++) for (var sx = 0; sx < bb.length; sx++) if (bb[sy][sx]) total++;
-    var atk = G.fwd.atk || ((total % 2 === 0) ? 1 : 2);
-    try {
-      // Step probes run on a tight 2.5 s clock; the full 前瞻 solve gets the deeper cap.
-      var tight = (budgetMs || 0) < 4000;
-      var er = await LocalAI.vct({
-        board: bb, side: atk, rule: engineRule(), turnMs: 4000,
-        key: 0, mode: (k === 'vcf') ? 5 : 4,
-        depth: (k === 'vcf') ? (tight ? 14 : 20) : (tight ? 8 : 12),
-        nodes: tight ? 400000 : 1600000, noPonder: true, noTick: true
-      }, Math.max(9000, budgetMs || 12000));
-      if (er) {
-        var pv = (er.candidates && er.candidates.length) ? (er.candidates[0].line || []) : [];
-        if (pv.length >= 2) {
-          var side = (er.side === 1 || er.side === 2) ? er.side : atk;
-          var line = pv.map(function (p, i) {
-            return { x: p[0], y: p[1], c: (i % 2) ? (3 - side) : side };
-          });
-          return { kind: (k === 'vcf' ? 'VCF' : 'VCT'), line: line };
-        }
-        // The engine answered and proved no forced line. Trust it instead of spending the
-        // local worker's smaller budget on the same question.
-        return null;
-      }
-    } catch (e) { /* engine unavailable or timed out: local solver below */ }
-  }
-
-  var r = await vcxSolveAsync(bb, engineRule(), k, G.fwd.atk, budgetMs);
-  return (r && r.line && r.line.length) ? r : null;
-}
-
-function fwdVcxMarks(b, line, startIdx) {
-  var marks = [];
-  if (!line || !line.length) return marks;
-  var t = b.map(function (row) { return row.slice(); });
-  var DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
-
-  var atk = (line[0] && line[0].c) || G.fwd.atk || 0;
-  for (var i = 0; i < line.length; i++) {
-    var m = line[i];
-    if (m.y < 0 || m.y >= N || m.x < 0 || m.x >= N) continue;
-    t[m.y][m.x] = m.c;
-    if (atk && m.c !== atk) { marks.push({ i: startIdx + i, x: m.x, y: m.y, c: m.c, t: 0 }); continue; }
-    var best = 0;
-    for (var d = 0; d < 4; d++) {
-      var dx = DIRS[d][0], dy = DIRS[d][1], run = 1;
-      for (var s = 1; s < 6; s++) { var y1 = m.y + dy * s, x1 = m.x + dx * s; if (y1 < 0 || y1 >= N || x1 < 0 || x1 >= N || t[y1][x1] !== m.c) break; run++; }
-      for (var s2 = 1; s2 < 6; s2++) { var y2 = m.y - dy * s2, x2 = m.x - dx * s2; if (y2 < 0 || y2 >= N || x2 < 0 || x2 >= N || t[y2][x2] !== m.c) break; run++; }
-      if (run > best) best = run;
-    }
-    if (best < 3) continue;
-    marks.push({ i: startIdx + i, x: m.x, y: m.y, c: m.c, t: Math.min(5, best) });
-  }
-  return marks;
-}
-
-function fwdAdoptVcx(b, vcx, from) {
-  G.fwd.kind = vcx.kind;
-  G.fwd.vcxAt = from;
-  var bb = b.map(function (row) { return row.slice(); });
-  var cut = vcx.line.length;
-  for (var i = 0; i < vcx.line.length; i++) {
-    var m = vcx.line[i];
-    if (bb[m.y] && !bb[m.y][m.x]) bb[m.y][m.x] = m.c;
-    if (winCheck(bb, m.x, m.y, m.c)) { cut = i + 1; break; }
-  }
-  var line = vcx.line.slice(0, cut);
-  G.fwd.vcxMarks = fwdVcxMarks(b, line, from);
-  for (var j = 0; j < line.length; j++) G.fwd.line.push(line[j]);
-}
-
-async function fwdFind(kind) {
-  if (RV_MODE || G.review || G.over) return false;
-  if (!G.fwd.on) {
-    G.fwd.on = true;
-    if (els.btn_fwd) els.btn_fwd.classList.add('on');
-    fwdQuietAi();
-  }
-  G.fwd.wantVcx = true;
-  G.fwd.want = kind;
-  G.fwd.want2 = (kind === 'VCF') ? 'VCT' : 'VCF';
-  G.fwd.kind = kind;
-  fwdFindUi();
-  await fwdRun();
-  return !!(G.fwd.line && G.fwd.line.length);
-}
-
-function visVcArm() {
-  if (RV_MODE || G.review || G.over || G.fwd.busy) return;
-  var nb = 0, nw = 0;
-  for (var ai = 0; ai < N; ai++) for (var aj = 0; aj < N; aj++) {
-    if (G.board[ai][aj] === 1) nb++; else if (G.board[ai][aj] === 2) nw++;
-  }
-  G.fwd.atk = (nb > nw) ? 1 : (nw > nb ? 2 : 0);
-  fwdAtkUi();
-  if (els.fwdMsg) els.fwdMsg.textContent = T('visVcArm');
-}
-
-function vcxPopShow(text) {
-  if (!els.vcxPop) return;
-  if (els.vcxPopBody) els.vcxPopBody.textContent = text || '';
-  els.vcxPop.hidden = false;
-}
-
-function fwdClearMarks() {
-  G.fwd.gen++;
-  if (G.fwd.timer) { clearTimeout(G.fwd.timer); G.fwd.timer = 0; }
-  fwdHoverCancel();
-  G.fwd.busy = false; G.fwd.line = []; G.fwd.idx = -1; G.fwd.hover = -1;
-  G.fwd.committed = -1; G.fwd.hold = false; G.fwd.sel = -1; G.fwd.kind = '';
-  G.fwd.vcxAt = -1; G.fwd.vcxMarks = [];
-  fwdFindUi(); fwdOkUI();
-  renderFwdSeq(); paint();
-}
-
-function clearAllMarks() {
-  fwdClearMarks();
-  anaReset();
-  G.ana.defCells = null;
-  G.ana.autoDefend = false;
-  try { tellHost({ type: 'balance', on: false }); } catch (e) {}
-  paint();
-  toast(T('markCleared'));
-}
-
-function fwdAtkUi() {
-  if (els.fwdLgB) els.fwdLgB.classList.toggle('sel', G.fwd.atk === 1);
-  if (els.fwdLgW) els.fwdLgW.classList.toggle('sel', G.fwd.atk === 2);
-}
-
-function fwdToggle() {
-  if (G.fwd.on) {
-    if (G.fwd.hold) { G.fwd.hold = false; G.fwd.committed = -1; G.fwd.sel = -1; fwdRun(); return; }
-    fwdOff(); return;
-  }
-  if (G.over) { toast(T('over')); return; }
-  if (RV_MODE || G.review) return;
-
-  anaSolo('fwd');
-  G.fwd.wantVcx = false; G.fwd.want = ''; G.fwd.want2 = '';
-  G.fwd.on = true;
-  if (els.btn_fwd) els.btn_fwd.classList.add('on');
-  fwdQuietAi();
-  fwdRun();
-}
-
-function fwdQuietAi() {
-
-  if (linkSessionOn()) return;
-  if (!S.aiB && !S.aiW) { if (G.busy) { G.fwd.hadBusy = true; S.paused = true; save(); refreshUI(); } return; }
-  G.fwd.prevAi = { b: !!S.aiB, w: !!S.aiW };
-  setAiSides(false, false);
-  if (els.ai_side_b) els.ai_side_b.classList.toggle('on', false);
-  if (els.ai_side_w) els.ai_side_w.classList.toggle('on', false);
-  if (G.busy) { G.fwd.hadBusy = true; S.paused = true; }
-  save(); refreshUI();
-  toast(T('fwdAiOff'));
-}
-
 function evalQuietAi() {
 
   if (!linkSessionOn() && (S.aiB || S.aiW)) {
@@ -21900,7 +20988,7 @@ function evalQuietAi() {
     if (els.ai_side_b) els.ai_side_b.classList.toggle('on', false);
     if (els.ai_side_w) els.ai_side_w.classList.toggle('on', false);
     save(); refreshUI();
-    toast(T('fwdAiOff'));
+    toast(T('aiQuietToast'));
   }
   if (G.busy) gAiGen++;
 }
@@ -21909,7 +20997,6 @@ function aiStandDown() {
   evalQuietAi();
   try { LocalAI.stopLane('main'); } catch (e) {}
   try { LocalAI.stopLane('sub'); } catch (e) {}
-  try { LocalAI.stopLane('fwd'); } catch (e) {}
   if (G.busy) { gAiGen++; G.busy = false; G.think = []; }
   try { refreshUI(); } catch (e) {}
 }
@@ -21965,315 +21052,6 @@ function sideSettleArm() {
       refreshCoach().then(paint);
     }
   }, SIDE_SETTLE_MS);
-}
-
-function fwdRestoreAi() {
-  if (G.fwd.hadBusy) { G.fwd.hadBusy = false; S.paused = false; }
-  var p = G.fwd.prevAi; G.fwd.prevAi = null;
-  if ((p && (p.b || p.w)) && !S.aiB && !S.aiW) {
-    setAiSides(p.b, p.w);
-    if (els.ai_side_b) els.ai_side_b.classList.toggle('on', !!p.b);
-    if (els.ai_side_w) els.ai_side_w.classList.toggle('on', !!p.w);
-    refreshUI();
-  }
-}
-function fwdOff() {
-  G.fwd.gen++;
-  if (G.fwd.timer) { clearTimeout(G.fwd.timer); G.fwd.timer = 0; }
-  fwdHoverCancel();
-  G.fwd.on = false; G.fwd.line = []; G.fwd.idx = -1; G.fwd.hover = -1; G.fwd.busy = false;
-  G.fwd.committed = -1; G.fwd.hold = false; G.fwd.sel = -1; G.fwd.kind = '';
-
-  G.fwd.wantVcx = false; G.fwd.want = ''; G.fwd.want2 = '';
-  G.fwd.vcxAt = -1; G.fwd.vcxMarks = [];
-  fwdFindUi();
-  if (els.btn_fwd) els.btn_fwd.classList.remove('on');
-  fwdRestoreAi();
-  fwdOkUI();
-  renderFwdSeq(); paint();
-}
-
-function fwdQueue() {
-  if (!G.fwd.on || G.fwd.hold) return;
-  if (G.fwd.timer) clearTimeout(G.fwd.timer);
-  G.fwd.timer = setTimeout(function () {
-    G.fwd.timer = 0;
-    if (G.fwd.on && !G.fwd.hold && !G.over) fwdRun();
-  }, 300);
-}
-
-async function fwdRun() {
-  if (RV_MODE || G.review || G.over) return;
-  var gen = ++G.fwd.gen;
-  if (G.fwd.timer) { clearTimeout(G.fwd.timer); G.fwd.timer = 0; }
-  fwdHoverCancel();
-
-  var wantVcx = !!G.fwd.wantVcx;
-  var wantA = wantVcx ? (G.fwd.want || 'VCF') : '';
-  var wantB = wantVcx ? (G.fwd.want2 || (wantA === 'VCF' ? 'VCT' : 'VCF')) : '';
-  G.fwd.line = []; G.fwd.idx = -1; G.fwd.hover = -1; G.fwd.busy = true;
-  G.fwd.committed = -1; G.fwd.hold = false; G.fwd.sel = -1;
-  G.fwd.vcxAt = -1; G.fwd.vcxMarks = [];
-  G.fwd.kind = wantVcx ? wantA : '';
-  fwdFindUi();
-  fwdOkUI();
-  var baseMoves = G.moves.length;
-  G.fwd.base = baseMoves;
-  var b = G.board.map(function (row) { return row.slice(); });
-  function fwdCount() {
-    var t = 0;
-    for (var ti = 0; ti < N; ti++) for (var tj = 0; tj < N; tj++) if (b[ti][tj]) t++;
-    return t;
-  }
-  function fwdSide() { return (fwdCount() % 2 === 0) ? 1 : 2; }
-
-  var baseStones = fwdCount();
-  var maxSteps = N * N - baseStones;
-  var atkFix = G.fwd.atk || fwdSide();
-
-  var thinkMs = engineTurnMs(Math.max(300, S.turnMs || 2000));
-  var msg = els.fwdMsg;
-  function vcxHitText(kind, n, atkC) {
-    return T(kind === 'VCF' ? 'fwdVcfHit' : 'fwdVctHit')
-      .replace('{n}', String(n)).replace('{c}', T(atkC === 1 ? 'fwdBlack' : 'fwdWhite'));
-  }
-
-  if (!wantVcx || fwdSide() === atkFix) {
-    if (msg) msg.textContent = wantVcx
-      ? T('fwdProbing').replace('{r}', wantA)
-      : T('fwdFindRun').replace('{k}', 'VCF/VCT');
-    var r1 = await fwdTryVcx(b, wantVcx ? wantA : 'auto', wantVcx ? VCX_WORKER_DEEP : VCX_WORKER_TIMEOUT);
-    if (gen !== G.fwd.gen) return;
-    if (!r1 && wantVcx) { r1 = await fwdTryVcx(b, wantB, VCX_WORKER_DEEP); if (gen !== G.fwd.gen) return; }
-    if (r1) {
-      fwdAdoptVcx(b, r1, 0);
-      G.fwd.busy = false;
-      if (msg) msg.textContent = vcxHitText(r1.kind, r1.line.length, G.fwd.atk || atkFix);
-      fwdFindUi(); renderFwdSeq(); paint();
-      return;
-    }
-  }
-  G.fwd.kind = wantVcx ? wantA : '';
-  fwdFindUi();
-
-  function fwdReportFive() {
-    G.fwd.busy = false;
-
-    if (msg) msg.textContent = wantVcx
-      ? T('fwdFiveNoVcx').replace('{n}', String(G.fwd.line.length))
-        .replace('{c}', T(atkFix === 1 ? 'fwdBlack' : 'fwdWhite'))
-      : T('fwdDone').replace('{n}', String(G.fwd.line.length));
-    renderFwdSeq(); paint();
-  }
-  for (var step = 0; step < maxSteps; step++) {
-    if (gen !== G.fwd.gen) return;
-    if (G.moves.length !== baseMoves) {
-
-      if (!G.fwd.hold) {
-        G.fwd.line = []; G.fwd.idx = -1; G.fwd.hover = -1;
-        renderFwdSeq();
-      }
-      G.fwd.busy = false;
-      return;
-    }
-
-    if (findWinLine(b, engineRule())) { fwdReportFive(); return; }
-
-    var total = 0;
-    for (var i = 0; i < N; i++) for (var j = 0; j < N; j++) if (b[i][j]) total++;
-    var cc = (total % 2 === 0) ? 1 : 2;
-
-    var op = [], of = [], myFour = 0, quick = null;
-    quick = winPoints(b, cc, engineRule());
-    if (!quick.length) {
-      op = winPoints(b, 3 - cc, engineRule());
-      if (!op.length) {
-        of = openFourPoints(b, 3 - cc, engineRule());
-        if (of.length) myFour = fourPoints(b, cc, engineRule()).length;
-      }
-
-    }
-
-    if (wantVcx && step > 0 && cc === atkFix) {
-      var rp = await fwdTryVcx(b, wantA, VCX_STEP_TIMEOUT);
-      if (gen !== G.fwd.gen) return;
-      if (!rp) { rp = await fwdTryVcx(b, wantB, VCX_STEP_TIMEOUT); if (gen !== G.fwd.gen) return; }
-      if (rp) {
-        var from = G.fwd.line.length;
-        fwdAdoptVcx(b, rp, from);
-        G.fwd.busy = false;
-        if (msg) msg.textContent = T('fwdVcxLater')
-          .replace('{k}', String(from)).replace('{r}', rp.kind).replace('{n}', String(rp.line.length));
-        fwdFindUi(); renderFwdSeq(); paint();
-        return;
-      }
-    }
-    if (step === 0 && msg) {
-
-      var deepMs = Math.max(4000, Math.min(60000, (S.turnMs || 400) * 4));
-      var loS = Math.round((deepMs + thinkMs * 8) / 1000);
-      var hiS = Math.round((deepMs + thinkMs * 40) / 1000);
-      msg.textContent = T('fwdEta').replace('{d}', String(Math.ceil(deepMs / 1000)))
-                                  .replace('{a}', String(loS)).replace('{b}', String(hiS));
-    } else if (msg) {
-      msg.textContent = T('fwdRunning').replace('{k}', String(step + 1));
-    }
-    var r = null, c = null;
-        if (!quick.length && cc === 1 && renjuForcedLoss(b, 1)) break;
-    if (!quick.length) {
-
-      var firstDeep = (step === 0);
-
-      var tms = firstDeep ? Math.max(4000, Math.min(60000, (S.turnMs || 400) * 4)) : thinkMs;
-      try {
-        r = await LocalAI.analyze({ board: b, moveList: [], matchMs: 600000,
-          turnMs: tms, timeUsedMs: 0,
-          topN: firstDeep ? Math.max(2, S.nbest || 3) : (of.length ? 4 : 1),
-          rule: engineRule(), cid: 'fwd-' + gen + '-' + step, lane: 'fwd', side: cc,
-
-          exclusive: true,
-          liveId: LocalAI.nextLiveId(), tag: T('tagFwd') }, tms + 9000);
-      } catch (e) { r = null; }
-      if (gen !== G.fwd.gen) return;
-      var c0 = r && r.candidates && r.candidates[0];
-      if (c0 && !(c0.y < 0 || c0.y >= N || c0.x < 0 || c0.x >= N || b[c0.y][c0.x])) c = c0;
-    }
-
-    var cands = (r && r.candidates) ? r.candidates.filter(function (q) {
-      return q && !(q.y < 0 || q.y >= N || q.x < 0 || q.x >= N || b[q.y][q.x]);
-    }) : [];
-    var pick = quick.length ? { x: quick[0].x, y: quick[0].y, why: 'win' }
-              : mustAnswer(b, cc, cands, op, of, myFour);
-    if (!pick && !c) break;
-    if (!pick) pick = { x: c.x, y: c.y, why: 'engine' };
-    b[pick.y][pick.x] = cc;
-    G.fwd.line.push({ x: pick.x, y: pick.y, c: cc });
-    renderFwdSeq(); paint();
-
-    if (findWinLine(b, engineRule())) { fwdReportFive(); return; }
-
-  }
-  G.fwd.busy = false;
-
-  var boardFull = (G.fwd.line.length >= maxSteps);
-  if (msg) msg.textContent = T(boardFull ? 'fwdFull' : 'fwdCap').replace('{n}', String(G.fwd.line.length));
-
-  if (wantVcx) {
-    if (!RV_MODE && !G.review && !G.ana.busy && G.moves.length > 0) anaCalc();
-    vcxPopShow(T(wantA === 'VCF' ? 'fwdVcfNone' : 'fwdVctNone')
-      .replace('{c}', T(atkFix === 1 ? 'fwdBlack' : 'fwdWhite')));
-  }
-  renderFwdSeq(); paint();
-}
-
-function fwdShowIdx() {
-  if (G.fwd.hover >= 0) return G.fwd.hover;
-  if (G.fwd.idx >= 0) return G.fwd.idx;
-  if (G.fwd.committed >= 0) return G.fwd.committed;
-  return G.fwd.line.length - 1;
-}
-
-var FWD_HOLD_MS = 140;
-var fwdPaintPend = false;
-function fwdPaintSoon() {
-  if (fwdPaintPend) return;
-  fwdPaintPend = true;
-  (window.requestAnimationFrame || function (f) { setTimeout(f, 16); })(function () {
-    fwdPaintPend = false; paint();
-  });
-}
-function fwdHover(i) {
-  if (G.fwd.hoverTimer) { clearTimeout(G.fwd.hoverTimer); G.fwd.hoverTimer = 0; }
-  if (G.fwd.hover === i) return;
-  G.fwd.hover = i;
-  fwdPaintSoon();
-}
-function fwdHoverRelease() {
-  if (G.fwd.hoverTimer) clearTimeout(G.fwd.hoverTimer);
-  G.fwd.hoverTimer = setTimeout(function () {
-    G.fwd.hoverTimer = 0;
-    if (G.fwd.hover >= 0) { G.fwd.hover = -1; fwdPaintSoon(); }
-  }, FWD_HOLD_MS);
-}
-function fwdHoverCancel() {
-  if (G.fwd.hoverTimer) { clearTimeout(G.fwd.hoverTimer); G.fwd.hoverTimer = 0; }
-  G.fwd.hover = -1;
-}
-
-function fwdOkUI() {
-  if (!els.btn_fwd_ok) return;
-  els.btn_fwd_ok.classList.toggle('on', G.fwd.sel >= 0 && G.fwd.sel < (G.fwd.line || []).length);
-}
-
-function renderFwdSeq() {
-  var seq = els.fwdSeq;
-  if (!seq) return;
-  var line = G.fwd.line || [];
-  seq.innerHTML = '';
-  var show = fwdShowIdx();
-  line.forEach(function (m, i) {
-    var s = document.createElement('button');
-    s.type = 'button';
-    s.className = 'fwc ' + (m.c === 1 ? 'b' : 'w')
-      + (i === show ? ' cur' : '')
-      + (i === G.fwd.sel ? ' sel' : '')
-      + (G.fwd.committed >= 0 && i > G.fwd.committed ? ' dim' : '');
-    s.textContent = coordName(m.x, m.y);
-    s.title = (m.c === 1 ? T('fwdBlack') : T('fwdWhite')) + ' · ' + (i + 1);
-    s.onmouseenter = function () { fwdHover(i); };
-    s.onmouseleave = function () { fwdHoverRelease(); };
-    s.onclick = function () { fwdSelect(i); };
-    seq.appendChild(s);
-  });
-  if (!line.length && !G.fwd.busy && els.fwdMsg) els.fwdMsg.textContent = T('fwdIdle');
-}
-
-function fwdDeselect() {
-  if (!G.fwd.on) return;
-  G.fwd.sel = -1;
-  G.fwd.idx = G.fwd.committed >= 0 ? G.fwd.committed : -1;
-  fwdHoverCancel();
-  fwdOkUI(); renderFwdSeq(); paint();
-}
-function fwdSelect(i) {
-  if (!G.fwd.on || !G.fwd.line.length) return;
-  if (i < 0 || i >= G.fwd.line.length) return;
-
-  if (G.fwd.sel === i || (G.fwd.sel < 0 && G.fwd.idx === i)) { fwdDeselect(); return; }
-  if (G.fwd.committed >= 0 && i <= G.fwd.committed) {
-
-    G.fwd.sel = -1; G.fwd.idx = i; fwdOkUI(); renderFwdSeq(); paint(); return;
-  }
-  G.fwd.sel = i; G.fwd.idx = i;
-  fwdOkUI(); renderFwdSeq(); paint();
-}
-function fwdStep(d) {
-  if (!G.fwd.on || !G.fwd.line.length) return;
-  var len = G.fwd.line.length;
-  var cur = (G.fwd.idx >= 0) ? G.fwd.idx : len - 1;
-  G.fwd.idx = Math.max(-1, Math.min(len - 1, cur + d));
-
-  G.fwd.sel = -1;
-  fwdHoverCancel(); fwdOkUI();
-  renderFwdSeq(); paint();
-}
-
-function fwdCommit() {
-  var i = G.fwd.sel;
-  if (i < 0 || i >= (G.fwd.line || []).length) return;
-  var line = G.fwd.line.slice(0, i + 1);
-  var from = G.fwd.committed + 1;
-  G.fwd.committed = i; G.fwd.sel = -1; G.fwd.idx = i;
-  G.fwd.hold = true;
-  fwdHoverCancel();
-  fwdOkUI(); renderFwdSeq();
-  for (var k = from; k < line.length; k++) {
-    if (!place(line[k].x, line[k].y)) break;
-  }
-  if (!G.fwd.on) { paint(); return; }
-  afterMove();
-  paint();
-
 }
 
 
@@ -22817,49 +21595,8 @@ function balSetMarks(arr) {
   }
 }
 
-var fwdDeselectWired = false;
 function wireAnalysis() {
-  wireCurveHover();
-  if (!els.btn_an_calc) return;
-
-  els.btn_an_calc.onclick = function () { liveAnaToggle(); };
-
-  // The 前瞻 (look-ahead) panel was removed: forced wins are found inside the engine
-  // (VCT/VCF reconnaissance + the VCF search drop); the wiring only runs if an old
-  // page still provides the block (kept for the link/review pages).
-  if (els.btn_fwd) {
-    els.btn_fwd.onclick = function () { fwdToggle(); };
-    if (els.btn_fwd_vcf) els.btn_fwd_vcf.onclick = function () { fwdFind('VCF'); };
-    if (els.btn_fwd_vct) els.btn_fwd_vct.onclick = function () { fwdFind('VCT'); };
-    if (els.btn_fwd_ok) els.btn_fwd_ok.onclick = function () { fwdCommit(); };
-    if (els.btn_fwd_prev) els.btn_fwd_prev.onclick = function () { fwdStep(-1); };
-    if (els.btn_fwd_next) els.btn_fwd_next.onclick = function () { fwdStep(1); };
-  }
-
   if (els.btn_fwd_clear) els.btn_fwd_clear.onclick = function () { clearAllMarks(); };
-  if (els.vcxPop_close) els.vcxPop_close.onclick = function () { if (els.vcxPop) els.vcxPop.hidden = true; };
-
-  // 走势路线上选中某个坐标后，点棋盘 / 面板空白 / 其它按键都取消选择；
-  // 「确定」要留给 fwdCommit，所以按在它身上时不清。（按下即处理，早于按键自己的 click）
-  if (!fwdDeselectWired) {
-    fwdDeselectWired = true;
-    document.addEventListener('pointerdown', function (e) {
-      if (!G.fwd || !G.fwd.on || G.fwd.sel < 0) return;
-      var t = e.target;
-      if (t && t.closest && (t.closest('#fwdSeq') || t.closest('#btn_fwd_ok'))) return;
-      fwdDeselect();
-    }, true);
-  }
-
-  window.addEventListener('keydown', function (e) {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    if (!G.fwd || !G.fwd.on || !G.fwd.line.length) return;
-    if (RV_MODE || G.review) return;
-    var t = e.target;
-    if (t && t.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
-    fwdStep(e.key === 'ArrowLeft' ? -1 : 1);
-    e.preventDefault();
-  });
   els.btn_an_defend.onclick = function () {
     if (G.ana.busy && G.ana.kind === 'defend') { anaDefendStop(); return; }
     aiStandDown(); anaDefend(true);
@@ -22876,7 +21613,7 @@ function wireAnalysis() {
     toast(T('anBalnSet').replace('{n}', String(n)));
   };
   els.num_nbest.onchange = function () {
-    S.nbest = Math.max(1, Math.min(81, Math.round(+els.num_nbest.value || 3)));
+    S.nbest = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+els.num_nbest.value || 3)));
     els.num_nbest.value = String(S.nbest);
     if (els.sel_multiPv) els.sel_multiPv.value = String(S.nbest);
     save();
@@ -23090,7 +21827,7 @@ function buildSelects() {
   }
   if (els.multiPvHint) els.multiPvHint.textContent = T('multiPvHint');
   if (!migFlag('multiPv3') && (S.nbest === undefined || S.nbest === 4)) { S.nbest = 3; save(); }
-  var mpNow = Math.max(1, Math.min(81, Math.round(+S.nbest || 3)));
+  var mpNow = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+S.nbest || 3)));
   S.nbest = mpNow;
   if (els.sel_multiPv) els.sel_multiPv.value = String(mpNow);
   var MD_OPTS = [0, 24, 32, 40, 48, 56, 64, 72, 88, 100];
@@ -23689,7 +22426,7 @@ function boot() {
     S.candRange = +els.sel_candRange.value; save(); applyEngineConfig();
   };
   if (els.sel_multiPv) els.sel_multiPv.onchange = function () {
-    S.nbest = Math.max(1, Math.min(81, Math.round(+els.sel_multiPv.value || 3)));
+    S.nbest = Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+els.sel_multiPv.value || 3)));
     els.sel_multiPv.value = String(S.nbest);
     if (els.num_nbest) els.num_nbest.value = String(S.nbest);
     save();
@@ -23845,23 +22582,18 @@ function boot() {
       return;
     }
     if (G.review) return;
-    var fwdArrows = !!(G.fwd && G.fwd.on && G.fwd.line && G.fwd.line.length);
     if (e.key === 'ArrowLeft' || k === 'a') {
-      if (e.key === 'ArrowLeft' && fwdArrows) return;
       e.preventDefault(); undoOne(); refreshUI(); return;
     }
     if (e.key === 'ArrowRight' || k === 'd') {
-      if (e.key === 'ArrowRight' && fwdArrows) return;
       e.preventDefault(); redoOne(); return;
     }
     if (e.key === 'ArrowUp' || k === 'w') {
-      if (e.key === 'ArrowUp' && fwdArrows) return;
       e.preventDefault();
       for (var w5 = 0; w5 < 5 && G.redo.length; w5++) redoOne();
       return;
     }
     if (e.key === 'ArrowDown' || k === 's') {
-      if (e.key === 'ArrowDown' && fwdArrows) return;
       e.preventDefault();
       for (var s5 = 0; s5 < 5 && G.moves.length; s5++) undoOne();
       refreshUI();

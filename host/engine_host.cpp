@@ -200,8 +200,8 @@ static std::string  g_badVariant;
 static std::string  g_diag;
 static bool         g_probed = false;
 static bool         g_avail  = false;
-static int          g_appliedThreads = 0;
-static int          g_appliedHashKB  = 0;
+static std::atomic<int> g_appliedThreads{0};
+static std::atomic<int> g_appliedHashKB{0};
 static int          g_appliedRule    = -1;
 static int          g_appliedPonder  = -1;
 // Aligned with gomocalc's command sequence: Rapfi's `options.swapable` defaults to **false**;
@@ -237,6 +237,13 @@ static std::string  g_variantOverride;
 // Switching **restarts the engine process** - cleaner than a live RELOADCONFIG (no stale state from re-inflating
 // the model and rebuilding the TT); startup costs 300-800 ms and only happens when the user actually changes the list.
 static std::string  g_weightsMode = "nnue";    // "nnue" | "classic"
+
+// Incremental (YXTURN) sequence bookkeeping: the last position sent to the engine plus
+// whether the previous round changed the board. Defined early because BookAttach resets it.
+static std::vector<std::pair<int, int>> g_seqBl, g_seqWh;
+static int  g_seqSide = 0;         // No priority / queueing / mutex policy: run one request at a time; an old request is simply invalidated.
+static bool g_seqValid = false;    // Book the debt before the terminal move of the STOP-interrupted old search arrives,
+static bool g_seqNoIncr = false;   // otherwise that tail is mistaken for the new ask's terminal ack (drainBooked records it only once).
 
 static std::mutex g_writeMu;   // Serialize stdin writes
 
@@ -876,15 +883,33 @@ static int EffectiveHashKB() {
   return kb;
 }
 
+// User preferences must survive Temp cleanup / reboots: keep them next to state.json in
+// %LOCALAPPDATA%\MeterGomoku instead of %TEMP%. The old %TEMP% file is read once and migrated.
+static std::wstring PersistDir() {
+  wchar_t b[MAX_PATH] = {0};
+  if (GetEnvironmentVariableW(L"LOCALAPPDATA", b, MAX_PATH) && b[0]) {
+    std::wstring d = std::wstring(b) + L"\\MeterGomoku";
+    CreateDirectoryW(d.c_str(), nullptr);
+    return d;
+  }
+  return host::EngineDir();
+}
 static std::wstring PrefFile() {
-  wchar_t tmp[MAX_PATH] = {0};
-  GetTempPathW(MAX_PATH, tmp);
-  return Join(std::wstring(tmp), L"GomokuTrainer.engine");
+  std::wstring f = Join(PersistDir(), L"GomokuTrainer.engine");
+  if (!FileExists(f)) {
+    wchar_t tmp[MAX_PATH] = {0};
+    if (GetTempPathW(MAX_PATH, tmp) > 0) {
+      std::wstring legacy = Join(std::wstring(tmp), L"GomokuTrainer.engine");
+      if (FileExists(legacy)) CopyFileW(legacy.c_str(), f.c_str(), FALSE);
+    }
+  }
+  return f;
 }
 static void SavePrefs(int threads, int hashMB) {
-  if (threads <= 0 && hashMB <= 0) return;
-  std::string line = std::to_string(threads > 0 ? threads : g_usrThreads) + "|" +
-                     std::to_string(hashMB > 0 ? hashMB : g_usrHashMB);
+  // 0|0 means "auto" and must be written too: otherwise resetting a manual choice back to
+  // auto was never persisted and the old thread/hash values came back on the next launch.
+  std::string line = std::to_string(threads > 0 ? threads : 0) + "|" +
+                     std::to_string(hashMB > 0 ? hashMB : 0);
   FILE* f = _wfopen(PrefFile().c_str(), L"wb");
   if (!f) return;
   fwrite(line.data(), 1, line.size(), f);
@@ -895,14 +920,26 @@ static void SavePrefs(int threads, int hashMB) {
 void SetUserPrefs(int threads, int hashMB) {
   g_usrThreads = threads > 0 ? threads : 0;
   g_usrHashMB  = hashMB > 0 ? hashMB : 0;
-  SavePrefs(threads, hashMB);
+  SavePrefs(g_usrThreads, g_usrHashMB);
   int t  = EffectiveThreads();
   int kb = EffectiveHashKB();
   if (t == g_appliedThreads && kb == g_appliedHashKB) return;
-  std::string cmd;
-  if (t != g_appliedThreads)  { g_appliedThreads = t;  cmd += "INFO THREAD_NUM " + std::to_string(t) + "\n"; }
-  if (kb != g_appliedHashKB)  { g_appliedHashKB = kb;  cmd += "INFO HASH_SIZE " + std::to_string(kb) + "\n"; }
-  if (g_e.alive.load()) WriteRaw(cmd);
+  // While a search is running the engine ignores every command except STOP, so an INFO
+  // sent now would be silently dropped while g_applied* already claimed it was applied.
+  // In that case BuildAskCmds() prepends the pending thread/hash commands to the next ask.
+  bool busy = false;
+  {
+    std::lock_guard<std::mutex> lk(g_stMu);
+    busy = g_cur.active && !g_cur.done && g_cur.alive;
+  }
+  if (g_e.alive.load() && !busy) {
+    std::string cmd;
+    if (t != g_appliedThreads) cmd += "INFO THREAD_NUM " + std::to_string(t) + "\n";
+    if (kb != g_appliedHashKB) cmd += "INFO HASH_SIZE " + std::to_string(kb) + "\n";
+    g_appliedThreads = t;
+    g_appliedHashKB = kb;
+    WriteRaw(cmd);
+  }
   ELOG("配置生效：threads=" + std::to_string(t) + " hashKB=" + std::to_string(kb));
 }
 
@@ -913,7 +950,7 @@ void LoadPrefs() {
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     int t = 0, h = 0;
-    sscanf(buf, "%d|%d", &t, &h);
+    if (sscanf(buf, "%d|%d", &t, &h) != 2) { t = 0; h = 0; }
     int t2 = t, h2 = h;
     if (t > 0) {
       t = std::max(1, std::min(t, MaxThreads()));
@@ -970,8 +1007,14 @@ void BookAttach(const std::string& asciiPathUtf8, int rule, bool readonly) {
                     "\nYXSETDATABASE " + asciiPathUtf8 + "\n";
   {
     // Keep BuildAskCmds() from immediately overwriting the book rule with a stale UI rule.
+    // INFO RULE rebuilds the engine board (newGame + clear TT), so the incremental YXTURN
+    // bookkeeping from the previous round is no longer valid.
     std::lock_guard<std::mutex> lk(g_stMu);
     g_appliedRule = rule;
+    g_seqValid = false;
+    g_seqNoIncr = true;
+    g_seqBl.clear();
+    g_seqWh.clear();
   }
   WriteRaw(cmd);
   ELOG("[book] attach search database rule=" + std::to_string(rule) +
@@ -1484,7 +1527,27 @@ void ParseLine(const std::string& line, ParseState& st) {
   // Before the search ends, also commit the final (possibly half-emitted) round: cands[0] must agree with this bare move,
   if (line.compare(0, 8, "MESSAGE ") == 0) return;
   if (line.compare(0, 6, "ERROR ") == 0)   { ELOG("engine ERROR: " + line.substr(6)); return; }
-  if (line.compare(0, 6, "FORBID") == 0)   { st.forbid = ParseCoordList(line.substr(6)); return; }
+  if (line.compare(0, 6, "FORBID") == 0) {
+    // Engine format (gomocup.cpp showForbid): `FORBID ` + two-digit x/y pairs + `.` with no
+    // separator (e.g. "FORBID 0807."). The old ParseCoordList expected "x,y" and always
+    // produced an empty list. Accept both forms defensively.
+    std::string body = line.substr(6);
+    std::vector<std::pair<int, int>> pts = ParseCoordList(body);
+    if (pts.empty()) {
+      size_t i = 0;
+      while (i < body.size() && body[i] == ' ') ++i;
+      while (i + 4 <= body.size() && body[i] >= '0' && body[i] <= '9' &&
+             body[i + 1] >= '0' && body[i + 1] <= '9' && body[i + 2] >= '0' && body[i + 2] <= '9' &&
+             body[i + 3] >= '0' && body[i + 3] <= '9') {
+        int x = (body[i] - '0') * 10 + (body[i + 1] - '0');
+        int y = (body[i + 2] - '0') * 10 + (body[i + 3] - '0');
+        pts.push_back({x, y});
+        i += 4;
+      }
+    }
+    st.forbid = pts;
+    return;
+  }
   if (line == "SWAP") { CommitRound(st); st.swap = true; st.finished = true; return; }
   if (IsBareMove(line)) {
     auto c = ParseCoordList(line);
@@ -1588,10 +1651,6 @@ static std::string ResJson(const Cur& c) {
 // preserving board history / lastMove / TT. Measured at the same budget (14 threads / 512 MB TT / even opening): depth +1 (18->19).
 // Last round changed board (scan PASS / balance) -> incremental TURN forbidden
 // Back to the 4.46 semantics: a **new ask immediately preempts the in-flight search and clears the whole queue**.
-static std::vector<std::pair<int, int>> g_seqBl, g_seqWh;
-static int  g_seqSide = 0;         // No priority / queueing / mutex policy: run one request at a time; an old request is simply invalidated.
-static bool g_seqValid = false;    // Book the debt before the terminal move of the STOP-interrupted old search arrives,
-static bool g_seqNoIncr = false;   // otherwise that tail is mistaken for the new ask's terminal ack (drainBooked records it only once).
 
 // The page cares only about the newest position; all queued older items are invalidated
 // Record the debt once (see DoAsk teardown); drainBooked prevents double counting, which would swallow the terminal moves of the next few rounds.
@@ -1657,10 +1716,11 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // silently truncated to YXNBEST 8, so the played move often fell outside the candidate list and had to be inferred from the next position,
   // subtracting two different searches => jittery loss estimates and unstable grades. The cap is now 24 (Rapfi trims again by
   // rootMoves.size() internally), so the review gets the full root candidate list.
-  // ★ 2026-12-17: the analysis panel may now ask for up to 81 points (the whole 9x9 first-move box / full root list),
-  // so the cap follows the UI: 81. Rapfi still trims to rootMoves.size() internally (search/ab/search.cpp:451), so a
-  // narrow position simply returns fewer rows.
-  int topN = req.topN < 1 ? 1 : (req.topN > 81 ? 81 : req.topN);
+  // ★ 2026-12-19: the analysis point cap is 32 (MAX_AN_POINTS in the UI). 32 points are
+  // enough to cover every plausible reply around the stones and keep the hierarchical
+  // multi-PV schedule (deep top-8 + periodic wide rounds) sharp; Rapfi still trims to
+  // rootMoves.size() internally, so a narrow position simply returns fewer rows.
+  int topN = req.topN < 1 ? 1 : (req.topN > 32 ? 32 : req.topN);
   // Live analysis (multi-PV or the defend scan) tells the engine not to advance its board
   // when a search is stopped: the board then equals the asked position, so the next position
   // of the same analysis can be sent as YXTURN x,y <pv> (one stone forward, history + TT kept).
@@ -1706,6 +1766,10 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   }
 
   std::string c;
+  // Deliver deferred thread/hash changes (SetUserPrefs defers while a search is running).
+  const int wantT = EffectiveThreads(), wantKB = EffectiveHashKB();
+  if (wantT != g_appliedThreads) { g_appliedThreads = wantT; c += "INFO THREAD_NUM " + std::to_string(wantT) + "\n"; }
+  if (wantKB != g_appliedHashKB) { g_appliedHashKB = wantKB; c += "INFO HASH_SIZE " + std::to_string(wantKB) + "\n"; }
   if (req.rule != g_appliedRule) { g_appliedRule = req.rule; c += "INFO RULE " + std::to_string(req.rule) + "\n"; }
   int pon = req.live ? 0 : (req.pondering ? 1 : 0);
   if (pon != g_appliedPonder) { g_appliedPonder = pon; c += "INFO PONDERING " + std::to_string(pon) + "\n"; }
@@ -1754,15 +1818,19 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
     // The page's live balance (op=balance + live=1) is the opposite shape - one uninterrupted search that keeps
     // deepening while it streams pairs - so it must not be node-capped; only the one-shot fallback keeps the
     // official cap so it still terminates on its own.
+    c += "INFO MAX_DEPTH 99\n";
     if (req.live) c += "INFO MAX_NODE 0\n";
     else c += "INFO MAX_NODE " + std::to_string(req.mode == 1 ? 1000000ULL : 2500000ULL) + "\n";
   } else if (!req.live && !req.deep) {
-    if (g_maxDepth >= 2)  c += "INFO MAX_DEPTH " + std::to_string(g_maxDepth) + "\n";
+    // Always send MAX_DEPTH too: the engine's options.maxDepth persists across asks, so
+    // clearing the user's depth cap (setting "none") used to leave the old cap active.
+    c += "INFO MAX_DEPTH " + std::to_string(g_maxDepth >= 2 ? g_maxDepth : 99) + "\n";
     if (g_maxNodes >= 1)  c += "INFO MAX_NODE "  + std::to_string(g_maxNodes) + "\n";
     else                  c += "INFO MAX_NODE 0\n";
   } else {
-    // A previous balance ask must not leak its node cap into live analysis / normal play.
-    c += "INFO MAX_NODE 0\n";
+    // A previous ask's depth/node cap or balance node limit must not leak into live
+    // analysis / normal play (engine options persist between asks).
+    c += "INFO MAX_DEPTH 99\nINFO MAX_NODE 0\n";
   }
   c += "INFO TIMEOUT_TURN " + std::to_string(budget) + "\n";
   // No priority / queueing / mutex policy: run one request at a time; an old request is simply invalidated.
@@ -2440,15 +2508,31 @@ Caps GetCaps() {
 void HandleOp(const std::string& op, int id, const std::string& q, bool fromLink) {
   if (op == "ask" || op == "balance" || op == "live") {
     AskRequest req;
-    req.board     = QInt2D(q, "board");
+    // Sanitize everything that goes onto the engine's stdin: a malformed/hostile page
+    // message must never be able to wedge the engine with an out-of-range board/rule/mode.
+    {
+      auto raw = QInt2D(q, "board");
+      req.board.assign(15, std::vector<int>(15, 0));
+      for (size_t y = 0; y < raw.size() && y < 15; ++y)
+        for (size_t x = 0; x < raw[y].size() && x < 15; ++x) {
+          int v = raw[y][x];
+          req.board[y][x] = (v == 1 || v == 2) ? v : 0;
+        }
+    }
     req.side      = QInt(q, "side");
+    if (req.side != 1 && req.side != 2) req.side = 0;
     req.rule      = QInt(q, "rule");
+    if (req.rule != 0 && req.rule != 1 && req.rule != 2 && req.rule != 5) req.rule = 0;
     req.budgetMs  = QInt(q, "budgetMs");
+    if (req.budgetMs < 0) req.budgetMs = 0;
+    if (req.budgetMs > 3600000) req.budgetMs = 3600000;
     if (QHas(q, "dyn")) req.dynTime = QInt(q, "dyn") != 0;
     // Whole-game time limit (official INFO TIMEOUT_MATCH). The page sends 600000 (10 minutes);
     // the default is also 600000 (= use the full per-move time, see BuildAskCmds).
     if (QHas(q, "matchMs")) req.matchMs = QI64(q, "matchMs");
     req.topN      = QInt(q, "topN");
+    if (req.topN < 1) req.topN = 1;
+    if (req.topN > 32) req.topN = 32;
     req.pondering = QBool(q, "pondering");
     req.live      = (op == "live") || QBool(q, "live");
     // the host then runs the engine-native YXSEARCHDEFEND (full-point multi-PV, same algorithm as the Rapfi bundle).
@@ -2457,10 +2541,14 @@ void HandleOp(const std::string& op, int id, const std::string& q, bool fromLink
     req.deep      = QBool(q, "deep");
     req.key       = (uint64_t)QI64(q, "key");
     if (QHas(q, "depth")) req.vctDepth = QInt(q, "depth");
+    if (req.vctDepth < 2) req.vctDepth = 2;
+    if (req.vctDepth > 32) req.vctDepth = 32;
     if (QHas(q, "nodes")) req.vctNodes = (uint64_t)QI64(q, "nodes");
+    if (req.vctNodes < 10000ULL) req.vctNodes = 10000ULL;
+    if (req.vctNodes > 500000000ULL) req.vctNodes = 500000000ULL;
     // Official balance (YXBALANCEONE / YXBALANCETWO): one-shot, stops when done, no pondering.
     // Restore the 4.46 engine logic: back to the original semantics - **a new ask immediately preempts the in-flight search
-    if (op != "balance") req.mode = QInt(q, "mode");
+    if (op != "balance") { req.mode = QInt(q, "mode"); if (req.mode < 0 || req.mode > 5) req.mode = 0; }
     if (op == "live") { req.opName = "live"; req.pondering = false; }
     if (op == "balance") {
       // and clears the whole queue**.

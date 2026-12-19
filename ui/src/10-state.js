@@ -96,10 +96,6 @@ var G = {
 
          deferTmr: null },
 
-  fwd: { on: false, gen: 0, line: [], idx: -1, hover: -1, busy: false, timer: 0,
-         committed: -1, hold: false, sel: -1, hoverTimer: 0, base: 0, kind: '', atk: 0,
-
-         wantVcx: false, want: '', want2: '', vcxAt: -1, vcxMarks: [] },
 };
 
 function newBoard() {
@@ -214,8 +210,7 @@ function grab() {
    'btn_rv_num',
    't_preview','chk_preview','t_previewHint',
    't_undoMark','chk_undoMark','t_undoMarkHint','t_stoneSound','chk_stoneSound','t_stoneSoundHint',
-   'fwdBox','btn_fwd','btn_fwd_vcf','btn_fwd_vct','btn_fwd_ok','btn_fwd_prev','btn_fwd_next','fwdBody','fwdMsg','fwdSeq','fwdLg','fwdLgB','fwdLgW','btn_fwd_clear',
-   'vcxPop','vcxPopBody','vcxPop_close','t_vcxPop',
+   
    't_engine','t_depth','t_speed','t_nodes','t_time','t_eval','t_best',
    'st_depth','st_speed','st_nodes','st_time','st_eval','st_best','st_line','pvBox',
 
@@ -523,7 +518,6 @@ function layoutApply(map) {
   G.coach = []; G.coachGen++;
   anaReset();
   G.missRings = [];
-  if (G.fwd && G.fwd.on && !G.fwd.hold) fwdQueue();
   paint();
   syncCodeUI();
   return true;

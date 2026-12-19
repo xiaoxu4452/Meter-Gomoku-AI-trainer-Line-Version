@@ -147,7 +147,7 @@ function setPatchApply(p, fromMain, skipLook, fromBoot) {
   if (p.candRange !== undefined && p.candRange !== null && isFinite(+p.candRange) && +p.candRange !== +S.candRange) {
     S.candRange = +p.candRange; setupCh = true; engCh = true;
   }
-  if (p.nbest !== undefined && +p.nbest >= 1 && +p.nbest <= 81 && Math.round(+p.nbest) !== +S.nbest) {
+  if (p.nbest !== undefined && +p.nbest >= 1 && +p.nbest <= MAX_AN_POINTS && Math.round(+p.nbest) !== +S.nbest) {
     S.nbest = Math.round(+p.nbest); setupCh = true;
   }
   if (p.maxDepth !== undefined && isFinite(+p.maxDepth) && (+p.maxDepth | 0) !== +(S.maxDepth || 0)) {

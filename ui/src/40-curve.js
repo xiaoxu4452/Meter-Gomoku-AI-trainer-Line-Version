@@ -111,7 +111,6 @@ function visKbEnter() {
 document.addEventListener('keydown', function (e) {
   var t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-  if (G.fwd && G.fwd.on && G.fwd.line.length) return;
   var visOpen = !!(els.visDrawer && !els.visDrawer.hidden);
   var drOpen = !!(els.drawer && !els.drawer.hidden);
   if (visOpen && !drOpen) {
@@ -351,7 +350,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.58';
+var APP_VERSION = '4.59';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';

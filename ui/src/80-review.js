@@ -350,17 +350,7 @@ function applyLang() {
     balUI();               
     balPNLabel();
 
-    if (els.btn_fwd) els.btn_fwd.textContent = d.fwd;
-    if (els.btn_fwd_ok) els.btn_fwd_ok.textContent = d.fwdOk;
-    if (els.fwdLg) {
-      els.fwdLg.title = d.fwdLegend;
-
-      var lgEms = els.fwdLg.querySelectorAll('em');
-      if (lgEms[0]) lgEms[0].textContent = d.fwdBlack;
-      if (lgEms[1]) lgEms[1].textContent = d.fwdWhite;
-    }
     document.body.setAttribute('data-lang', S.lang || 'zh');
-    if (els.fwdMsg && !G.fwd.busy && !(G.fwd.line && G.fwd.line.length)) els.fwdMsg.textContent = d.fwdIdle;
     anaCalcUI();
     els.t_nbest.textContent = d.nbest;
     if (els.t_nbestHint) els.t_nbestHint.textContent = d.nbestHint;
@@ -372,7 +362,7 @@ function applyLang() {
     if (els.inp_maxNodes) { els.inp_maxNodes.placeholder = d.phNone || ''; els.inp_maxNodes.title = d.phNodes || ''; }
     if (els.sel_maxDepth) els.sel_maxDepth.title = d.phDepth || '';
     if (els.sel_maxNodes) els.sel_maxNodes.title = d.phNodes || '';
-    if (els.sel_multiPv) els.sel_multiPv.value = String(Math.max(1, Math.min(81, Math.round(+S.nbest || 1))));
+    if (els.sel_multiPv) els.sel_multiPv.value = String(Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+S.nbest || 1))));
     cpSyncSegs();
     applyCardVis();
     if (!G.ana.busy && !G.ana.rows.length) renderAna(d.anIdle, true);
@@ -473,16 +463,10 @@ function applyLang() {
   if (els.btn_ve_addb) els.btn_ve_addb.textContent = d.veAddB;
   if (els.btn_ve_addw) els.btn_ve_addw.textContent = d.veAddW;
   if (els.btn_ve_undo) els.btn_ve_undo.textContent = d.veUndo;
-  if (els.t_vcxPop) els.t_vcxPop.textContent = d.vcxPopTitle;
-  if (els.vcxPop_close) els.vcxPop_close.textContent = d.aboutClose;
 
   if (els.btn_ve_fillb) els.btn_ve_fillb.textContent = d.veFillB;
   if (els.btn_ve_fillw) els.btn_ve_fillw.textContent = d.veFillW;
   if (els.t_visCode) els.t_visCode.textContent = d.visCode;
-  if (els.btn_fwd_vcf) els.btn_fwd_vcf.textContent = d.fwdFindVcf;
-  if (els.btn_fwd_vct) els.btn_fwd_vct.textContent = d.fwdFindVct;
-
-  if (els.btn_fwd_clear) els.btn_fwd_clear.textContent = d.fwdClear;
   if (els.btn_vd_sel) els.btn_vd_sel.textContent =
     els.btn_vd_sel.classList.contains('accent') ? d.visSelOn : d.visSelOff;
   if (els.btn_vd_all) els.btn_vd_all.textContent = d.visSelAll;

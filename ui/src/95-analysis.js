@@ -100,7 +100,7 @@ function anaGuard(minStones) {
   if (G.moves.length < (minStones || 0)) { renderAna(T('anEmpty')); return false; }
   return true;
 }
-function anaIp() { return Math.max(1, Math.min(81, Math.round(+S.nbest || 3))); }
+function anaIp() { return Math.max(1, Math.min(MAX_AN_POINTS, Math.round(+S.nbest || 3))); }
 
 async function anaCalc() {
   if (!anaGuard(0)) return;

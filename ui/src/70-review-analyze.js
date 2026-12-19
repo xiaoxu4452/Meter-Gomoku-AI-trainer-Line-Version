@@ -786,7 +786,6 @@ function ingestExternal(text) {
   openRecord(rec);
   renderDrawer();
 
-  if (o.vc) setTimeout(visVcArm, 450);
   return true;
 }
 
