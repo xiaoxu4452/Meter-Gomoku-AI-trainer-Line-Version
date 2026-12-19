@@ -344,6 +344,27 @@ void getOption()
         std::cin >> val;
         options.multiPVWideInterval = std::clamp<int>(int(val), 0, 32);
     }
+    else if (token == "BALANCE_VERIFY") {
+        // How many top balance-two pairs take part in the confirmation pass
+        // (0 or 1 disables it).
+        std::cin >> val;
+        options.balanceVerifyCount = std::clamp<int>(int(val), 0, 32);
+    }
+    else if (token == "BALANCE_VERIFY_DEPTH") {
+        // Fixed depth of one confirmation search (0 = bounded by time only).
+        std::cin >> val;
+        options.balanceVerifyDepth = std::clamp<int>(int(val), 0, 64);
+    }
+    else if (token == "BALANCE_VERIFY_BUDGET") {
+        // Share of the balance search budget the whole pass may spend, in percent.
+        std::cin >> val;
+        options.balanceVerifyBudgetPct = std::clamp<int>(int(val), 0, 100);
+    }
+    else if (token == "BALANCE_VERIFY_MARGIN") {
+        // How much more even a candidate has to look to replace the balance pair.
+        std::cin >> val;
+        options.balanceVerifyMargin = std::clamp<int>(int(val), 0, 2000);
+    }
     else if (token == "SHOW_DETAIL") {
         std::cin >> val;
         switch (val) {
