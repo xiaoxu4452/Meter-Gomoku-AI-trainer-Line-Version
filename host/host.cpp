@@ -3498,13 +3498,14 @@ static int CpuCount() {
 }
 static int PhysCoreCount();   
 static int ThreadsMax() {
-  int phys = PhysCoreCount();
-  int n    = CpuCount();
+  int n = CpuCount();
   if (n < 1) n = 1;
-  int t = (phys >= 2) ? phys : ((n >= 8) ? n - 2 : n - 1);
-  if (t < 1) t = 1;
-  if (t > n) t = n;
-  return t;
+  // SMT (hyper-threading) is selectable up to the logical processor count.
+  // 2026-12-19 benchmark on 8C/16T (Ryzen 7 8845H, 50 positions, 32-point
+  // multi-PV): 12-16 threads beat the 8 physical-core cap at 300/500/1000 ms
+  // (500 ms: depth 14.1 vs 13.0, mean |WR| error 3.63 vs 4.77 pp; 1 s: 3.39 vs
+  // 3.63 pp). The engine process already runs unpinned on all logical CPUs.
+  return n;
 }
 
 static int ThreadsDefault() {

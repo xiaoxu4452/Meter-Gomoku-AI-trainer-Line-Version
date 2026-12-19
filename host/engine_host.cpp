@@ -832,7 +832,7 @@ static int MaxThreads() {
   int phys = host::PhysCores();
   int mx = phys > 2 ? phys - 1 : (phys > 1 ? 2 : 1);
   int hostMax = host::ThreadsMaxHost();
-  if (hostMax > mx) mx = hostMax;   // Keep the measured best tier (physical cores)
+  if (hostMax > mx) mx = hostMax;   // Host ceiling: logical cores incl. SMT (measured best on 8C/16T)
   return mx < 1 ? 1 : mx;
 }
 static int DefaultThreads() {

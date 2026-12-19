@@ -21745,6 +21745,16 @@ function buildSelects() {
     try { save(); } catch (eTT) {}
     try { console.log('[threads] topo migrate ' + _oldCores + ' -> ' + maxT); } catch (eTT2) {}
   }
+  // 4.59+: the thread ceiling moved from physical cores to logical cores (SMT).
+  // Profiles still sitting on the old physical-core default move up once.
+  if (maxT > physC && physC >= 2 && S.cores === physC && !migFlag('threadsTopo5')) {
+    var _oldT5 = S.cores;
+    S.cores = maxT;
+    try { enginePrefSet(S.cores, S.hashMB); } catch (eTT50) {}
+    try { save(); } catch (eTT51) {}
+    try { applyEngineConfig(); } catch (eTT52) {}
+    try { console.log('[threads] smt migrate ' + _oldT5 + ' -> ' + maxT); } catch (eTT53) {}
+  }
 
   var factoryT = (host.threadsDefault >= 1 && host.threadsDefault <= maxT) ? host.threadsDefault : maxT;
   if (factoryT < MIN_THREADS) factoryT = Math.min(maxT, MIN_THREADS);
