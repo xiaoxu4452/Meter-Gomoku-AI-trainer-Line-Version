@@ -152,6 +152,17 @@ function liveAnaApply(res) {
              wrKnown: !!c.wrKnown,
              depth: c.depth || 0, rank: i, line: c.line || [] };
   });
+  // 棋风 kill: the engine's VCF / VCT solver proved a forced win for exactly this position, so
+  // its first move is the only point that matters. Pin it on top with the mate score and a
+  // 100% win rate (the same numbers the engine's own root reconnaissance reports), dropping
+  // the duplicate from the searched list. This is what makes the three styles differ on screen.
+  var k = LIVE_AN.kill;
+  if (k && LIVE_AN.killKey === liveAnaKeyNow()) {
+    cs = cs.filter(function (c) { return !(c.x === k.x && c.y === k.y); });
+    cs.unshift({ x: k.x, y: k.y, ev: fmtEval(k.ev), raw: k.ev, wr: 1, wrKnown: true,
+                 depth: k.depth || LIVE_AN.depth || 0, rank: 0,
+                 line: k.line || [], kill: k.kind });
+  }
   
   // Keep the engine/host order: the leading deep block is already sorted by value
   // at the current depth and the host appends the previous tail behind it.
@@ -645,6 +656,27 @@ function liveAnaStart() {
   if (!liveAnaWanted()) return;
   var gen = ++LIVE_AN.gen;
   liveAnaStopJob();
+  // 棋风: 检查VCF / 检查VCT runs the engine's own threat-space solver once for this position
+  // before the search starts. A proven win is pinned as the leading analysis point (see
+  // liveAnaApply), so the point list and the win rates really do follow the setting.
+  var stl = styleNow();
+  var keyNow = liveAnaKeyNow();
+  if (stl && LIVE_AN.killKey !== keyNow) {
+    if (LIVE_AN.recon) return;                       // one reconnaissance at a time
+    LIVE_AN.kill = null; LIVE_AN.killKey = '';
+    LIVE_AN.recon = 1;
+    styleRecon(stl, gen, function (kill) {
+      LIVE_AN.recon = null;
+      if (!LIVE_AN.on || gen !== LIVE_AN.gen) return;
+      LIVE_AN.kill = kill; LIVE_AN.killKey = keyNow;
+      try {
+        if (kill) setStat(null, T('styleKill').replace('{k}', kill.kind).replace('{n}', String(kill.ply)));
+        else setStat(null, T('styleNoneHit').replace('{k}', (stl === 1) ? T('styleVcf') : T('styleVct')));
+      } catch (eSK) {}
+      liveAnaStart();
+    });
+    return;
+  }
   var mvN = G.moves.length;
   var side = liveAnaSide();
   var cid = liveAnaCidNow();
@@ -688,6 +720,26 @@ function liveAnaScheduleRetry(ms) {
   LIVE_AN.timer = setTimeout(function () { LIVE_AN.timer = 0; liveAnaStart(); }, ms || 350);
 }
 
+// 棋风 reconnaissance: mode 4 = VCT (fours + open threes), mode 5 = VCF (fours only).
+// Both are the engine's own threat-space solver (`YXVCT` / `YXVCF` in rapfi/command/gomocup.cpp),
+// so a hit is a proof, not an estimate: the reply is the mate line itself.
+function styleRecon(style, gen, done) {
+  var kind = (style === 1) ? 'VCF' : 'VCT';
+  var body = { board: G.board, side: liveAnaSide(), rule: engineRule(),
+               mode: (style === 1) ? 5 : 4, depth: 14, nodes: 1500000,
+               turnMs: 14000, tag: T('tagLiveAna') };
+  function fin(res) {
+    var c = (res && res.candidates && res.candidates[0]) || null;
+    var line = (c && c.line) ? c.line : [];
+    if (!c || !line.length || c.x < 0 || c.y < 0) return done(null);
+    done({ kind: kind, x: c.x, y: c.y, line: line, ply: line.length,
+           ev: (c.eval && /^[+-]?M/i.test(String(c.eval))) ? String(c.eval) : ('+M' + line.length),
+           depth: c.depth || 0 });
+  }
+  try { LocalAI.vct(body, 14000).then(fin, function () { done(null); }); }
+  catch (eSR) { done(null); }
+}
+
 function liveAnaFreeze() {
   LIVE_AN.on = false;
   LIVE_AN.gen++;
@@ -714,6 +766,8 @@ function liveAnaTouch(restartMs) {
   liveAnaStopJob();
   LIVE_AN.items = []; LIVE_AN.picked = []; LIVE_AN.depth = 0;
   LIVE_AN.lastUi = 0; LIVE_AN.frozen = false; LIVE_AN.mate = false;
+  // 棋风: drop the cached reconnaissance so the (possibly new) style re-solves this position.
+  LIVE_AN.kill = null; LIVE_AN.killKey = ''; LIVE_AN.recon = null;
   PV_HOVER = null; PV_PREVIEW = null; setPvLine([]);
   liveAnaWipeMarks();
   if (LIVE_AN.on) {

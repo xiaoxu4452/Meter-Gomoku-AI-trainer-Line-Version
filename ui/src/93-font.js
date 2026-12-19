@@ -441,6 +441,184 @@ function wireSetPane() {
   wireSetSetup();
 }
 
+// ---- self-drawn select ------------------------------------------------------------------------
+// The setup card's <select>s keep their native element (hidden, 1px) so value / options /
+// disabled greying / onchange all stay authoritative; the visible button + popup only mirror it
+// and drive it through selectedIndex + a real 'change' event. Look and feel is the batch panel's
+// date picker (bp-datebtn / bp-datepop / bp-dopt), not a second visual language.
+var DD = { cur: null };
+
+function ddLabel(sel) {
+  var d = sel && sel._dd;
+  if (!d) return;
+  var o = (sel.selectedIndex >= 0) ? sel.options[sel.selectedIndex] : null;
+  d.txt.textContent = o ? String(o.textContent || '') : '';
+  d.btn.title = d.txt.textContent;
+  d.btn.disabled = !!sel.disabled;
+}
+
+function ddClose() {
+  var d = DD.cur;
+  if (!d) return;
+  DD.cur = null;
+  d.btn.classList.remove('open');
+  d.pop.hidden = true;
+  if (d.pop.parentNode) d.pop.parentNode.removeChild(d.pop);
+}
+
+function ddPlace(sel) {
+  var d = sel && sel._dd;
+  if (!d || DD.cur !== d) return;
+  var r = d.btn.getBoundingClientRect();
+  var vw = window.innerWidth || 800, vh = window.innerHeight || 600;
+  var maxW = Math.max(120, Math.min(vw - 16, 360));
+  // width comes from the stylesheet (max-content, min 6.6rem like the batch date picker) so the
+  // list is never narrower than its longest option; only the viewport clamp is set here.
+  d.pop.style.width = '';
+  d.pop.style.maxWidth = Math.round(maxW) + 'px';
+  d.pop.style.left = '-9999px';
+  d.pop.style.top = '0px';
+  var w = Math.max(d.pop.getBoundingClientRect().width || 0, Math.round(Math.min(r.width, maxW)));
+  var h = d.pop.offsetHeight || 0;
+  // offsetWidth / getBoundingClientRect round sub-pixel text widths; without a pixel of slack the
+  // widest row ends up ~1px narrower than its own nowrap label and gets an ellipsis on the last word.
+  d.pop.style.width = Math.ceil(w + 1) + 'px';
+  var left = Math.max(8, Math.min(r.left, vw - 8 - w));
+  var top = (r.bottom + 4 + h <= vh - 8) ? (r.bottom + 4) : (r.top - 4 - h);
+  top = Math.max(8, Math.min(top, vh - 8 - h));   // never leave the window, however tall the list
+  d.pop.style.left = Math.round(left) + 'px';
+  d.pop.style.top = Math.round(top) + 'px';
+}
+
+function ddRenderPop(sel) {
+  var d = sel && sel._dd;
+  if (!d) return;
+  var h = '';
+  [].forEach.call(sel.options, function (o, i) {
+    h += '<button type="button" class="bp-dopt' + (i === sel.selectedIndex ? ' on' : '') + '"' +
+      (o.disabled ? ' disabled' : '') + ' data-i="' + i + '">' +
+      escHtml(String(o.textContent || '')) + '</button>';
+  });
+  d.pop.innerHTML = h;
+  var cur = d.pop.querySelector('.bp-dopt.on');
+  if (cur && cur.scrollIntoView) {
+    try { cur.scrollIntoView({ block: 'nearest' }); } catch (eSC) { try { cur.scrollIntoView(false); } catch (eSC2) {} }
+  }
+}
+
+function ddOpen(sel) {
+  var d = sel && sel._dd;
+  if (!d || sel.disabled) return;
+  if (DD.cur === d) { ddClose(); return; }
+  ddClose();
+  document.body.appendChild(d.pop);
+  DD.cur = d;
+  d.pop.hidden = false;
+  d.btn.classList.add('open');
+  ddRenderPop(sel);
+  ddPlace(sel);
+}
+
+function ddWrap(sel) {
+  if (!sel || sel._dd || sel.tagName !== 'SELECT' || !sel.parentNode) return;
+  var wrap = document.createElement('span');
+  wrap.className = 'ddw';
+  if (sel.id) wrap.id = 'ddw_' + sel.id;
+  sel.parentNode.insertBefore(wrap, sel);
+  wrap.appendChild(sel);
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'bp-datebtn dd-btn';
+  var txt = document.createElement('span');
+  txt.className = 'dd-txt';
+  var caret = document.createElement('span');
+  caret.className = 'bp-caret';
+  caret.textContent = '▾';
+  btn.appendChild(txt);
+  btn.appendChild(caret);
+  var pop = document.createElement('div');
+  pop.className = 'bp-datepop dd-pop';
+  if (sel.id) pop.setAttribute('data-for', sel.id);   // theme hook for one picker's list
+  pop.hidden = true;
+  wrap.appendChild(btn);
+  sel.classList.add('dd-native');
+  sel._dd = { sel: sel, wrap: wrap, btn: btn, txt: txt, pop: pop };
+
+  btn.onclick = function (e) { e.preventDefault(); e.stopPropagation(); ddOpen(sel); };
+  pop.onclick = function (e) {
+    var b = (e.target && e.target.closest) ? e.target.closest('.bp-dopt') : null;
+    if (!b || b.disabled) return;
+    e.stopPropagation();
+    var i = +b.getAttribute('data-i');
+    ddClose();
+    if (!(i >= 0) || i === sel.selectedIndex) return;
+    sel.selectedIndex = i;
+    ddLabel(sel);
+    try { sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    catch (eC) { try { if (sel.onchange) sel.onchange(); } catch (eC2) {} }
+  };
+  // every "sel.value = x" from another module has to repaint the mirror label
+  var nat = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  if (nat && nat.get && nat.set) {
+    Object.defineProperty(sel, 'value', {
+      configurable: true, enumerable: true,
+      get: function () { return nat.get.call(sel); },
+      set: function (v) { nat.set.call(sel, v); ddLabel(sel); }
+    });
+  }
+  // option lists are rebuilt (innerHTML) by the engine code after this point
+  if (window.MutationObserver) {
+    new MutationObserver(function () { ddLabel(sel); }).observe(sel, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ['disabled', 'selected', 'label', 'value']
+    });
+  }
+  ddLabel(sel);
+}
+
+function ddInitAll() {
+  var scope = document.querySelector('.card[data-id="setup"]') || document.getElementById('setPane');
+  if (!scope || !scope.querySelectorAll) return;
+  [].forEach.call(scope.querySelectorAll('select[id]'), function (s) {
+    if (s.id === 'rvSpeed') return;
+    ddWrap(s);
+  });
+  if (DD.cur) ddPlace(DD.cur.sel);
+}
+
+function ddBindOnce() {
+  if (ddBindOnce._done) return;
+  ddBindOnce._done = true;
+  document.addEventListener('click', function (e) {
+    var d = DD.cur;
+    if (!d) return;
+    if (d.wrap.contains(e.target) || d.pop.contains(e.target)) return;
+    ddClose();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (DD.cur && e.key === 'Escape') { e.stopPropagation(); ddClose(); }
+  }, true);
+  window.addEventListener('resize', function () { ddClose(); });
+  // Keep the popup glued to its button while the card/page scrolls; only drop it once the
+  // button itself has left the window. (Closing on every scroll event would also kill a popup
+  // opened right after a programmatic scrollIntoView.)
+  window.addEventListener('scroll', function (e) {
+    var d = DD.cur;
+    if (!d) return;
+    if (e.target && e.target.nodeType === 1 && d.pop.contains(e.target)) return;
+    var r = d.btn.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > (window.innerHeight || 0)) { ddClose(); return; }
+    ddPlace(d.sel);
+  }, true);
+}
+
+try { ddBindOnce(); ddInitAll(); } catch (eDD) {}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', function () {
+    try { ddBindOnce(); ddInitAll(); } catch (eDD2) {}
+  });
+}
+
 // push the current S into the setup controls (settings window: embedded copy; main: dock card)
 function setupCardEl() {
     if (SET_MODE) return document.getElementById('setPane');

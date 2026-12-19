@@ -7,7 +7,8 @@
 // personally, each mark clears when a stone of its own colour lands on it (undo restores it).
 var BAL = { on: false, job: null, acc: [], cur: [], need: 2, depth: 0, t0: 0,
             logT: 0, logD: -1, fails: 0, stageT: 0, lastPaint: 0, watch: 0,
-            lastEv: null, lastWr: null, lastEvRaw: '', curLine: null, best: null };
+            lastEv: null, lastWr: null, lastEvRaw: '', curLine: null, best: null,
+            cands: [], verify: null, verifyWant: 0 };
 
 
 var BAL_POINT_N = (function () {
@@ -57,6 +58,7 @@ function balMarksLeft() {
 function balAbort() {
   if (typeof BAL === 'undefined' || !BAL || !BAL.on) return;
   BAL.on = false; BAL.acc = []; BAL.cur = []; BAL.curLine = null; BAL.best = null;
+  BAL.cands = []; BAL.verifyWant = 0;
   balLiveStop();
   if (els.btn_an_baln) els.btn_an_baln.disabled = false;
   balUI();
@@ -135,6 +137,19 @@ function balKeepBest(pr, evn) {
   BAL.best = { pv: pr.slice(), depth: BAL.depth || 0, ev: (typeof evn === 'number') ? evn : null };
 }
 
+// Every distinct pair the live search streamed is kept (newest last, six at most). The stop path
+// re-ranks them with independent deep searches instead of trusting the last frame: the balance
+// search only optimises |balanced value| at its own (shallow) depth, so its final pair is not
+// necessarily the one that still looks even when both halves are re-searched on their own.
+function balNotePair(p) {
+  if (!p || p.length < 2) return;
+  var key = (p[0][0] | 0) + ',' + (p[0][1] | 0) + '-' + (p[1][0] | 0) + ',' + (p[1][1] | 0);
+  for (var i = 0; i < BAL.cands.length; i++) if (BAL.cands[i].key === key) return;
+  BAL.cands.push({ key: key, pv: [[p[0][0] | 0, p[0][1] | 0], [p[1][0] | 0, p[1][1] | 0]],
+                   depth: BAL.depth || 0 });
+  if (BAL.cands.length > 6) BAL.cands.shift();
+}
+
 function balOnTick(res, gen, bv) {
   if (!BAL.on || gen !== G.ana.gen) return;
   if (BAL.watch) { clearTimeout(BAL.watch); BAL.watch = 0; }
@@ -157,6 +172,7 @@ function balOnTick(res, gen, bv) {
   var now = Date.now();
   if (pr) {
     BAL.cur = pr;
+    balNotePair(pr);
     balKeepBest(pr, evalNum((c0b && c0b.eval) || ''));
     if (now - BAL.lastPaint >= 150) {
       BAL.lastPaint = now;
@@ -189,8 +205,15 @@ function balLiveStart(gen) {
   BAL.cur = [];
   BAL.best = null;
   BAL.stageT = Date.now();
+  // ---- the balance lane is its own channel ----
+  // n:1 + mode 'two' -> host sends YXBALANCETWO (topN is forced to 1 there: the pair *is* the
+  // result, not a multi-PV list), turnMs is the full per-turn budget so nothing can scale it down
+  // with the analysis point count (nbest), bias 0 = the plain "closest to dead even" objective,
+  // and the candidate range is forwarded verbatim (no widening: the reference generator searches
+  // the user's own Candidate Range too).
   BAL.job = balLiveRun({
-    board: balStageBoard(), moveList: [], n: 1, mode: 'two', rule: engineRule(),
+    board: balStageBoard(), moveList: [], n: 1, mode: 'two', rule: engineRule(), bias: 0,
+    turnMs: 3600000,
     live: 1, side: side, lane: 'main', cid: 'calc-bal-live-' + mvN + '-' + BAL.acc.length,
   }, function (res) { balOnTick(res, gen, bv); }, function (ev) { balOnEnd(ev, gen); });
   // Safety net: if the engine does not stream anything within a few seconds, this build's
@@ -258,6 +281,138 @@ function balNoFitMsg() {
     ? Math.abs(Math.round(BAL.lastEv)) : '>50';
   return T('anBalNoFit').replace('{v}', String(v));
 }
+/* ---------------- independent verification of a balance pair ----------------
+   The balance search only knows its own (shallow, |balanced value| driven) verdict, and the
+   win rate it prints belongs to that balanced value - ~50 % by construction, not the real
+   score of the position. So the stop path re-searches the pair it can see:
+     wr1 = plain deep search of  board + A          (opponent to move)
+     wr2 = plain deep search of  board + A + B      (the pair's first side to move)
+   and keeps the pair that survives both checks best:
+     even = |wr2 - 0.5|         the pair must leave the game dead even      (this is the score)
+     dev  = |(1 - wr1) - wr2|   "A's equity == 1 - B's equity", reported only: with BALANCE_TWO
+                                the first point is a deliberately losing move that the reply
+                                compensates, so 1 - wr1 is near 0 by design and cannot reach wr2
+   The marks then carry those measured numbers instead of the balance-value ones. */
+var BAL_VERIFY_MS = 2200;      // per verification search
+var BAL_VERIFY_MAX = 2;        // candidate pairs re-searched at most (keeps the stop path < 9 s)
+var BAL_VERIFY_GOOD = 0.05;    // stop early once the deepest pair is this even
+var BAL_VERIFY_TIE = 0.02;     // measured evenness this close counts as a tie -> keep the deeper pair
+var BAL_VERIFY_TRUST = 0.12;   // only repaint the badges when the measured pair is this balanced
+
+// base = the position the balance search worked on (before the picks were committed), side = the
+// side to move there. Both are captured on stop, so verification never sees the picks as stones.
+function balBoardPlus(base, side, pv, n) {
+  var b = base.map(function (r) { return r.slice(); });
+  for (var i = 0; i < n && i < pv.length; i++) {
+    var p = pv[i];
+    if (!b[p[1]] || b[p[1]][p[0]]) return null;      // stale pair (a stone already sits there)
+    b[p[1]][p[0]] = (i % 2 === 0) ? side : (3 - side);
+  }
+  return b;
+}
+function balWrOf(res) {
+  var c = (res && res.candidates && res.candidates[0]) || null;
+  if (!c) return null;
+  if (c.wrKnown && typeof c.winrate === 'number') return c.winrate;
+  var ev = evalNum(c.eval);
+  return isNaN(ev) ? null : 1 / (1 + Math.exp(-ev / 200));
+}
+function balVerifyAsk(bd, side, tag) {
+  return LocalAI.analyze({
+    board: bd, moveList: [], topN: 1, rule: engineRule(), turnMs: BAL_VERIFY_MS,
+    side: side, noPonder: true, key: 0, cid: 'calc-bal-ver-' + tag + '-' + Date.now(),
+  }, BAL_VERIFY_MS + 12000);
+}
+
+async function balVerifyPairs(gen) {
+  var base = BAL.verifyBase, side = BAL.verifySide || 1;
+  if (!base) return null;
+  var list = BAL.cands.slice(-BAL_VERIFY_MAX).reverse();   // newest (deepest) first
+  var rows = [], tried = 0;
+  for (var k = 0; k < list.length; k++) {
+    if (gen !== G.ana.gen || !BAL.verifyWant) return null;
+    // the user started something else (analysis / a move): never preempt it with a verification ask
+    if (G.ana.busy) return null;
+    var cd = list[k];
+    var bA = balBoardPlus(base, side, cd.pv, 1), bAB = balBoardPlus(base, side, cd.pv, 2);
+    if (!bA || !bAB) continue;
+    var r1 = null, r2 = null;
+    try { r1 = await balVerifyAsk(bA, 3 - side, 'a' + tried); } catch (e1) { r1 = null; }
+    if (gen !== G.ana.gen || !BAL.verifyWant) return null;
+    try { r2 = await balVerifyAsk(bAB, side, 'b' + tried); } catch (e2) { r2 = null; }
+    if (gen !== G.ana.gen || !BAL.verifyWant) return null;
+    tried++;
+    var wr1 = balWrOf(r1), wr2 = balWrOf(r2);
+    if (wr1 == null && wr2 == null) continue;
+    var dev  = (wr1 != null && wr2 != null) ? Math.abs((1 - wr1) - wr2) : 1;
+    var even = (wr2 != null) ? Math.abs(wr2 - 0.5) : 1;
+    var c2 = (r2 && r2.candidates && r2.candidates[0]) || null;
+    rows.push({ pv: cd.pv, wr1: wr1, wr2: wr2, dev: dev, even: even, score: even,
+                depth: cd.depth, ev2: (c2 && typeof c2.eval === 'string') ? c2.eval : '' });
+    // early out only when the *deepest* pair already measures well: otherwise the deeper pair
+    // must stay in the running (a shallow pair can look even by luck)
+    var cur = rows[rows.length - 1];
+    if (cur.score <= BAL_VERIFY_GOOD && k === 0) return cur;
+  }
+  if (!rows.length) return null;
+  // Pick by measured evenness; when two pairs are indistinguishable at this depth, keep the
+  // deeper one - the balance search's own verdict is more trustworthy at higher depth.
+  var best = rows[0];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    if (r.score < best.score - BAL_VERIFY_TIE) best = r;
+    else if (Math.abs(r.score - best.score) <= BAL_VERIFY_TIE && (r.depth || 0) > (best.depth || 0)) best = r;
+  }
+  return best;
+}
+
+// Re-apply the picks with the measured numbers. `row` may be null (engine gone) - then the
+// engine's own pair stands and only the status line changes.
+function balPaintVerified(gen, row) {
+  if (gen !== G.ana.gen) return;
+  var picks = BAL.acc.slice(0, BAL.need);
+  if (!picks.length) return;
+  var side = BAL.verifySide || 1;
+  // The verified winner is not always the pair that was on screen when the search stopped:
+  // re-attach the marks to the chosen pair so the numbers and the coordinates belong together.
+  if (row && row.pv && picks.length >= 2 &&
+      (picks[0].x !== row.pv[0][0] || picks[0].y !== row.pv[0][1] ||
+       picks[1].x !== row.pv[1][0] || picks[1].y !== row.pv[1][1])) {
+    picks = [{ x: row.pv[0][0], y: row.pv[0][1], seq: '1', color: side === 1 ? 'b' : 'w' },
+             { x: row.pv[1][0], y: row.pv[1][1], seq: '2', color: side === 1 ? 'w' : 'b' }];
+    BAL.acc = picks;
+  }
+  // Only rewrite the badges when the measurement is confident enough to beat the search's own
+  // number (a 2.5 s re-search is not authoritative on its own); a wide spread is reported in the
+  // status line instead of being painted as fact.
+  var confident = !!(row && row.even != null && row.even <= BAL_VERIFY_TRUST);
+  if (row) {
+    BAL.verified = row;
+    if (confident) for (var i = 0; i < picks.length && i < 2; i++) {
+      var mine = (i === 0) ? side : (3 - side);
+      var wr2 = row.wr2;
+      picks[i].wr = null;
+      picks[i].wrFinal = (wr2 == null) ? null : (mine === side ? wr2 : 1 - wr2);
+      picks[i].ev = null;
+      picks[i].evRaw = row.ev2 || '';
+    }
+  }
+  balSetMarks(picks);
+  G.ana.kind = 'bal';
+  paint();
+  var txt = balDoneMsg(picks.length, picks.map(function (m) { return coordName(m.x, m.y); }), null);
+  if (row) {
+    var eq = (row.wr2 == null) ? '–' : Math.round(row.wr2 * 100) + '%';
+    txt += T(confident ? 'balVerified' : 'balVerifyWarn')
+      .replace('{wr}', eq)
+      .replace('{dev}', (row.even * 100).toFixed(1))
+      .replace('{d}', String(row.depth || BAL.depth || 0));
+  } else {
+    txt += T('balVerifyFail');
+  }
+  renderAna(txt + T('anBalColor') + T('balKept'));
+}
+
 function balFinalizePicks(gen) {
   if (gen !== G.ana.gen) return;
   // 停止时用最深一帧（与屏幕一致）；balKeepBest 维护的就是它。
@@ -278,6 +433,22 @@ function balFinalizePicks(gen) {
   paint();
   renderAna(balDoneMsg(picks.length, picks.map(function (m) { return coordName(m.x, m.y); }), null) +
     T('anBalColor') + T('balKept'));
+  // Independent deep re-search of the streamed pairs: the marks end up carrying measured
+  // win rates, and a pair that only looked balanced at the search's own depth is replaced by
+  // the one that still is when both halves are searched again. The base position is captured
+  // before the picks are committed so verification never mistakes them for played stones.
+  if (picks.length >= 2 && BAL.cands.length && !BAL.verified && !BAL.verifyWant) {
+    BAL.verifyBase = balStageBoard();   // BAL.acc still holds only the earlier stages here
+    BAL.verifySide = (G.moves.length % 2 === 0) ? 1 : 2;
+    BAL.verifyWant = gen;
+    renderAna(balDoneMsg(picks.length, picks.map(function (m) { return coordName(m.x, m.y); }), null) +
+      T('balVerifying'));
+    balVerifyPairs(gen).then(function (row) {
+      if (gen !== G.ana.gen || BAL.verifyWant !== gen) return;
+      BAL.verifyWant = 0;
+      balPaintVerified(gen, row);
+    }, function () { BAL.verifyWant = 0; });
+  }
 }
 
 function balOnEnd(ev, gen) {
@@ -343,6 +514,7 @@ function balToggle() {
   anaSolo('bal');
   aiStandDown();
   BAL.on = true; BAL.acc = []; BAL.cur = []; BAL.depth = 0; BAL.curLine = null; BAL.best = null;
+  BAL.cands = []; BAL.verified = null; BAL.verifyWant = 0;
   BAL.lastEv = null; BAL.lastWr = null; BAL.lastEvRaw = '';
   BAL.t0 = Date.now(); BAL.logT = 0; BAL.logD = -1; BAL.fails = 0; BAL.lastPaint = 0;
     BAL.need = !G.moves.length ? 3 : Math.max(1, Math.min(2, balPN()));
@@ -376,7 +548,8 @@ function balSetMarks(arr) {
     else if (raw) sc = flip ? flipEvalText(raw) : fmtEval(raw);
     else if (ev != null) sc = fmtEval(ev);
     var wrv = (typeof m.wr === 'number') ? m.wr : baseWr;
-    var wrNum = (wrv != null) ? (flip ? 1 - wrv : wrv)
+    var wrNum = (typeof m.wrFinal === 'number') ? m.wrFinal
+                             : (wrv != null) ? (flip ? 1 - wrv : wrv)
                              : (ev == null ? null : 1 / (1 + Math.exp(-ev / 200)));
     return { sc: sc, wrNum: wrNum };
   });
@@ -413,6 +586,9 @@ function balSetMarks(arr) {
 
 function wireAnalysis() {
   if (els.btn_fwd_clear) els.btn_fwd_clear.onclick = function () { clearAllMarks(); };
+  // The card key and the board key are the same switch: both call liveAnaToggle() and both
+  // mirror LIVE_AN through anaCalcUI()/liveAnaUI(), so label, .on and disabled never diverge.
+  if (els.btn_an_calc) els.btn_an_calc.onclick = function () { liveAnaToggle(); };
   els.btn_an_defend.onclick = function () {
     if (G.ana.busy && G.ana.kind === 'defend') { anaDefendStop(); return; }
     aiStandDown(); anaDefend(true);
@@ -437,6 +613,7 @@ function wireAnalysis() {
   els.num_nbest.value = String(anaIp());
   renderAna(T('anIdle'), true);
   rtRender();
+  try { anaCalcUI(); } catch (eAC) {}
 }
 
 function gbOf(mb) { mb = mb | 0; return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb + ' MB'; }
@@ -561,19 +738,20 @@ function buildSelects() {
     try { save(); } catch (eTT) {}
     try { console.log('[threads] topo migrate ' + _oldCores + ' -> ' + maxT); } catch (eTT2) {}
   }
-  // 4.59+: the thread ceiling moved from physical cores to logical cores (SMT).
-  // Profiles still sitting on the old physical-core default move up once.
-  if (maxT > physC && physC >= 2 && S.cores === physC && !migFlag('threadsTopo5')) {
+  // 4.60+: default is half of the logical processors (the ceiling stays at maxT).
+  // 4.59 auto-moved profiles at the old physical-core default up to the full logical
+  // ceiling; restore those to the new half default once (threadsTopo6). Fresh profiles
+  // have no stored S.cores yet and simply receive factoryT below.
+  var factoryT = (host.threadsDefault >= 1 && host.threadsDefault <= maxT) ? host.threadsDefault : maxT;
+  if (factoryT < MIN_THREADS) factoryT = Math.min(maxT, MIN_THREADS);
+  if (maxT > 1 && S.cores === maxT && maxT !== factoryT && !migFlag('threadsTopo6')) {
     var _oldT5 = S.cores;
-    S.cores = maxT;
+    S.cores = factoryT;
     try { enginePrefSet(S.cores, S.hashMB); } catch (eTT50) {}
     try { save(); } catch (eTT51) {}
     try { applyEngineConfig(); } catch (eTT52) {}
-    try { console.log('[threads] smt migrate ' + _oldT5 + ' -> ' + maxT); } catch (eTT53) {}
+    try { console.log('[threads] smt default ' + _oldT5 + ' -> ' + factoryT); } catch (eTT53) {}
   }
-
-  var factoryT = (host.threadsDefault >= 1 && host.threadsDefault <= maxT) ? host.threadsDefault : maxT;
-  if (factoryT < MIN_THREADS) factoryT = Math.min(maxT, MIN_THREADS);
   if (!(S.cores >= MIN_THREADS)) { S.cores = factoryT; enginePrefSet(S.cores, S.hashMB); save(); }
   var effT = Math.max(Math.min(MIN_THREADS, maxT), Math.min(S.cores, maxT));
   // Same rule as hash: never keep a stored thread count the host will silently clamp
@@ -595,11 +773,11 @@ function buildSelects() {
       .replace('{n}', String(host.cpu || 0)).replace('{m}', String(maxT));
 
         var memMB = host.memMB | 0;
-  var maxH = 4096;
-  var hs = [128, 256, 512, 1024, 1536, 2048, 2560, 3072, 3584, 4096];
+  var maxH = 8192;
+  var hs = [128, 256, 512, 1024, 1536, 2048, 2560, 3072, 3584, 4096, 4608, 5120, 6144, 7168, 8192];
 
   // RAM-aware hash cap: grey out any option the machine cannot feed.
-  // cap = min(4GB hard limit, 80% of RAM, RAM minus 2GB system reserve).
+  // cap = min(8GB hard limit, 80% of RAM, RAM minus 2GB system reserve).
   var capMB = maxH;
   if (memMB > 0) {
     var byPct = Math.floor(memMB * 0.8);
@@ -682,6 +860,33 @@ function buildSelects() {
   if (els.inp_maxNodes) els.inp_maxNodes.value = mnNow ? String(+(mnNow / 1000000).toFixed(1)) : '';
 
   applyEngineConfig();
+}
+
+// ---- 棋风 (Yixin-style threat check) buttons: 检查VCF / 检查VCT ----
+// Neither button pressed = pure engine evaluation (the default). One pressed = that recon mode;
+// pressing the active one clears it, and the two are mutually exclusive.
+// The pick lives in S.style (persisted), goes to the engine through the config channel
+// (applyEngineConfig -> LocalAI.config -> host `op:config` -> INFO VCT_RECON) and drives the
+// VCF / VCT reconnaissance the live analysis runs before each round (96-live.js).
+function styleBtnSync() {
+  var v = styleNow();
+  var on = { btn_styleVcf: v === 1, btn_styleVct: v === 2 };
+  Object.keys(on).forEach(function (id) {
+    var b = els[id]; if (!b) return;
+    b.classList.toggle('on', !!on[id]);
+    b.setAttribute('aria-pressed', on[id] ? 'true' : 'false');
+  });
+}
+function styleSet(v) {
+  v = (v === 1 || v === 2) ? v : 0;
+  var changed = (styleNow() !== v);
+  S.style = v;
+  styleBtnSync();
+  save();
+  applyEngineConfig();
+  // A style switch must show up in the numbers: restart the live session so the new
+  // VCF / VCT reconnaissance runs on this position and the routes / win rates refresh.
+  if (changed) { try { liveAnaTouch(0); } catch (eST) {} }
 }
 
 function boot() {
@@ -956,6 +1161,12 @@ function boot() {
     try { paint(); } catch (eP) {}
   }
   if (els.btn_dbAnnot) els.btn_dbAnnot.onclick = dbAnnotToggle;
+
+  // 棋风: two mutually exclusive buttons under the database row; tapping the active one clears it
+  // (back to pure engine evaluation).
+  if (els.btn_styleVcf) els.btn_styleVcf.onclick = function () { styleSet(styleNow() === 1 ? 0 : 1); };
+  if (els.btn_styleVct) els.btn_styleVct.onclick = function () { styleSet(styleNow() === 2 ? 0 : 2); };
+  styleBtnSync();
 
   // 4.56: Ctrl/Cmd+D toggles database mark (annotation) mode. Only on the main
   // board, never while typing into an input/textarea, to avoid stealing text.

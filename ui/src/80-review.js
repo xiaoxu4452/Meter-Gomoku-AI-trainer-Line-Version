@@ -297,6 +297,16 @@ function applyLang() {
     b.textContent = txt; b.title = (id === 'btn_dbAnnot' ? d.dbAnnotTtl : txt); b.setAttribute('aria-label', txt);
   });
   if (els.dbNameTag) els.dbNameTag.title = d.dbTtl;
+  if (els.t_style) els.t_style.textContent = d.styleTtl;
+  var styleLabels = {btn_styleVcf:['styleVcf','styleVcfTtl'],
+                     btn_styleVct:['styleVct','styleVctTtl']};
+  Object.keys(styleLabels).forEach(function (id) {
+    var b = els[id]; if (!b) return;
+    var txt = d[styleLabels[id][0]] || '';
+    b.textContent = txt;
+    b.title = d[styleLabels[id][1]] || txt;
+    b.setAttribute('aria-label', txt);
+  });
   if (els.btn_vis_codecopy) els.btn_vis_codecopy.textContent = d.copy;
   els.btn_recite.textContent = d.recite;
   els.btn_replay.textContent = d.replay;
@@ -411,6 +421,26 @@ function applyLang() {
   [].forEach.call(els.sel_rule.querySelectorAll('option'), function (o) {
     if (rn[o.value]) o.textContent = rn[o.value];
   });
+  // The engine selects are filled once (buildSelects) with T() text, so a runtime language switch
+  // used to leave the old language inside the list (and in the self-drawn mirror label) until the
+  // next host handshake. Re-label them here; values/selectedIndex stay untouched.
+  try {
+    var wKeys = ['wNnue', 'wClassic'];
+    if (els.sel_weights) [].forEach.call(els.sel_weights.options, function (o, i) {
+      if (d[wKeys[i]]) o.textContent = d[wKeys[i]];
+    });
+    var crKeys = ['cr2', 'cr2l3', 'cr3', 'cr3l4', 'cr4', 'crFull'];
+    if (els.sel_candRange) [].forEach.call(els.sel_candRange.options, function (o, i) {
+      if (d[crKeys[i]]) o.textContent = d[crKeys[i]];
+    });
+    if (els.sel_maxDepth) [].forEach.call(els.sel_maxDepth.options, function (o) {
+      o.textContent = (+o.value === 0) ? d.mdNone : String(+o.value);
+    });
+    if (els.sel_maxNodes) [].forEach.call(els.sel_maxNodes.options, function (o) {
+      o.textContent = (+o.value === 0) ? d.mnNone : ((+o.value / 1000000) + 'M');
+    });
+    if (els.sel_variant) fillVariantSelect();
+  } catch (eOptLang) {}
   els.btn_ten.textContent = d.ten;
 
   if (els.btn_balcall) {
@@ -624,12 +654,19 @@ function applyEngineConfig() {
   if (!S.variant) S.variant = variantPrefGet();
   var extra = { caution: (S.candRange >= 0 && S.candRange <= 5) ? S.candRange : 3,
                 maxDepth: S.maxDepth || 0, maxNodes: S.maxNodes || 0,
-                variant: S.variant || '' };
+                variant: S.variant || '', style: styleNow() };
   LocalAI.config(S.cores, S.hashMB, wMode, extra);
 
   tellHost({ type: 'engineConfig', threads: S.cores || 0, hashMB: S.hashMB || 0, weights: wMode,
              caution: extra.caution, maxDepth: extra.maxDepth, maxNodes: extra.maxNodes,
-             variant: extra.variant });
+             variant: extra.variant, style: extra.style });
+}
+
+// 棋风 (Yixin-style checks): 0 = 不检查 (pure evaluation), 1 = 检查VCF, 2 = 检查VCT.
+// One accessor so every engine-config hop forwards the same sanitised value.
+function styleNow() {
+  var v = +S.style;
+  return (v === 1 || v === 2) ? v : 0;
 }
 
 function defaultWeightsMode() {

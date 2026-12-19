@@ -479,6 +479,26 @@ body.rv #boardWrap{padding:0; border:0; background:transparent}
   border-color:#2b93cc !important; box-shadow:0 0 0 2px rgba(63,179,240,.30)}
 [data-theme="dark"] #dbRow .btn.db-annot.on{background:#2b93cc !important}
 #dbRow .db-grid{min-width:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.3rem}
+/* 4.58: 棋风 (Yixin-style threat check) sits under the database row, same panel palette:
+   plain sky-blue rectangle outline, two equal buttons (VCF / VCT), a pressed one filled
+   sky-blue. Neither pressed = pure engine evaluation; pressing the active one turns it off. */
+#styleRow{margin-top:.1rem !important; margin-bottom:.1rem !important;
+  display:grid !important; grid-template-columns:minmax(0,1fr) auto;
+  align-items:center; column-gap:.42rem; flex-wrap:nowrap;
+  border:1.5px solid rgba(63,179,240,.72); border-radius:.55rem;
+  padding:.34rem .42rem; box-sizing:border-box}
+#styleRow .db-side{flex:0 0 auto; display:flex; flex-direction:column; align-items:stretch;
+  justify-content:center; min-width:3.2rem; order:1}
+#styleRow .db-label{flex:0 0 auto; color:var(--sub); font-size:.8rem; font-weight:600; white-space:nowrap}
+#styleRow .db-grid{order:0; min-width:0; display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr)); gap:.3rem}
+#styleRow .btn{min-width:0; width:100%; min-height:24px; padding:.14rem .22rem;
+  font-size:.7rem; line-height:1.15; white-space:nowrap;
+  display:inline-flex; align-items:center; justify-content:center; text-align:center;
+  border-radius:6px}
+#styleRow .btn.on{background:#3fb3f0 !important; color:#fff !important;
+  border-color:#2b93cc !important; box-shadow:0 0 0 2px rgba(63,179,240,.30)}
+[data-theme="dark"] #styleRow .btn.on{background:#2b93cc !important}
 #dbRow .btn{min-width:0; width:100%; min-height:24px; padding:.14rem .22rem;
   font-size:.7rem; line-height:1.15; white-space:normal; overflow-wrap:anywhere;
   display:inline-flex; align-items:center; justify-content:center; text-align:center;
@@ -2310,6 +2330,61 @@ body.rva-dragging *{cursor:grabbing !important}
 .bp-datepop::-webkit-scrollbar{width:5px; height:5px}
 .bp-datepop::-webkit-scrollbar-button{display:none; width:0; height:0}
 .bp-datepop::-webkit-scrollbar-thumb{background:#9fd8f2; border-radius:5px}
+
+/* ---- self-drawn select (setup card / settings -> engine) ------------------------------------
+   Shares the batch panel's date-picker skin (.bp-datebtn / .bp-datepop / .bp-dopt) but overrides
+   the metrics and colours below to match the native select it replaces. The native <select>
+   stays in the DOM (1px, invisible) so value/onchange keep working; the popup is portalled to
+   <body> and placed with fixed coordinates so a scrolling card can never clip it and a 128-row
+   list never leaves the window. */
+.ddw{position:relative; display:inline-flex; flex:0 0 auto; min-width:0; max-width:100%; vertical-align:middle}
+.ddw>select.dd-native{position:absolute; left:0; top:0; width:1px; height:1px; opacity:0;
+  pointer-events:none; border:0; padding:0; margin:0; min-width:0; max-width:none}
+/* The closed field keeps the native select's metrics (see `select` above: .92rem / .3rem .45rem)
+   so the card rows do not shrink, with only the radius a notch tighter. All colours are theme
+   vars: light = black text on the card chip, dark = white text, never a hard-coded blue label. */
+.ddw>.dd-btn{width:max-content; max-width:100%; min-width:4.4rem;
+  font:inherit; font-size:.92rem; line-height:1.2;
+  padding:.3rem .5rem; min-height:1.86rem; border-radius:4px;
+  border:1px solid var(--border); background:var(--chip); color:var(--ink);
+  cursor:pointer; box-sizing:border-box; text-align:left}
+.ddw>.dd-btn:hover{border-color:rgba(63,179,240,.72)}
+.ddw>.dd-btn.open{border-color:#1f8fd0; box-shadow:0 0 0 2px rgba(63,179,240,.18)}
+.ddw>.dd-btn:disabled{opacity:.45; cursor:default}
+.ddw .dd-txt{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ddw .bp-caret{color:var(--sub)}
+.duo .ddw{flex:1.618 1 0; min-width:0; max-width:none}
+.duo .ddw>.dd-btn{width:100%}
+/* The list is portalled to <body>, so it carries its own theme colours and a thin scrollbar.
+   Rows are a notch taller than the batch date picker's, so an option stays easy to click;
+   `.dd-pop` keeps max-height + scrollIntoView for long lists (threads / hash / depth). */
+/* The list is portalled to <body> and gets its width from ddPlace(): at least the closed
+   trigger's width (so a short list still reads as the trigger's own list) and as wide as the
+   longest option when that is wider — never the other way round, which would leave a narrow
+   number sitting in a much wider list. */
+.dd-pop{position:fixed; left:0; top:0; z-index:8000; width:max-content; min-width:0;
+  max-height:min(15rem, 52vh); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
+  border-radius:5px; background:var(--card); border:1px solid var(--border); padding:.2rem;
+  box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.dd-pop .bp-dopt{width:100%; max-width:100%; font-size:.86rem; line-height:1.45;
+  padding:.3rem .5rem; min-height:1.72rem; border-radius:4px; color:var(--ink);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+/* Numeric pickers (threads / hash / depth / nodes): the value list is a column of short
+   numbers, so the rows keep the trigger width and the value is centred in it instead of
+   sitting alone at the left edge of a much wider list. The list is portalled to <body>,
+   hence the marker attribute instead of an id-scoped selector. */
+.dd-pop[data-for="sel_cores"] .bp-dopt,
+.dd-pop[data-for="sel_hash"] .bp-dopt,
+.dd-pop[data-for="sel_maxDepth"] .bp-dopt,
+.dd-pop[data-for="sel_maxNodes"] .bp-dopt{text-align:center}
+.dd-pop .bp-dopt:disabled{opacity:.42; cursor:default}
+.dd-pop .bp-dopt:disabled:hover{background:transparent; color:var(--ink)}
+[data-theme="dark"] .dd-pop .bp-dopt.on{color:#7fd0f5}
+.dd-pop::-webkit-scrollbar{width:6px; height:6px}
+.dd-pop::-webkit-scrollbar-button{display:none; width:0; height:0}
+.dd-pop::-webkit-scrollbar-track{background:transparent}
+.dd-pop::-webkit-scrollbar-thumb{background:var(--sub); opacity:.45; border-radius:6px}
+.dd-pop::-webkit-scrollbar-thumb:hover{opacity:.8}
 .bp-src-btns[hidden]{display:none !important}
 .bp-code{flex:0 0 140px; display:none; border:1px solid var(--border); border-radius:8px;
   background:var(--chip); overflow:hidden}

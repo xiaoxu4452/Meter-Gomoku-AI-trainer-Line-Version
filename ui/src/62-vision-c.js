@@ -3180,7 +3180,7 @@ function rvcApplySnap(sn) {
     S.lang = sn.lang;
     document.body.setAttribute('data-lang', S.lang);
   }
-  document.title = 'Chart · Meter Gomoku 4.59';
+  document.title = 'Chart · Meter Gomoku 4.60';
   RVA.statusText = RVA.rvcSt1;
   var lb = rvaEl('rvaLog');
   if (lb) {
@@ -3211,7 +3211,7 @@ function bootRvc() {
   document.body.setAttribute('data-theme', themeKey());
   document.body.setAttribute('data-lang', S.lang || 'zh');
   document.body.classList.add('rvc');
-  document.title = 'Chart · Meter Gomoku 4.59';
+  document.title = 'Chart · Meter Gomoku 4.60';
 
     document.body.innerHTML =
     '<div class="rvc-only"><div class="rvc-head">' +

@@ -350,7 +350,7 @@ function toast(msg) {
   setStat(null, msg);
 }
 
-var APP_VERSION = '4.59';
+var APP_VERSION = '4.60';
 
 var UPDATE_URL = 'https://wwbbj.lanzout.com/b016l49aqj';
 var UPDATE_PWD = '15';

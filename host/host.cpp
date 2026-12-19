@@ -134,10 +134,10 @@ static void CreateSetWindow();
 
 #define GB_BRAND_NAME L"Meter Gomoku"
 #define GB_BRAND_ACCENT L"Meter"
-#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.59）"
+#define GB_BRAND_REVIEW_TITLE L"Review and analyze（Meter Gomoku 4.60）"
 
 static const wchar_t* kRvcCls = L"GbCalcReviewChart";
-static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.59";
+static const wchar_t* kRvcTitle = L"Chart · " GB_BRAND_NAME L" 4.60";
 static HWND      g_rvcHwnd = nullptr;
 static ICoreWebView2* g_rvcWebview = nullptr;
 static ICoreWebView2Controller* g_rvcController = nullptr;
@@ -3509,7 +3509,9 @@ static int ThreadsMax() {
 }
 
 static int ThreadsDefault() {
-  int t = ThreadsMax();
+  // Default half of the logical processors (ceil), leaving headroom for the UI,
+  // recognition and the OS while still letting users raise it to ThreadsMax().
+  int t = (ThreadsMax() + 1) / 2;
   if (t < 1) t = 1;
   return t;
 }

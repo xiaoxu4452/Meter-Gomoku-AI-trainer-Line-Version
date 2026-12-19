@@ -230,6 +230,12 @@ static bool         g_yxTurnOk     = true;
 static int          g_candRange      = -1;
 static int          g_maxDepth       = -1;
 static long long    g_maxNodes       = -1;
+// 棋风 (Yixin-style threat check), pushed by the page in the same `op:config` message:
+//   0 = 不检查 (pure evaluation, no reconnaissance), 1 = 检查VCF, 2 = 检查VCT.
+// Only 2 has an engine-side switch -- rapfi's SearchOptions carries a single `vctRecon` flag
+// (search/searchcommon.h, `INFO VCT_RECON`), a superset of the fours-only search; the page runs
+// the `YXVCF` fours-only solver itself for mode 1. Applied on the next ask, no process restart.
+static int          g_styleMode      = 0;
 // User-selected engine variant ("" = auto-detect, walking kVariantOrder from high to low).
 static std::string  g_variantOverride;
 // Added an engine-weights drop-down to Game Setup (user request): NNUE vs. purely classical evaluation.
@@ -346,38 +352,44 @@ static int EffectiveThreads();
 static int EffectiveHashKB();
 
 // ============================================================ 3) ISA detection / variants
-struct CpuCaps { bool sse = false, avx2 = false, avx512f = false, avx512vnni = false, avxvnni = false; };
+struct CpuCaps { bool sse = false, sse41 = false, avx2 = false, avx512f = false, avx512vnni = false, avxvnni = false; };
 
 static CpuCaps CpuIdCaps() {
   CpuCaps c;
-  c.sse = true;
   int r[4] = {0, 0, 0, 0};
   __cpuidex(r, 0, 0);
-  if (r[0] < 1) return c;
+  // Keep the max basic leaf before any other leaf overwrites r[0] (the old code tested the
+  // leaf-1 signature against 7, then read leaf 7 on pre-Ivy Bridge CPUs that lack it).
+  const unsigned maxLeaf = (unsigned)r[0];
+  if (maxLeaf < 1) return c;
   __cpuidex(r, 1, 0);
-  bool osxsave = (r[2] & (1 << 27)) != 0;
-  bool avxSup  = (r[2] & (1 << 28)) != 0;
-  unsigned long long xcr0 = osxsave ? _xgetbv(0) : 0;
-  bool xmmYmm = osxsave && (xcr0 & 0x06) == 0x06;
-  bool zmm    = osxsave && (xcr0 & 0xE6) == 0xE6;
-  if (r[0] < 7) return c;
+  const unsigned ecx1 = (unsigned)r[2];
+  c.sse    = true;                                   // x86-64 baseline (SSE2) build
+  c.sse41  = (ecx1 & (1u << 19)) != 0;               // diagnostic only; sse tier is baseline SSE2
+  const bool osxsave = (ecx1 & (1u << 27)) != 0;
+  const bool avxSup  = (ecx1 & (1u << 28)) != 0;
+  unsigned long long xcr0 = 0;
+#if defined(_MSC_VER) || defined(__clang__)
+  if (osxsave) xcr0 = _xgetbv(0);
+#endif
+  const bool xmmYmm = osxsave && (xcr0 & 0x06) == 0x06;   // XMM + YMM state saved by the OS
+  const bool zmm    = osxsave && (xcr0 & 0xE6) == 0xE6;   // + opmask, ZMM_Hi256, Hi16_ZMM
+  if (maxLeaf < 7) return c;
   __cpuidex(r, 7, 0);
   // CPUID leaf 7 subleaf 1 must be checked for existence first (user: "my CPU may not support AVX-VNNI").
   // By spec an unsupported subleaf returns zero, but some older CPUs/VMs echo subleaf 0 data, which would
   // falsely mark AVX-VNNI available and crash with 0xC000001D (illegal instruction). Gate strictly on maxSubLeaf.
-  unsigned maxSub = (unsigned)r[0];
-  bool avx2bit = (r[1] >> 5) & 1;
-  bool f512 = (r[1] >> 16) & 1, dq = (r[1] >> 17) & 1, bw = (r[1] >> 30) & 1, vl = (r[1] >> 31) & 1;
-  bool v512 = (r[2] >> 11) & 1;
+  const unsigned maxSub = (unsigned)r[0];
+  const bool avx2bit = ((unsigned)r[1] >> 5) & 1;
+  const bool f512 = ((unsigned)r[1] >> 16) & 1, dq = ((unsigned)r[1] >> 17) & 1,
+             bw = ((unsigned)r[1] >> 30) & 1, vl = ((unsigned)r[1] >> 31) & 1;
+  const bool v512 = ((unsigned)r[2] >> 11) & 1;
   c.avx2       = avxSup && xmmYmm && avx2bit;
   c.avx512f    = c.avx2 && zmm && f512 && dq && bw && vl;
   c.avx512vnni = c.avx512f && v512;
   if (maxSub >= 1) {
     __cpuidex(r, 7, 1);
     c.avxvnni = c.avx2 && (((unsigned)r[0] >> 4) & 1) != 0;
-  }
-  else {
-    c.avxvnni = false;
   }
   return c;
 }
@@ -388,15 +400,19 @@ static std::string CpuFingerprint() {
   unsigned vendor[3] = {(unsigned)r[1], (unsigned)r[3], (unsigned)r[2]};
   unsigned maxLeaf = (unsigned)r[0];
   unsigned sig = 0, feat7 = 0, feat7c = 0, feat7_1 = 0;
-  if (maxLeaf >= 1) { __cpuidex(r, 1, 0); sig = (unsigned)r[0]; }
+  unsigned long long xcr0 = 0;
+  if (maxLeaf >= 1) {
+    __cpuidex(r, 1, 0); sig = (unsigned)r[0];
+    if (((unsigned)r[2] & (1u << 27)) != 0) xcr0 = _xgetbv(0);
+  }
   if (maxLeaf >= 7) {
     __cpuidex(r, 7, 0);
     feat7 = (unsigned)r[1]; feat7c = (unsigned)r[2];
-    __cpuidex(r, 7, 1); feat7_1 = (unsigned)r[0];
+    if ((unsigned)r[0] >= 1) { __cpuidex(r, 7, 1); feat7_1 = (unsigned)r[0]; }
   }
-  char b[192];
-  snprintf(b, sizeof(b), "%08X%08X%08X-%08X-%08X%08X-%08X-%d",
-           vendor[0], vendor[1], vendor[2], sig, feat7, feat7c, feat7_1, host::LogicCores());
+  char b[224];
+  snprintf(b, sizeof(b), "%08X%08X%08X-%08X-%08X%08X-%08X-%d-%llX",
+           vendor[0], vendor[1], vendor[2], sig, feat7, feat7c, feat7_1, host::LogicCores(), xcr0);
   return std::string(b);
 }
 
@@ -756,7 +772,8 @@ static bool Probe() {
     ELOG("用户指定的变体不可用 → 回退自动探测：" + g_variantOverride);
     g_variantOverride.clear();
   }
-  ELOG("cpuid: avx2=" + std::string(caps.avx2 ? "1" : "0") +
+  ELOG("cpuid: sse41=" + std::string(caps.sse41 ? "1" : "0") +
+       " avx2=" + std::string(caps.avx2 ? "1" : "0") +
        " avx512f=" + std::string(caps.avx512f ? "1" : "0") +
        " avx512vnni=" + std::string(caps.avx512vnni ? "1" : "0") +
        " avxvnni=" + std::string(caps.avxvnni ? "1" : "0"));
@@ -836,9 +853,9 @@ static int MaxThreads() {
   return mx < 1 ? 1 : mx;
 }
 static int DefaultThreads() {
-  // Measured best tier = logical cores minus a visual reserve; same convention as the host's ThreadsDefault().
-  // Do not revert to physical-cores/2 - that halves engine nps (measured and reverted on 2026-10-16).
-  int t = host::ThreadsMaxHost();
+  // Same convention as the host's ThreadsDefault(): default to half of the logical processors,
+  // while the user-selectable ceiling (MaxThreads) stays at the full logical count.
+  int t = (host::ThreadsMaxHost() + 1) / 2;
   return t < 1 ? 1 : t;
 }
 static int DefaultHashKB() {
@@ -858,7 +875,7 @@ static int DefaultHashKB() {
 }
 static int ClampHashKB(int kb) {
   long long ramKB = host::TotalPhysKB();
-  long long hi = std::min<long long>(4096LL * 1024, std::max<long long>(262144, ramKB / 4));
+  long long hi = std::min<long long>(8192LL * 1024, std::max<long long>(262144, ramKB / 4));
   if (kb < 131072) kb = 131072;  // [SCI] floor 128 MB (was 256 MB)
   if (kb > (int)hi) kb = (int)hi;
   return kb;
@@ -1785,7 +1802,11 @@ static std::string BuildAskCmds(const AskRequest& req, bool forceFull) {
   // alpha-beta search starts and can spend hundreds of milliseconds on quiet positions
   // (or the whole short budget), which delays the first result and can starve the
   // search; the dedicated look-ahead commands (mode 4/5) still call it explicitly.
-  const int wantVctRecon = 0;
+  // 棋风 (page `op:config` -> g_styleMode) is the user's switch for exactly this cost:
+  // 0 不检查 = off (unchanged default), 2 检查VCT = on for single-PV live analysis only.
+  // 1 检查VCF has no engine-side flag (SearchOptions carries the vctRecon superset only);
+  // the page runs the fours-only `YXVCF` solver itself for that mode.
+  const int wantVctRecon = (g_styleMode == 2 && req.live && req.mode == 0 && topN == 1) ? 1 : 0;
   if (wantVctRecon != g_appliedVctRecon) {
     g_appliedVctRecon = wantVctRecon;
     c += "INFO VCT_RECON " + std::to_string(wantVctRecon) + "\n";
@@ -2654,6 +2675,14 @@ void HandleOp(const std::string& op, int id, const std::string& q, bool fromLink
     g_candRange = (cr >= 0 && cr <= 5) ? cr : -1;
     g_maxDepth  = (md >= 2) ? md : -1;
     g_maxNodes  = (mn >= 1) ? mn : -1;
+    // 棋风 (0 不检查 / 1 检查VCF / 2 检查VCT). Only touched when the page sends the key, so the
+    // other `op:config` call sites (threads/hash only) never reset it. Next ask picks it up.
+    if (QHas(q, "style")) {
+      int st = QInt(q, "style");
+      int nv = (st == 1 || st == 2) ? st : 0;
+      if (nv != g_styleMode) ELOG("棋风切换 -> " + std::to_string(nv) + "（下次 ask 生效）");
+      g_styleMode = nv;
+    }
     // (SpawnLocked sends RELOADCONFIG / CAUTION_FACTOR).
     std::string var = QStr(q, "variant");
     bool vChanged = (var != g_variantOverride);

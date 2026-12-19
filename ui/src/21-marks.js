@@ -327,7 +327,10 @@ var LocalAI = (function () {
       post({ engine: 1, op: 'config', id: ++seq,
              q: { threads: cfgT, hashMB: Math.round(cfgKB / 1024), weights: weights || '',
                   caution: extra.caution, maxDepth: extra.maxDepth, maxNodes: extra.maxNodes,
-                  variant: extra.variant || '' } });
+                  variant: extra.variant || '',
+                  // 棋风: 0 不检查 / 1 检查VCF / 2 检查VCT. The host turns this into the engine's
+                  // own `INFO VCT_RECON` switch, so it takes effect on the next ask without a restart.
+                  style: (typeof extra.style === 'number') ? extra.style : 0 } });
     },
     restart: function () {
       post({ engine: 1, op: 'stop', id: ++seq, q: { lane: 'main' } });

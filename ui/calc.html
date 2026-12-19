@@ -385,6 +385,15 @@
           <div class="row"><span class="hint" id="sideHint"></span></div>
         </div>
 
+        <div class="row"><label id="t_rule">规则</label>
+          <select id="sel_rule">
+            <option value="0">无禁手</option>
+            <option value="1">无禁手 · 长连不赢</option>
+            <option value="2">连珠（有禁手）</option>
+          </select>
+        </div>
+        <div class="row"><span class="hint" id="ruleHint"></span></div>
+
         <div class="row" id="turnRow"><label id="t_turn">思考时间</label>
           <span class="field">
             <span class="numbox">
@@ -402,14 +411,6 @@
           <button id="btn_dynTime" class="tglbtn" type="button" aria-pressed="true"><span class="tgl"><i></i></span></button>
           <span class="hint" id="t_dynTimeHint"></span>
         </div>
-        <div class="row"><label id="t_rule">规则</label>
-          <select id="sel_rule">
-            <option value="0">无禁手</option>
-            <option value="1">无禁手 · 长连不赢</option>
-            <option value="2">连珠（有禁手）</option>
-          </select>
-        </div>
-        <div class="row"><span class="hint" id="ruleHint"></span></div>
           </div>
         </div>
 
@@ -592,6 +593,16 @@
             <button type="button" class="btn" id="btn_dbNew" title="新建棋谱">新建棋谱</button>
             <button type="button" class="btn" id="btn_dbOpen" title="打开棋谱">打开棋谱</button>
             <button type="button" class="btn" id="btn_dbClear" title="清除棋谱">清除棋谱</button>
+          </div>
+        </div>
+
+        <div class="row styleRow" id="styleRow">
+          <div class="db-side">
+            <span class="db-label" id="t_style">棋风</span>
+          </div>
+          <div class="db-grid style-grid">
+            <button type="button" class="btn style-btn" id="btn_styleVcf" title="检查VCF：冲四连续威胁侦察">检查VCF</button>
+            <button type="button" class="btn style-btn" id="btn_styleVct" title="检查VCT：冲四 + 活三连续威胁侦察">检查VCT</button>
           </div>
         </div>
 

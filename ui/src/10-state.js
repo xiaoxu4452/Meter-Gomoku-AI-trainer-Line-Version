@@ -15,6 +15,10 @@ var S = {
   cores: 0, hashMB: 0,
   weights: '',
   candRange: 3, maxDepth: 100, maxNodes: 0,
+  // 棋风 (Yixin-style threat check): 0 = 不检查 (pure evaluation, default),
+  // 1 = 检查VCF (fours-only reconnaissance), 2 = 检查VCT (fours + open threes).
+  // Persisted with the rest of S and pushed to the engine through the config channel.
+  style: 0,
   variant: '',
   hashDefMig: false,
   coresDefault: '',
@@ -171,6 +175,7 @@ function grab() {
    'openBar','openHint','boardFoot','swapPop','t_swapTtl','btn_swap_first','btn_swap_second',
    't_code','inp_code','btn_copy','btn_paste','btn_import_code','inp_code_file','btn_load',
    't_dbTtl','btn_dbSave','btn_dbNew','btn_dbOpen','btn_dbClear','btn_dbAnnot','dbNameTag',
+   'styleRow','t_style','btn_styleVcf','btn_styleVct',
    'btn_review','rvBar','rvGroup','btn_recite','btn_replay','rvMiss',
    'btn_rv_prev','btn_rv_next','btn_rv_exit','rvPos','btn_redo_rv','btn_save_rv','btn_rv_hist',
    'btn_rv_play','rvSpeed',

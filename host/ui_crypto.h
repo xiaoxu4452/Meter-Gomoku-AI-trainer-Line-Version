@@ -1,4 +1,4 @@
-/* Meter Gomoku Trainer - runtime UI decryption (in-memory only). Cipher: rotated XOR, key injected at build time.
+﻿/* Meter Gomoku Trainer - runtime UI decryption (in-memory only). Cipher: rotated XOR, key injected at build time.
  *
  * Container: a single binary `ui.pak` (magic MGPK, see tools/uipak.js).
  * Earlier builds wrote one `<name>.enc` text file per UI asset (SEED2/SHIFT/B64
