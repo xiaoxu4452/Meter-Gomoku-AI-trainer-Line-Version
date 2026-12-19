@@ -62,8 +62,11 @@ bool checkLastMoveIsNotPass(Board &board)
 std::optional<Pos> parseLegalCoord(std::istream &is, Board &board)
 {
     int  x = -2, y = -2;
-    char comma;
-    is >> x >> comma >> y;
+    char comma = 0;
+    if (!(is >> x >> comma >> y) || comma != ',') {
+        ERRORL("Malformed coordinate, expected x,y.");
+        return std::nullopt;
+    }
 
     Pos pos = inputCoordConvert(x, y, board.size(), Config::GeneralCfg.ioCoordMode);
     if (board.isLegal(pos)) {
