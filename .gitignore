@@ -11,3 +11,7 @@ rapfi/C/
 rapfi/default.profdata
 /calc/
 *.7z
+
+# local rollback copies of shipped binaries (never published)
+*.bak
+*.bak-*

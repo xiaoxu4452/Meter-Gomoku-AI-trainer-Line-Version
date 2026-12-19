@@ -175,6 +175,7 @@ void SearchContext::reset(const SearchOptions &opts, bool ponder)
 {
     options                  = opts;
     inPonder                 = ponder;
+    internalSubSearch        = false;
     callsCnt                 = 0;
     startPonderAfterThinking = false;
     resultAction             = ActionType::Move;
@@ -199,6 +200,11 @@ void SearchContext::checkExit(uint32_t elapsedCalls)
 
     // Do not stop searching in pondering mode
     if (inPonder.load(std::memory_order_relaxed))
+        return;
+
+    // A searcher-internal sub-search (see enterInternalSearch) owns its budget, so
+    // the exit conditions of the finished session must not interrupt it.
+    if (internalSubSearch.load(std::memory_order_relaxed))
         return;
 
     // Check if we have reached node/time limits
@@ -240,6 +246,22 @@ void SearchEngine::waitForIdle()
         if (th->thread.get_id() != std::this_thread::get_id())
             th->waitForIdle();
 #endif
+}
+
+bool SearchEngine::enterInternalSearch()
+{
+    // Called from the main search thread after its session finished, i.e. while every
+    // other thread is idle in its task loop, so no worker observes these flags.
+    bool previous = terminate.load(std::memory_order_relaxed);
+    ctx.internalSubSearch.store(true, std::memory_order_relaxed);
+    terminate.store(false, std::memory_order_relaxed);
+    return previous;
+}
+
+void SearchEngine::leaveInternalSearch(bool previous)
+{
+    terminate.store(previous, std::memory_order_relaxed);
+    ctx.internalSubSearch.store(false, std::memory_order_relaxed);
 }
 
 void SearchEngine::setNumThreads(size_t numThreads)

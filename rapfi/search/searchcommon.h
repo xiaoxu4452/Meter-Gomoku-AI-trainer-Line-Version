@@ -186,6 +186,24 @@ struct SearchOptions
     } balanceMode = BALANCE_NONE;
     /// Value bias for balance move (default is 0)
     int balanceBias = 0;
+    /// How many of the balance-two root pairs take part in the confirmation pass,
+    /// which re-scores each candidate pair on the position after both moves with an
+    /// independent full-window search. 0 or 1 disables the pass.
+    int balanceVerifyCount = 8;
+    /// Fixed search depth of one confirmation search. It has to go beyond the depth of
+    /// the balance root, otherwise the confirmation only re-reads the transposition
+    /// table entries of the balance search and cannot correct it. 0 means "depth-free",
+    /// i.e. the per-pair time budget alone decides how deep the confirmation goes.
+    int balanceVerifyDepth = 22;
+    /// Share (in percent) of the balance search budget that the whole confirmation
+    /// pass may spend.
+    int balanceVerifyBudgetPct = 80;
+    /// How much more even (in search value units) a candidate pair has to look than the
+    /// pair of the balance search before it replaces it. The confirmation values are
+    /// noisy, so without a margin the pass would often trade a good pair for a slightly
+    /// luckier-looking one (winner's curse of taking the smallest noisy estimate); with
+    /// it only a pair that clearly looks off can be replaced.
+    int balanceVerifyMargin = 25;
     /// Max game ply for the search tree to grow
     int maxMoves = INT32_MAX;
     /// The result returned after reaching the max game ply

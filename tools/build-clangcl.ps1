@@ -66,7 +66,8 @@ try {
   # are left to the compiler so a tier can never claim an instruction set the
   # /arch switch does not enable.
   switch ($Isa) {
-    "sse"     { $defs = @("/DUSE_SSE","/D__SSE3__","/D__SSSE3__","/D__SSE4_1__"); $arch = @("/arch:SSE2", "/clang:-msse3", "/clang:-mssse3", "/clang:-msse4.1") }
+    "sse"     { # true x86-64 baseline (SSE2 only): runs on every Intel/AMD x64 CPU, incl. pre-SSE4.1 Core 2 / K10
+                $defs = @("/DUSE_SSE"); $arch = @("/arch:SSE2") }
     "avx2"    { $defs = @("/DUSE_SSE", "/DUSE_AVX2");                      $arch = @("/arch:AVX2") }
     "avxvnni" { $defs = @("/DUSE_SSE", "/DUSE_AVX2", "/DUSE_VNNI");        $arch = @("/arch:AVX2", "/clang:-mavxvnni") }
     "avx512"  { $defs = @("/DUSE_SSE", "/DUSE_AVX2", "/DUSE_AVX512");      $arch = @("/arch:AVX512", "/clang:-mavx512vl") }
