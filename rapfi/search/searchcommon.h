@@ -159,6 +159,12 @@ struct SearchOptions
     bool     classicalOrder = false;
     int      vctReconDepth = 12;       ///< Attacker moves in the deepest line tried.
     uint64_t vctReconNodes = 2000000;  ///< Attack-node cap for the reconnaissance.
+    /// Explicit attacker for the one-shot `YXVCT`/`YXVCF` solver (0 = side to move,
+    /// 1 = black/first, 2 = white/second). Lets composed endgames with unbalanced
+    /// stone counts be searched from the requested side instead of the YXBOARD parity.
+    int      vctAttacker   = 0;
+    /// Wall-clock cap in ms for the one-shot `YXVCT`/`YXVCF` solver (0 = no cap).
+    int      vctTimeLimit  = 0;
 
     /// MultiPV mode, normally set to 1
     uint16_t multiPV = 1;

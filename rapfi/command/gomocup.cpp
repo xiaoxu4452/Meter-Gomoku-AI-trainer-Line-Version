@@ -336,6 +336,14 @@ void getOption()
         if (std::cin >> v)
             options.vctReconNodes = std::clamp<uint64_t>(v, 10000ULL, 2000000000ULL);
     }
+    else if (token == "VCT_ATTACKER") {
+        std::cin >> val;
+        options.vctAttacker = std::clamp<int>(int(val), 0, 2);
+    }
+    else if (token == "VCT_TIME") {
+        std::cin >> val;
+        options.vctTimeLimit = std::clamp<int>(int(val), 0, 60000);
+    }
     else if (token == "MULTI_PV_DEEP") {
         std::cin >> val;
         options.multiPVDeep = static_cast<uint16_t>(std::clamp<int>(int(val), 0, 256));
@@ -845,9 +853,24 @@ void searchVct(bool foursOnly)
     limits.maxDepth  = depth;
     limits.maxNodes  = std::clamp<uint64_t>(std::max<uint64_t>(options.vctReconNodes, 200000), 200000, 2000000000ULL);
     limits.foursOnly = foursOnly;
+    limits.timeLimit = static_cast<Time>(options.vctTimeLimit);
 
+    // The solver always attacks with board.sideToMove(). Composed endgames may carry an
+    // explicit attacker different from the parity implied by YXBOARD (e.g. black stones far
+    // outnumbering white): flip the side once with a PASS on a private copy, never touching
+    // the engine's own board.
+    const Color want = options.vctAttacker == 1   ? BLACK
+                       : options.vctAttacker == 2 ? WHITE
+                                                  : board->sideToMove();
+    std::unique_ptr<Board> flipped;
+    Board                 *solveBoard = board.get();
+    if (want != board->sideToMove()) {
+        flipped.reset(new Board(*board, nullptr));
+        flipped->move(options.rule, Pos::PASS);
+        solveBoard = flipped.get();
+    }
     const Time            t0     = now();
-    Search::VCT::Result result = Search::VCT::solve(*board, options.rule.rule, limits);
+    Search::VCT::Result result = Search::VCT::solve(*solveBoard, options.rule.rule, limits);
     if (std::getenv("GB_VCT_STAT"))
         MESSAGEL("VCTSTAT win=" << (result.win ? 1 : 0) << " len=" << result.line.size()
                                 << " nodes=" << result.nodes << " depth=" << result.depth

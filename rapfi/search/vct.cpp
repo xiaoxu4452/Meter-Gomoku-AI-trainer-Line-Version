@@ -271,8 +271,11 @@ bool attackNode(Board &board, int depth, Context &ctx)
                 board.move<R, Board::MoveType::NO_EVAL>(block);
                 size_t tailMark = ctx.line.size();
                 bool   branchOk = attackNode<R>(board, depth - 1, ctx);
+                // Keep the defender's block at the head of the recorded line: the tail
+                // starts right after it, but the line must alternate attacker/defender
+                // (dropping the block made every multi-block proof fail auditLine).
                 if (branchOk && tail.empty())
-                    tail.assign(ctx.line.begin() + tailMark, ctx.line.end());
+                    tail.assign(ctx.line.begin() + (tailMark - 1), ctx.line.end());
                 board.undo<R, Board::MoveType::NO_EVAL>();
                 ctx.line.resize(tailMark - 1);
                 if (!branchOk) {
@@ -341,6 +344,8 @@ Result solveImpl(Board &board, const Limits &limits)
             result.aborted = true;
             break;
         }
+        // Deepest iteration fully proven without a win (so YXVCTNONE can report it).
+        result.depth = depth;
     }
     return result;
 }
