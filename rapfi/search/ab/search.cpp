@@ -16,6 +16,7 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../config.h"
 #include "../../core/hash.h"
 #include "../../core/iohelper.h"
 #include "../../core/platform.h"
@@ -428,6 +429,22 @@ void confirmBalanceTwoPairs(SearchThread &th, RootMoves &rootMoves)
             true);
     }
 
+    // Publish every measured pair so the page can paint the *measured* numbers instead of
+    // running eight more short serial searches of its own. One line per candidate:
+    //   INFO BALANCEVERIFY x1,y1 x2,y2 value score depth
+    // The value is from the pair's first side; score is balancedValue() (higher = more even).
+    for (int i = 0; i < candidates; i++) {
+        const RootMove &rm = rootMoves[i];
+        if (rm.pv.size() < 2 || results[i].score == VALUE_NONE)
+            continue;
+        const auto [c0x, c0y] = outputCoordConvert(rm.pv[0], th.board->size(), Config::GeneralCfg.ioCoordMode);
+        const auto [c1x, c1y] = outputCoordConvert(rm.pv[1], th.board->size(), Config::GeneralCfg.ioCoordMode);
+        sync_cout() << "INFO BALANCEVERIFY "
+                    << c0x << ',' << c0y << ' ' << c1x << ',' << c1y << ' '
+                    << int(results[i].value) << ' ' << int(results[i].score) << ' '
+                    << results[i].depth << std::endl;
+    }
+
     int bestIdx = -1;
     for (int i = 1; i < candidates; i++)
         if (results[i].score != VALUE_NONE
@@ -532,16 +549,22 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
         }
     }
 
+    // A style-proven line for multi-PV analysis: the style lens has to show up in the
+    // candidate values, not only in the single-PV best move. Filled by the recon below.
+    std::vector<Pos> forcedReconLine;
+    Value            forcedReconValue = VALUE_NONE;
+
     // VCT / VCF root reconnaissance (opt-in via INFO VCT_RECON 1).
     // A proven forced win ends the search here: every root move that is not the first
     // move of a winning threat sequence loses, and the regular search would only spend
     // its budget rediscovering the same line. The board is left untouched by solve().
-    if (opts.vctRecon && !opts.pondering && opts.multiPV == 1
+    if (opts.vctRecon && !opts.pondering
         && opts.balanceMode == SearchOptions::BALANCE_NONE
         && !SkillMovePicker(opts.strengthLevel).enabled() && !th.engine.isTerminating()) {
         VCT::Limits vctLimits;
-        vctLimits.maxDepth = std::max(2, opts.vctReconDepth);
-        vctLimits.maxNodes = opts.vctReconNodes;
+        vctLimits.maxDepth  = std::max(2, opts.vctReconDepth);
+        vctLimits.maxNodes  = opts.vctReconNodes;
+        vctLimits.foursOnly = opts.vctReconFours;   // 1 = 检查VCF, 0 = 检查VCT
 
         // Never let root reconnaissance consume the turn: under a finite clock cap it
         // to a small slice of the remaining budget and skip it when there is not enough
@@ -562,6 +585,12 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
             if (vctResult.win && !vctResult.line.empty()) {
                 std::vector<Pos> pv  = vctResult.line;
                 Pos              best = pv.front();
+                if (opts.multiPV > 1) {
+                    // Keep the wide analysis: overlay the proven threat line on its
+                    // candidate after the regular search instead of returning early.
+                    forcedReconLine  = pv;
+                    forcedReconValue = mate_in(int(pv.size()));
+                } else {
                 ctx.bestMove     = best;
                 ctx.resultAction = ActionType::Move;
                 ctx.printer.printBestmoveWithoutSearch(th,
@@ -569,7 +598,8 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
                                                        mate_in(int(pv.size())),
                                                        vctResult.depth,
                                                        &pv);
-                return nullptr;
+                    return nullptr;
+                }
             }
         }
     }
@@ -595,6 +625,20 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
     // Starts worker threads, then starts main thread
     ctx.printer.printSearchStarts(th, ctx.timectl);
     th.engine.runOnAllThreads([this](SearchThread &t) { search(t); }, true);
+
+    // Fold the style-proven threat line into the wide candidate list. Only the
+    // opt-in style path fills this; ordinary multi-PV analysis is untouched.
+    if (!forcedReconLine.empty()) {
+        RootMoves &rms = th.rootMoves;
+        auto it = std::find_if(rms.begin(), rms.end(), [&](const RootMove &rm) {
+            return !rm.pv.empty() && rm.pv[0] == forcedReconLine.front();
+        });
+        if (it != rms.end()) {
+            it->pv    = forcedReconLine;
+            it->value = forcedReconValue;
+            std::stable_sort(rms.begin(), rms.end(), RootMoveValueComparator {});
+        }
+    }
 
     // Select best thread according to eval and completed depth when needed
     SearchThread *bestThread = &th;

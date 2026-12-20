@@ -323,6 +323,10 @@ void getOption()
         std::cin >> val;
         options.classicalOrder = val != 0;
     }
+    else if (token == "VCT_RECON_FOURS") {
+        std::cin >> val;
+        options.vctReconFours = val != 0;
+    }
     else if (token == "VCT_RECON_DEPTH") {
         std::cin >> val;
         options.vctReconDepth = std::clamp<int>(int(val), 2, 32);

@@ -144,6 +144,9 @@ struct SearchOptions
     /// only have to rediscover it). Off by default: the host enables it explicitly with
     /// `INFO VCT_RECON 1` where the extra root cost is acceptable.
     bool     vctRecon      = false;
+    /// Fours-only (VCF) instead of the full four + open-three (VCT) threat space when
+    /// the style switch enables root reconnaissance. Host sends INFO VCT_RECON_FOURS.
+    bool     vctReconFours = false;
     /// Rank root and interior moves with the NNUE policy head instead of the classical
     /// pattern score (momoku's largest single gain). Off by default: the shipped search
     /// stays bit-identical until this wins its own match.
