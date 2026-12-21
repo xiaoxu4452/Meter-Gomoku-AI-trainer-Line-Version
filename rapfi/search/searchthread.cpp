@@ -23,6 +23,7 @@
 #include "../database/dbconfig.h"
 #include "../eval/evaluator.h"
 #include "../game/board.h"
+#include "searchconfig.h"
 #include "searcher.h"
 
 namespace Search {
@@ -35,18 +36,26 @@ SearchThread::SearchThread(SearchEngine &searchEngine, uint32_t id)
     , engine(searchEngine)
 {}
 
-void SearchThread::init(bool bindGroup)
+void SearchThread::init(bool bindGroup, size_t numThreads)
 {
 #ifdef MULTI_THREADING
     thread = std::thread(&SearchThread::threadLoop, this);
 #endif
 
-    runTask([bindGroup](SearchThread &th) {
+    runTask([bindGroup, numThreads](SearchThread &th) {
         // Create search data for this thread
         th.searchData = th.engine.searcher()->makeSearchData(th);
 
-        // Set thread affinity to a specific group if needed
-        if (bindGroup) {
+        // SMT-isolated topology-aware pinning: one search thread per physical core
+        // (P-cores first on Intel hybrid, round-robin across AMD CCD/NUMA nodes).
+        // Extra threads above the physical core count use SMT siblings only after all
+        // physical cores are covered. Falls back to the legacy NUMA-node binding when
+        // pinning is disabled in config.toml.
+        if (SearchCfg.pinThreads) {
+            const size_t total = numThreads ? numThreads : th.engine.size();
+            th.numaId = Numa::bindThreadPhysicalCore(th.id, total);
+        }
+        else if (bindGroup) {
             // If OS already scheduled us on a different group than 0 then don't overwrite
             // the choice, eventually we are one of many one-threaded processes running on
             // some Windows NUMA hardware, for instance in fishtest. To make it simple,

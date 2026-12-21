@@ -69,7 +69,11 @@ public:
     /// Prefetch the cacheline at the address of a hash key.
     void prefetch(HashKey key) const;
     /// Increase the current generation (aging all entries in the table).
-    void incGeneration() { generation += 1; }
+    void incGeneration()
+    {
+        generation.store(uint8_t(generation.load(std::memory_order_relaxed) + 1),
+                         std::memory_order_relaxed);
+    }
     /// Dump the transposition table to an ostream.
     void dump(std::ostream &out) const;
     /// Load the transposition table from the stream, previous TT will be
@@ -83,9 +87,9 @@ public:
     size_t hashSizeKB() const;
 
 private:
-    TTBucket *table;
-    size_t    numBuckets;
-    uint8_t   generation;
+    TTBucket         *table;
+    size_t            numBuckets;
+    std::atomic<uint8_t> generation;
 
     /// Get address of the first entry for a hash key.
     TTEntry *firstEntry(HashKey key) const;

@@ -291,12 +291,24 @@ void getOption()
         std::cin >> val;
         options.vctRecon = val != 0;
     }
+    else if (token == "BOOK") {
+        // Activate/deactivate the deep opening book (book.txt next to the executable).
+        std::cin >> val;
+        options.openingBook = val != 0;
+    }
     else if (token == "ANALYSIS") {
         // 1 = keep the internal board at the asked position after an ask finishes / is
         // stopped (the terminal move is printed but not played on the board), so the next
         // move of the same analysis can be encoded as YXTURN instead of a full YXBOARD.
         std::cin >> val;
         analysisKeepBoard = val != 0;
+    }
+    else if (token == "DEEP_ANALYSIS") {
+        // 1 = offline accuracy-first Review search: no mate/singular-root early stop and
+        // use the full TIMEOUT_TURN budget up to the engine's hard limit instead of the
+        // match-play 0.9 optimum cutoff. Normal play / live analysis leave this at 0.
+        std::cin >> val;
+        options.deepAnalysis = val != 0;
     }
     else if (token == "TUNE") {
         // Sweep interface: `INFO TUNE <knob> <percent>`. The command loop only runs while

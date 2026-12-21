@@ -115,6 +115,9 @@ struct SearchOptions
     bool swapable = false;
     /// Turn off opening book probing.
     bool disableOpeningQuery = false;
+    /// Use the deep opening book (`book.txt` next to the executable) for exact
+    /// positions of the move history in play mode. Off switch: INFO BOOK 0.
+    bool openingBook = true;
     /// Enable background pondering after each search.
     bool pondering = false;
     /// Enable time control information to terminate search.
@@ -138,6 +141,11 @@ struct SearchOptions
     /// prototype uses this to restrict itself to the fixed-depth domain.
     bool     maxDepthSet = false;
     int      startDepth = 2;
+    /// Offline Review / deep-analysis mode (INFO DEEP_ANALYSIS 1): ignore the
+    /// match-play early stops (mate / singular-root iteration caps and the 0.9
+    /// advanced_stop_ratio cutoff) and keep deepening until the engine's hard
+    /// time limit (TIMEOUT_TURN - turnTimeReserved). Live play / analysis keep 0.
+    bool     deepAnalysis = false;
 
     /// VCT/VCF threat-space reconnaissance run once at the root, before the regular
     /// search. A proven forced win is returned directly (the rest of the search would

@@ -18,13 +18,19 @@
 
 #include "opening.h"
 
+#include "../command/command.h"
 #include "../config.h"
 #include "../core/iohelper.h"
 #include "../game/board.h"
 #include "searchthread.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <numeric>
 #include <random>
 #include <unordered_map>
@@ -172,6 +178,89 @@ private:
 }  // namespace
 
 namespace Opening {
+
+namespace {
+
+/// One entry of the deep opening book: the move, its deep-analysis value and depth.
+struct BookEntry
+{
+    Pos   move  = Pos::NONE;
+    Value value = VALUE_ZERO;
+    int   depth = 0;
+};
+
+/// Deep opening book loaded from book.txt next to the executable.
+/// Key = rule id character + ' ' + Board::positionString() (exact move history).
+std::unordered_map<std::string, BookEntry> deepBook;
+bool                                       deepBookLoaded = false;
+
+std::string makeBookKeyFromParts(int ruleId, const std::string &pos)
+{
+    std::string key = "0 ";
+    key[0]          = char('0' + ruleId);
+    key += pos;
+    return key;
+}
+
+std::string makeBookKey(const Board &board, GameRule rule)
+{
+    std::string key = "0 ";
+    key[0]          = char('0' + int(rule.rule));
+    key += board.positionString();
+    return key;
+}
+
+void loadDeepBook()
+{
+    deepBookLoaded = true;
+    if (Command::CommandLine::binaryDirectory.empty())
+        return;
+    std::ifstream in(Command::CommandLine::binaryDirectory / "book.txt");
+    if (!in)
+        return;
+
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#')
+            continue;
+        std::istringstream ss(line);
+        int                ruleId = -1, depth = 0, value = 0;
+        std::string        pos, moveText;
+        if (!(ss >> ruleId >> pos >> moveText >> depth >> value))
+            continue;
+        int x = -1, y = -1;
+        if (std::sscanf(moveText.c_str(), "%d,%d", &x, &y) != 2)
+            continue;
+        if (x < 0 || y < 0 || x >= MAX_BOARD_SIZE || y >= MAX_BOARD_SIZE)
+            continue;
+        BookEntry entry;
+        entry.move  = Pos(x, y);
+        entry.value = Value(std::max(-30000, std::min(30000, value)));
+        entry.depth = depth;
+        deepBook.emplace(makeBookKeyFromParts(ruleId, pos), entry);
+    }
+}
+
+}  // namespace
+
+bool probeOpeningBook(const Board &board, GameRule rule, Pos &move, Value &value, int &depth)
+{
+    if (board.size() != 15)
+        return false;
+    if (!deepBookLoaded)
+        loadDeepBook();
+    if (deepBook.empty())
+        return false;
+    auto it = deepBook.find(makeBookKey(board, rule));
+    if (it == deepBook.end())
+        return false;
+    if (!board.isLegal(it->second.move))
+        return false;
+    move  = it->second.move;
+    value = it->second.value;
+    depth = it->second.depth;
+    return true;
+}
 
 bool probeOpening(Board &board, GameRule rule, ActionType &action, Pos &move)
 {

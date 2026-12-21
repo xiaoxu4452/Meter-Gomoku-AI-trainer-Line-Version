@@ -20,6 +20,7 @@
 
 #include "gbprofile.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -187,6 +188,201 @@ NumaNodeId bindThisThread(std::size_t idx)
     return DefaultNumaNodeId;
 }
 
+namespace {
+
+struct PhysicalCore
+{
+    USHORT    group       = 0;  // processor group (Windows)
+    DWORD_PTR allowedMask = 0;  // logical CPUs of this physical core allowed to this process
+    int       efficiency  = 0;  // lower = faster (Windows EfficiencyClass: P-core = 0)
+    int       numaNode    = 0;  // NUMA node id (0 when unknown / single node)
+    DWORD_PTR primaryBit  = 0;  // lowest allowed logical CPU bit
+};
+
+/// Enumerate physical cores, respecting the process affinity mask, ordered so that
+/// the first threads land on the fastest cores and are spread round-robin across
+/// NUMA / CCD nodes within each efficiency class (Intel P/E hybrid, AMD multi-CCD).
+std::vector<PhysicalCore> buildPhysicalCoreTopology()
+{
+    std::vector<PhysicalCore> raw;
+    DWORD                     len = 0;
+    if (!GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len)
+        && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        return raw;
+    if (!len)
+        return raw;
+    std::vector<char> buf(len);
+    if (!GetLogicalProcessorInformationEx(
+            RelationProcessorCore,
+            reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data()),
+            &len))
+        return raw;
+
+    DWORD_PTR procMask = 0, sysMask = 0;
+    bool      haveProcMask = GetProcessAffinityMask(GetCurrentProcess(), &procMask, &sysMask) != 0;
+    const WORD groupCount  = GetActiveProcessorGroupCount();
+
+    HMODULE k32 = GetModuleHandle("Kernel32.dll");
+    auto    gnpne =
+        k32 ? reinterpret_cast<fun1_t>(GetProcAddress(k32, "GetNumaProcessorNodeEx")) : nullptr;
+
+    DWORD off = 0;
+    while (off < len) {
+        auto *pi = reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data() + off);
+        if (pi->Relationship == RelationProcessorCore && pi->Processor.GroupCount >= 1) {
+            for (WORD gi = 0; gi < pi->Processor.GroupCount; ++gi) {
+                const GROUP_AFFINITY &ga = pi->Processor.GroupMask[gi];
+                DWORD_PTR             allowed = static_cast<DWORD_PTR>(ga.Mask);
+                // GetProcessAffinityMask only describes processor group 0. On conventional
+                // single-group systems (<= 64 CPUs) this honours a host-imposed engine mask
+                // (e.g. one logical CPU per physical core). On multi-group machines leave
+                // all groups untouched.
+                if (haveProcMask && groupCount == 1 && ga.Group == 0)
+                    allowed &= (procMask & sysMask);
+                if (!allowed)
+                    continue;
+
+                DWORD_PTR lowest   = allowed & (~allowed + 1);
+                int       cpuIndex = 0;
+                for (DWORD_PTR t = lowest; t > 1; t >>= 1)
+                    ++cpuIndex;
+
+                int node = 0;
+                if (gnpne) {
+                    PROCESSOR_NUMBER pn {};
+                    pn.Group    = ga.Group;
+                    pn.Number   = static_cast<BYTE>(cpuIndex);
+                    USHORT nout = USHRT_MAX;
+                    if (gnpne(&pn, &nout) && nout != USHRT_MAX)
+                        node = static_cast<int>(nout);
+                }
+                raw.push_back({ga.Group,
+                               allowed,
+                               static_cast<int>(pi->Processor.EfficiencyClass),
+                               node,
+                               lowest});
+            }
+        }
+        off += pi->Size;
+    }
+
+    if (raw.empty())
+        return raw;
+
+    // Efficiency class ascending: on Intel hybrid CPUs P-cores report class 0 and
+    // E-cores report a larger class, so P-cores come first. Within each efficiency
+    // class, interleave cores round-robin across NUMA nodes / CCDs.
+    std::stable_sort(raw.begin(), raw.end(), [](const PhysicalCore &a, const PhysicalCore &b) {
+        if (a.efficiency != b.efficiency)
+            return a.efficiency < b.efficiency;
+        if (a.numaNode != b.numaNode)
+            return a.numaNode < b.numaNode;
+        return a.primaryBit < b.primaryBit;
+    });
+
+    std::vector<PhysicalCore> ordered;
+    ordered.reserve(raw.size());
+    size_t begin = 0;
+    while (begin < raw.size()) {
+        size_t end = begin;
+        while (end < raw.size() && raw[end].efficiency == raw[begin].efficiency)
+            ++end;
+
+        std::vector<std::vector<PhysicalCore>> buckets;
+        std::vector<int>                       bucketNodes;
+        for (size_t i = begin; i < end; ++i) {
+            if (buckets.empty() || bucketNodes.back() != raw[i].numaNode) {
+                buckets.emplace_back();
+                bucketNodes.push_back(raw[i].numaNode);
+            }
+            buckets.back().push_back(raw[i]);
+        }
+        bool more = true;
+        for (size_t round = 0; more; ++round) {
+            more = false;
+            for (auto &bucket : buckets) {
+                if (round < bucket.size()) {
+                    ordered.push_back(bucket[round]);
+                    more = true;
+                }
+            }
+        }
+        begin = end;
+    }
+    return ordered;
+}
+
+int maskPopCount(DWORD_PTR m)
+{
+    int n = 0;
+    for (; m; m &= (m - 1))
+        ++n;
+    return n;
+}
+
+}  // namespace
+
+NumaNodeId bindThreadPhysicalCore(std::size_t idx, std::size_t numThreads)
+{
+    static const std::vector<PhysicalCore> cores = buildPhysicalCoreTopology();
+    (void)numThreads;
+    if (cores.empty())
+        return DefaultNumaNodeId;
+
+    const size_t physicalCores = cores.size();
+    size_t       coreIndex     = 0;
+    size_t       slot          = 0;  // 0 = primary logical CPU, 1+ = SMT siblings
+
+    if (idx < physicalCores) {
+        coreIndex = idx;
+        slot      = 0;
+    }
+    else {
+        // More threads than physical cores: place extra threads on remaining SMT
+        // siblings of distinct cores in order, never duplicating a bound CPU unless
+        // the caller asks for more threads than logical CPUs.
+        size_t extraTotal = 0;
+        for (const auto &c : cores)
+            extraTotal += static_cast<size_t>(std::max(0, maskPopCount(c.allowedMask) - 1));
+        if (extraTotal == 0) {
+            coreIndex = (idx - physicalCores) % physicalCores;
+            slot      = 0;
+        }
+        else {
+            size_t pick = (idx - physicalCores) % extraTotal;
+            for (size_t i = 0; i < physicalCores; ++i) {
+                size_t cnt = static_cast<size_t>(
+                    std::max(0, maskPopCount(cores[i].allowedMask) - 1));
+                if (pick < cnt) {
+                    coreIndex = i;
+                    slot      = pick + 1;
+                    break;
+                }
+                pick -= cnt;
+            }
+        }
+    }
+
+    const PhysicalCore &core = cores[coreIndex];
+    DWORD_PTR           mask = core.allowedMask;
+    for (size_t s = 0; s < slot && mask; ++s)
+        mask &= (mask - 1);
+    if (!mask)
+        mask = core.allowedMask;
+    DWORD_PTR cpuBit = mask & (~mask + 1);
+
+    GROUP_AFFINITY ga {};
+    ga.Group       = core.group;
+    ga.Mask        = static_cast<KAFFINITY>(cpuBit);
+    HANDLE hThread = GetCurrentThread();
+    if (!SetThreadGroupAffinity(hThread, &ga, nullptr)) {
+        if (core.group != 0 || !SetThreadAffinityMask(hThread, cpuBit))
+            return DefaultNumaNodeId;
+    }
+    SwitchToThread();
+    return static_cast<NumaNodeId>(core.numaNode);
+}
+
 #elif defined(__linux__) && !defined(__ANDROID__)
 
 /// Read a kernel "index list" file (e.g. `"0,2-3"`) into a vector of integers.
@@ -317,10 +513,198 @@ NumaNodeId bindThisThread(std::size_t idx)
     return node;
 }
 
+namespace {
+
+struct LinuxPhysicalCore
+{
+    int              pkg      = 0;
+    int              core     = 0;
+    int              node     = 0;
+    int              capacity = 1000;
+    std::vector<int> cpus;
+};
+
+int readIntFile(const std::string &path, int fallback)
+{
+    std::ifstream in(path);
+    int           v = fallback;
+    if (in && (in >> v))
+        return v;
+    return fallback;
+}
+
+std::vector<LinuxPhysicalCore> buildLinuxPhysicalCoreTopology()
+{
+    std::vector<LinuxPhysicalCore> result;
+    const int onlineCpus = static_cast<int>(sysconf(_SC_NPROCESSORS_ONLN));
+    if (onlineCpus <= 0)
+        return result;
+
+    std::vector<int> allowed;
+    const size_t     setsz = CPU_ALLOC_SIZE(onlineCpus);
+    cpu_set_t       *cur   = CPU_ALLOC(onlineCpus);
+    if (cur && sched_getaffinity(0, setsz, cur) == 0) {
+        for (int c = 0; c < onlineCpus; ++c)
+            if (CPU_ISSET_S(c, setsz, cur))
+                allowed.push_back(c);
+    }
+    else {
+        for (int c = 0; c < onlineCpus; ++c)
+            allowed.push_back(c);
+    }
+    if (cur)
+        CPU_FREE(cur);
+    if (allowed.empty())
+        return result;
+
+    // Map every CPU to its NUMA node.
+    std::map<int, int> cpuToNode;
+    if (auto nodeIds = readIndexListFromFile("/sys/devices/system/node/online")) {
+        for (int n : *nodeIds) {
+            auto cpus = readIndexListFromFile("/sys/devices/system/node/node" + std::to_string(n)
+                                              + "/cpulist");
+            if (!cpus)
+                continue;
+            for (int c : *cpus)
+                cpuToNode[c] = n;
+        }
+    }
+
+    std::map<std::pair<int, int>, LinuxPhysicalCore> coreMap;
+    for (int c : allowed) {
+        const std::string base = "/sys/devices/system/cpu/cpu" + std::to_string(c);
+        const int         pkg  = readIntFile(base + "/topology/physical_package_id", 0);
+        const int         cid  = readIntFile(base + "/topology/core_id", c);
+        auto key = std::make_pair(pkg, cid);
+        auto it  = coreMap.find(key);
+        if (it == coreMap.end()) {
+            LinuxPhysicalCore pc;
+            pc.pkg      = pkg;
+            pc.core     = cid;
+            auto nIt    = cpuToNode.find(c);
+            pc.node     = nIt != cpuToNode.end() ? nIt->second : 0;
+            pc.capacity = readIntFile(base + "/cpu_capacity", 1000);
+            it = coreMap.emplace(key, std::move(pc)).first;
+        }
+        it->second.cpus.push_back(c);
+    }
+
+    if (coreMap.empty())
+        return result;
+    for (auto &kv : coreMap) {
+        auto &pc = kv.second;
+        std::sort(pc.cpus.begin(), pc.cpus.end());
+        result.push_back(pc);
+    }
+
+    // Highest capacity first (Intel hybrid / ARM big.LITTLE on Linux); within equal
+    // capacity round-robin across NUMA nodes.
+    std::stable_sort(result.begin(),
+                     result.end(),
+                     [](const LinuxPhysicalCore &a, const LinuxPhysicalCore &b) {
+                         if (a.capacity != b.capacity)
+                             return a.capacity > b.capacity;
+                         if (a.node != b.node)
+                             return a.node < b.node;
+                         if (a.pkg != b.pkg)
+                             return a.pkg < b.pkg;
+                         return a.core < b.core;
+                     });
+    std::vector<LinuxPhysicalCore> ordered;
+    ordered.reserve(result.size());
+    size_t begin = 0;
+    while (begin < result.size()) {
+        size_t end = begin;
+        while (end < result.size() && result[end].capacity == result[begin].capacity)
+            ++end;
+        std::vector<std::vector<LinuxPhysicalCore>> buckets;
+        std::vector<int>                            bucketNodes;
+        for (size_t i = begin; i < end; ++i) {
+            if (buckets.empty() || bucketNodes.back() != result[i].node) {
+                buckets.emplace_back();
+                bucketNodes.push_back(result[i].node);
+            }
+            buckets.back().push_back(result[i]);
+        }
+        bool more = true;
+        for (size_t round = 0; more; ++round) {
+            more = false;
+            for (auto &bucket : buckets) {
+                if (round < bucket.size()) {
+                    ordered.push_back(bucket[round]);
+                    more = true;
+                }
+            }
+        }
+        begin = end;
+    }
+    return ordered;
+}
+
+}  // namespace
+
+NumaNodeId bindThreadPhysicalCore(std::size_t idx, std::size_t numThreads)
+{
+    static const std::vector<LinuxPhysicalCore> cores = buildLinuxPhysicalCoreTopology();
+    (void)numThreads;
+    if (cores.empty())
+        return DefaultNumaNodeId;
+
+    const size_t physicalCores = cores.size();
+    size_t       coreIndex     = 0;
+    size_t       slot          = 0;
+    if (idx < physicalCores) {
+        coreIndex = idx;
+        slot      = 0;
+    }
+    else {
+        size_t extraTotal = 0;
+        for (const auto &c : cores)
+            extraTotal += c.cpus.size() > 1 ? c.cpus.size() - 1 : 0;
+        if (extraTotal == 0) {
+            coreIndex = (idx - physicalCores) % physicalCores;
+            slot      = 0;
+        }
+        else {
+            size_t pick = (idx - physicalCores) % extraTotal;
+            for (size_t i = 0; i < physicalCores; ++i) {
+                size_t cnt = cores[i].cpus.size() > 1 ? cores[i].cpus.size() - 1 : 0;
+                if (pick < cnt) {
+                    coreIndex = i;
+                    slot      = pick + 1;
+                    break;
+                }
+                pick -= cnt;
+            }
+        }
+    }
+
+    const LinuxPhysicalCore &core = cores[coreIndex];
+    const int cpu = slot < core.cpus.size() ? core.cpus[slot] : core.cpus.front();
+    const int maxCpu = cpu + 1;
+    cpu_set_t *mask  = CPU_ALLOC(maxCpu);
+    if (!mask)
+        return DefaultNumaNodeId;
+    const size_t masksz = CPU_ALLOC_SIZE(maxCpu);
+    CPU_ZERO_S(masksz, mask);
+    CPU_SET_S(cpu, masksz, mask);
+    const int rc = sched_setaffinity(0, masksz, mask);
+    CPU_FREE(mask);
+    if (rc != 0)
+        return DefaultNumaNodeId;
+    sched_yield();
+    return static_cast<NumaNodeId>(core.node);
+}
+
 #else
 
 /// No-op on unsupported platforms.
 NumaNodeId bindThisThread(size_t)
+{
+    return DefaultNumaNodeId;
+}
+
+NumaNodeId bindThreadPhysicalCore(size_t, size_t)
 {
     return DefaultNumaNodeId;
 }

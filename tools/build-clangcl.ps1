@@ -78,9 +78,12 @@ try {
     "/nologo","-fuse-ld=lld","/clang:-std=c++17","/O2","/clang:-O3","/clang:-ffp-contract=off","/clang:-flto=thin",
     "/MT","/EHsc","/DNDEBUG","/DMULTI_THREADING"
   ) + $defs + $pgoFlags + $arch + @(
-    "/utf-8","/I.","/Iexternal\cpptoml\include","/Iexternal\simde\include","/Iexternal\lz4\include"
+    "/utf-8","/I.","/Iexternal\cpptoml\include","/Iexternal\cxxopts\include","/Iexternal\simde\include","/Iexternal\lz4\include"
   )
-  if (-not $Modules) { $common = @("/DNO_COMMAND_MODULES") + $common }
+  # Command modules (bench/tuning/selfplay/...) need COMMAND_MODULES on the command line;
+  # the CMake build sets it the same way when NO_COMMAND_MODULES is off.
+  if ($Modules) { $common = @("/DCOMMAND_MODULES") + $common }
+  else { $common = @("/DNO_COMMAND_MODULES") + $common }
   $link = @("/Fe:$exe","/link","/LTCG:thin","/OPT:REF","/OPT:ICF",
     "kernel32.lib","user32.lib","advapi32.lib","shell32.lib","ole32.lib","oleaut32.lib","uuid.lib","gdi32.lib","winspool.lib","comdlg32.lib")
   $argv = $common + $srcs + @("$obj\lz4_all.obj","$obj\xxhash.obj") + $Extra + $link

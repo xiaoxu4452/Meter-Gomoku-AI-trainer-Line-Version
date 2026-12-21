@@ -227,6 +227,27 @@ constexpr int BindGroupThreshold = 8;
 /// Österlund.
 NumaNodeId bindThisThread(size_t idx);
 
+/// SMT-isolated topology-aware pinning for search threads.
+///
+/// Unlike bindThisThread(), this binds the calling thread to exactly ONE logical CPU
+/// belonging to a physical core, so two search threads never share a physical core
+/// (and therefore never fight over the same SMT siblings) while the sibling logical
+/// CPUs stay available to the UI / recognition / OS.  The mapping is built from the
+/// hardware topology and is independent of the CPU vendor:
+///   * Windows: GetLogicalProcessorInformationEx(RelationProcessorCore) gives the
+///     logical CPUs of every physical core and its EfficiencyClass (Intel P/E hybrid
+///     cores are ordered highest-performance first); GetNumaProcessorNodeEx provides
+///     the NUMA/CCD node and cores are interleaved across nodes (AMD multi-CCD).
+///   * Linux: /sys/devices/system/cpu/cpu*/topology sibling lists + NUMA node.
+/// The current process affinity mask is respected, so when the host confines the
+/// engine to one logical CPU per physical core the binding stays inside that set.
+///
+/// Threads [0, physicalCores) receive distinct physical cores (primary logical CPU);
+/// if numThreads exceeds the number of physical cores, extra threads receive SMT
+/// siblings of those cores instead of colliding with an already-bound primary thread.
+/// Returns the NUMA node of the chosen core (or DefaultNumaNodeId if binding failed).
+NumaNodeId bindThreadPhysicalCore(size_t idx, size_t numThreads);
+
 }  // namespace Numa
 
 // -------------------------------------------------

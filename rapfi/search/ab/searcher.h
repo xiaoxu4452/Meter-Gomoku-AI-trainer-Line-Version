@@ -30,6 +30,7 @@
 #endif
 
 #include <atomic>
+#include <cstring>
 #ifdef GB_YBWC_ROOT
     #include <condition_variable>
     #include <mutex>
@@ -66,6 +67,30 @@ struct RootSplitShared
 
 struct ABSearchData : SearchData
 {
+    /// Static evaluation correction history (adapted from Pikafish / Stockfish 17+).
+    ///
+    /// Stores the running average error of the raw static evaluation in a few contextual
+    /// buckets. `cont[a][b]` is keyed by (our move two plies ago, opponent's last move),
+    /// `bucket` by the side to move and a coarse four/three threat profile. Entries are
+    /// signed fixed-point values in [-LIMIT, LIMIT] and converted to eval units by the
+    /// caller (sum of weighted entries divided by CV_SCALE).
+    struct CorrectionHistory
+    {
+        static constexpr int SQ_NB     = MAX_BOARD_SIZE * MAX_BOARD_SIZE;
+        static constexpr int BUCKET_NB = 512;  // 2 sides x 256 threat profiles
+        static constexpr int LIMIT     = 16384;
+        static constexpr int CV_SCALE  = 131072;
+
+        int16_t cont[SQ_NB][SQ_NB];
+        int16_t bucket[BUCKET_NB];
+
+        void clear()
+        {
+            std::memset(cont, 0, sizeof(cont));
+            std::memset(bucket, 0, sizeof(bucket));
+        }
+    };
+
     uint32_t         multiPv;          /// Current number of multi pv
     uint32_t         pvIdx;            /// Current searched pv index
     int              rootDepth;        /// Current searched depth
@@ -82,6 +107,7 @@ struct ABSearchData : SearchData
     CounterMoveHistory  counterMoveHistory;  /// Counter move history table
     ContinuationHistory cont1History;        /// 1-ply continuation history table
     ContinuationHistory cont2History;        /// 2-ply continuation history table
+    CorrectionHistory   corrHistory;         /// Static eval correction history table
 
     ~ABSearchData() = default;
 

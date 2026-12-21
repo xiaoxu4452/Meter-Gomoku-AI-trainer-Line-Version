@@ -61,6 +61,7 @@ namespace Tune {
             {"futshift", FUT_SHIFT},
             {"hcont1", H_CONT1},
             {"hcont2", H_CONT2},
+            {"corr", CORR},
         };
 
         /// Restore the shipped tuning. Runs at static-init time through the lambda below.

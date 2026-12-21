@@ -27,22 +27,24 @@ message_mode = "normal"
 coord_conversion_mode = "flipY_X"
 default_candidate_range = "square3_line4"
 memory_reserved_mb = 0
+# Default hash stays at the 512 MB sweet spot for play; offline Review can pick up to
+# 8192 MB (INFO HASH_SIZE / UI picker: 128..8192 MB, RAM-aware cap = min(8 GB, 80% RAM,
+# RAM-2 GB, RAM/4)) and keeps one atomic, race-free TT across the whole review.
 default_tt_size_kb = 524288
 
 [model]
 binary_file = "model260809.bin"
-# Official winrate calibration knots for model260809 (rapfi-networks config-example).
-# These are the values the shipped application has always used; the benchmark tree lost
-# them in a 2026-12-04 rewrite, which made local A/B runs measure a slightly different
-# engine than the one that actually ships (readout feeds the classical-eval switching
-# margin, so it changes pruning and node counts, not just the displayed winrate).
-# Measured 2026-12-11 (corpus-50, 1M nodes, 46 valid positions): without the knots the
-# meanPp is 0.31 pp better (CI [-0.16, +0.74], P(better)=9.6%) - inside noise, so this is
-# a test-fidelity fix, not a strength change. Keep these lines and the shipping copy in sync.
-value_readout_knots = [0.0, 0.6655556577647762, 1.3147595695713945, 2.6539860186512536, 4.91760799866031, 7.3644430081849706]
-value_readout_knots_standard = [0.0, 0.5376945460648732, 1.2355266357499173, 2.82156114592412, 5.68564079623083, 7.323674507742356]
-value_readout_knots_renju_black = [0.0, 0.5396545700569862, 1.1969488359289335, 2.773769303482245, 5.6805632983918555, 8.580906646954922]
-value_readout_knots_renju_white = [0.0, 0.5407858527740186, 1.1381487167274864, 2.721783913646255, 5.6300009341782165, 8.7169953036721]
+# ★ 2026-12-20: the four value_readout_knots* lines were REMOVED on purpose (don't re-add them).
+# The readout map is fed back into the search two ways: applyClassicalValueReadout() returns the
+# mapped classical value whenever the NNUE evaluator is skipped, and computeClassicalEvalMargin()
+# derives the NNUE-switch margin from the mapped value.  The knots inflate classical values
+# (e.g. raw 4.0 -> 5.68 for renju), which shrinks the margin, so more nodes fall back to the
+# classical eval instead of the stronger mix9svq NNUE.  Official Gomocup 2026 balanced openings
+# (12 openings x 2 colours per rule, 4T / 512MB / TURN=300ms vs Rapfi-YixinBoard 0.43.01,
+# 24 games per rule):
+#   with knots:    Freestyle 0.521 (4:3 D17)  Standard 0.583 (6:2 D16)  Renju 0.438 (5:8 D11)  -> 0.514 (15:13 D44)
+#   without knots: Freestyle 0.563 (8:5 D11)  Standard 0.646 (10:3 D11) Renju 0.667 (10:2 D12) -> 0.625 (28:10 D34)
+# Identity readout is also what the engine uses when no knots are configured (knotsActive=false).
 
 [model.evaluator]
 type = "mix9svq"
@@ -66,9 +68,21 @@ aspiration_window = true
 #   inside YixinBoard). mate and singular_root keep verifying for 24 iterations instead of the
 #   upstream default 6 / 4 - that is what decides whether a found mate is actually played
 #   instead of being traded away because verification stopped too early.
+# 2026-12-21: those game-play values (24 / 24 / 0.9 below) are intentionally unchanged.
+#   Offline Review (deep=1) sends `INFO DEEP_ANALYSIS 1`, which makes the engine ignore the
+#   mate/singular 24-iteration early stop and the 0.9 optimum cutoff and run the whole
+#   TIMEOUT_TURN budget (hard max = TIMEOUT_TURN - reserved) so long analysis really deepens.
 num_iteration_after_mate = 24
 num_iteration_after_singular_root = 24
 max_search_depth = 99
+# 2026-12-21: SMT-isolated thread pinning (Windows + Linux, Intel/AMD).
+#   Each search thread is pinned to one physical core's primary logical CPU (P-cores first on
+#   Intel hybrid parts, NUMA/CCD interleaved). If THREAD_NUM exceeds physical cores the extra
+#   threads take SMT siblings instead of stacking on busy primary CPUs; when the host's
+#   CPU-split is active the engine process is already confined to one logical CPU per core,
+#   so recognition/vision runs on the SMT siblings with zero overlap. Set false to restore
+#   the old NUMA-group-only binding.
+pin_threads = true
 
 [search.timectl]
 match_space = 21.0

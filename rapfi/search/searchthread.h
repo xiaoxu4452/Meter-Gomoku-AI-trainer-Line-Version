@@ -72,7 +72,7 @@ public:
     /// @param bindGroup Whether to bind this thread to a NUMA group.
     explicit SearchThread(SearchEngine &searchEngine, uint32_t id);
     /// Start the thread loop. This should be called once after the thread is created.
-    void init(bool bindGroup);
+    void init(bool bindGroup, size_t numThreads = 0);
     /// Destroy this search thread. Search must be stopped before entering.
     ~SearchThread();
     /// Clear the thread state between two search.

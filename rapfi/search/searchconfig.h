@@ -41,6 +41,10 @@ struct SearchConfig
     int numIterationAfterSingularRoot = 4;
     /// Max depth to search.
     int maxSearchDepth = 99;
+    /// SMT-isolated topology-aware search thread pinning (one thread per physical
+    /// core, P-cores first, round-robin across NUMA/CCD nodes; extra threads use
+    /// SMT siblings only when the requested thread count exceeds physical cores).
+    bool pinThreads = true;
 
     // Parameters for MCTS search
 

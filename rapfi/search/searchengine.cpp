@@ -285,7 +285,7 @@ void SearchEngine::setNumThreads(size_t numThreads)
 
         // Init the threads
         for (auto &th : threads_)
-            th->init(bindGroup);
+            th->init(bindGroup, threads_.size());
     }
 }
 
@@ -391,6 +391,25 @@ void SearchEngine::startThinking(const Board          &board,
 bool SearchEngine::tryTrivialBestmove(SearchThread &main)
 {
     SearchOptions &opts = ctx.options;
+
+    // Deep opening book (book.txt next to the executable): exact positions that were
+    // analyzed offline return their deep move instantly. Play mode only (multi-PV
+    // analysis and fixed-node benchmarks never probe it).
+    if (!opts.disableOpeningQuery && opts.openingBook && opts.multiPV == 1
+        && !opts.isAnalysisMode() && !opts.swapable && opts.maxNodes == 0
+        && opts.balanceMode == SearchOptions::BALANCE_NONE && opts.strengthLevel == 100) {
+        Pos   bookMove  = Pos::NONE;
+        Value bookValue = VALUE_ZERO;
+        int   bookDepth = 0;
+        if (Opening::probeOpeningBook(*main.board, opts.rule, bookMove, bookValue, bookDepth)) {
+            ctx.bestMove     = bookMove;
+            ctx.resultAction = ActionType::Move;
+            if (searcher()->printsTrivialBestmove)
+                ctx.printer.printBestmoveWithoutSearch(main, bookMove, bookValue, bookDepth,
+                                                       nullptr);
+            return true;
+        }
+    }
 
     // Probe opening database and find if there is a prepared opening
     if (!opts.disableOpeningQuery

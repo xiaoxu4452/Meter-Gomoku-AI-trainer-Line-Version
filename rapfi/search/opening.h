@@ -37,6 +37,19 @@ namespace Opening {
 ///     to search the position to return a move.
 bool probeOpening(Board &board, GameRule rule, ActionType &action, Pos &move);
 
+/// Probe the deep opening book, a small table of offline deep-analysis moves
+/// (`book.txt` in the executable directory). Entries are keyed by the game rule
+/// and the exact move history (Board::positionString()), so the book only fires
+/// on positions that were analyzed offline; any other position falls through to
+/// normal search. Loaded lazily on the first call.
+/// @param[in] board Current board (its whole move history is part of the key).
+/// @param[in] rule The rule including game rule and opening rule.
+/// @param[out] move Book move on a hit.
+/// @param[out] value Deep-analysis value of the book move on a hit.
+/// @param[out] depth Analysis depth of the book entry on a hit.
+/// @return Whether an entry for this exact position exists.
+bool probeOpeningBook(const Board &board, GameRule rule, Pos &move, Value &value, int &depth);
+
 /// Decide final action according to game rule and search result value.
 ActionType decideAction(const Board &board, GameRule rule, Value bestValue);
 

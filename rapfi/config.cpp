@@ -367,6 +367,7 @@ void Config::readSearch(const cpptoml::table &t, PendingConfig &pending)
     cfg.numIterationAfterSingularRoot = t.get_as<int>("num_iteration_after_singular_root")
                                             .value_or(cfg.numIterationAfterSingularRoot);
     cfg.maxSearchDepth = t.get_as<int>("max_search_depth").value_or(cfg.maxSearchDepth);
+    cfg.pinThreads     = t.get_as<bool>("pin_threads").value_or(cfg.pinThreads);
 
     // Parameters for MCTS search
     cfg.expandWhenFirstEvaluate =

@@ -55,6 +55,7 @@ enum Knob {
     FUT_SHIFT,  ///< Plies of depth that are free before the slope starts counting.
     H_CONT1,    ///< Continuation history (1-ply) weight, percent of the main-history weight.
     H_CONT2,    ///< Continuation history (2-ply) weight, percent of the main-history weight.
+    CORR,       ///< Correction history (static eval correction) scale, percent (0 = disabled).
     KNOB_NB
 };
 
@@ -76,6 +77,7 @@ inline constexpr int DefaultValues[KNOB_NB] = {
     0,    // FUT_SHIFT
     100,  // H_CONT1 (same weight scaling as the main history, as in momoku PR #50)
     100,  // H_CONT2
+    100,  // CORR
 };
 
 /// Accepted range per knob. The band keeps every knob inside the region where it still means
@@ -102,6 +104,7 @@ inline constexpr Range Ranges[KNOB_NB] = {
     {0, 4},     // FUT_SHIFT
     {0, 400},   // H_CONT1
     {0, 400},   // H_CONT2
+    {0, 400},   // CORR
 };
 
 /// Backing storage, defined once in searchconfig.cpp. Indexed by Knob.

@@ -43,6 +43,7 @@ struct SearchStack
     Pos        killers[2];
     Pattern4   moveP4[SIDE_NB];
     int16_t    numNullMoves;
+    Depth      reduction;  ///< depth reduction applied by the parent to reach this ply (0 if none)
     bool       ttPv;
     bool       dbChildWritten;
 
@@ -76,7 +77,9 @@ struct SearchStack
 class StackArray : std::vector<SearchStack>
 {
 public:
-    static constexpr int plyBeforeRoot = 4;
+    // 8 plies before root so that history lookups reaching back to (ss - 6)
+    // (correction history contexts) stay inside the stack at every ply.
+    static constexpr int plyBeforeRoot = 8;
     static constexpr int plyAfterMax   = 2;
 
     StackArray(int maxPly, Value initStaticEval) : triPvTable((maxPly + 1) * (maxPly + 2) / 2)

@@ -487,6 +487,7 @@ void ABSearchData::clearData(SearchThread &th)
     counterMoveHistory.init(std::make_pair(Pos::NONE, NONE));
     cont1History.init(0);
     cont2History.init(0);
+    corrHistory.clear();
 }
 
 void ABSearcher::setMemoryLimit(size_t memorySizeKB)
@@ -892,8 +893,10 @@ void ABSearcher::search(SearchThread &th)
         if (sd.singularRoot && !firstSingularDepth)
             firstSingularDepth = sd.rootDepth;
 
-        // Stop thinking if we are not in analysis mode, inPonder mode, or random move mode
-        if (!options.isAnalysisMode() && !ctx.inPonder && !rmp.enabled()) {
+        // Stop thinking if we are not in analysis mode, inPonder mode, random move mode,
+        // or offline deep analysis (which keeps deepening until its time budget ends)
+        if (!options.isAnalysisMode() && !ctx.inPonder && !rmp.enabled()
+            && !options.deepAnalysis) {
             if (isMate && sd.rootDepth - firstMateDepth >= SearchCfg.numIterationAfterMate)
                 th.engine.stopThinking();
             else if (sd.singularRoot
@@ -916,15 +919,26 @@ void ABSearcher::search(SearchThread &th)
                 totalBestMoveChanges += tsd.bestMoveChanges.exchange(0);
             }
 
-            // Stop the search if exceeds time limit (do not stop in inPonder mode)
-            if (ctx.timectl.checkStop({sd.rootDepth,
-                                       lastMoveChangeDepth,
-                                       bestValue,
-                                       previousBestValue,
-                                       previousTimeReduction,
-                                       totalBestMoveChanges / th.engine.size()},
-                                      timeReduction)
-                && !ctx.inPonder) {
+            // Stop the search if exceeds time limit (do not stop in inPonder mode).
+            // Deep Review analysis skips the match-play 0.9 optimum / time-reduction
+            // heuristics and runs until the hard maximum time (TIMEOUT_TURN - reserved),
+            // which also avoids the non-ample match-space branch silently cutting a
+            // 100 s Review budget to roughly 58 s.
+            bool stopForTime;
+            if (options.deepAnalysis) {
+                stopForTime = ctx.timectl.elapsed() >= ctx.timectl.maximum();
+            }
+            else {
+                stopForTime =
+                    ctx.timectl.checkStop({sd.rootDepth,
+                                           lastMoveChangeDepth,
+                                           bestValue,
+                                           previousBestValue,
+                                           previousTimeReduction,
+                                           totalBestMoveChanges / th.engine.size()},
+                                          timeReduction);
+            }
+            if (stopForTime && !ctx.inPonder) {
                 // Start pondering after foreground searching naturally ended
                 ctx.markPonderingAvailable();
                 th.engine.stopThinking();
@@ -1780,9 +1794,105 @@ void writeDatabaseRecord(Board              &board,
     }
 }
 
+/// ---- Static evaluation correction history (adapted from Pikafish / Stockfish 17+) ----
+///
+/// The raw NNUE static evaluation has systematic, context-dependent errors: the same
+/// threat pattern can be over- or under-estimated depending on which forcing move the
+/// opponent just answered. Correction history keeps a running average of (search value -
+/// static eval) in a few contextual buckets and adds it back to the raw evaluation, which
+/// gives every pruning/reduction heuristic a more accurate eval at the same node count.
+
+/// Compact square index of a played move, or -1 for NONE / PASS / out-of-range.
+inline int corrMoveSq(Pos move)
+{
+    if (move <= Pos::NONE || move == Pos::PASS)
+        return -1;
+    const int idx = move.moveIndex();
+    return (idx >= 0 && idx < ABSearchData::CorrectionHistory::SQ_NB) ? idx : -1;
+}
+
+/// Coarse four/three threat grade of one side, in [0, 15].
+inline int corrThreatGrade(const Board &board, Color c)
+{
+    const int fours = board.p4Count(c, A_FIVE) + board.p4Count(c, B_FLEX4)
+                      + board.p4Count(c, C_BLOCK4_FLEX3) + board.p4Count(c, D_BLOCK4_PLUS)
+                      + board.p4Count(c, E_BLOCK4);
+    const int threes = board.p4Count(c, F_FLEX3_2X) + board.p4Count(c, G_FLEX3_PLUS)
+                       + board.p4Count(c, H_FLEX3);
+    return std::min(fours, 3) * 4 + std::min(threes, 3);
+}
+
+/// Threat-profile bucket index: side to move plus both sides' coarse threat grades.
+inline int corrBucketIndex(const Board &board, Color self)
+{
+    return int(self) * 256 + corrThreatGrade(board, self) * 16 + corrThreatGrade(board, ~self);
+}
+
+/// Weighted sum of correction history entries for the current context (scaled by CV_SCALE).
+inline int correctionValue(const Board                           &board,
+                           const SearchStack                     *ss,
+                           Color                                  self,
+                           const ABSearchData::CorrectionHistory &ch)
+{
+    int cv = ch.bucket[corrBucketIndex(board, self)] * 7512;
+
+    const int oppSq = corrMoveSq((ss - 1)->currentMove);
+    if (oppSq >= 0) {
+        const int s2 = corrMoveSq((ss - 2)->currentMove);
+        const int s4 = corrMoveSq((ss - 4)->currentMove);
+        const int s6 = corrMoveSq((ss - 6)->currentMove);
+        if (s2 >= 0)
+            cv += ch.cont[s2][oppSq] * 8006;
+        if (s4 >= 0)
+            cv += ch.cont[s4][oppSq] * 8006;
+        if (s6 >= 0)
+            cv += ch.cont[s6][oppSq] * 6403;
+    }
+    return cv;
+}
+
+/// Apply a scaled correction (already multiplied by the TUNE CORR percentage) to a raw eval.
+inline Value correctedStaticEval(Value rawEval, int corrScaled)
+{
+    const int delta = int(corrScaled / ABSearchData::CorrectionHistory::CV_SCALE);
+    return Value(std::clamp(int(rawEval) + delta, int(VALUE_EVAL_MIN), int(VALUE_EVAL_MAX)));
+}
+
+/// Saturating additive update of one correction history entry.
+inline void corrEntryAdd(int16_t &entry, int bonus)
+{
+    constexpr int L = ABSearchData::CorrectionHistory::LIMIT;
+    const int     v = int(entry) + bonus - int(entry) * std::abs(bonus) / L;
+    entry           = int16_t(std::clamp(v, -L, L));
+}
+
+/// Update all correction history buckets touched by the current context.
+inline void updateCorrectionHistory(const Board                     &board,
+                                    SearchStack                     *ss,
+                                    Color                            self,
+                                    ABSearchData::CorrectionHistory &ch,
+                                    int                              bonus)
+{
+    corrEntryAdd(ch.bucket[corrBucketIndex(board, self)], bonus);
+
+    const int oppSq = corrMoveSq((ss - 1)->currentMove);
+    if (oppSq >= 0) {
+        const int s2 = corrMoveSq((ss - 2)->currentMove);
+        const int s4 = corrMoveSq((ss - 4)->currentMove);
+        const int s6 = corrMoveSq((ss - 6)->currentMove);
+        if (s2 >= 0)
+            corrEntryAdd(ch.cont[s2][oppSq], bonus * 131 / 128);
+        if (s4 >= 0)
+            corrEntryAdd(ch.cont[s4][oppSq], bonus * 63 / 128);
+        if (s6 >= 0)
+            corrEntryAdd(ch.cont[s6][oppSq], bonus * 35 / 128);
+    }
+}
+
 /// Step 6 of search<Rule,NT>: compute the static evaluation when the opponent
 /// has no four/five threat, consulting/updating the TT entry. Sets ss->staticEval.
 /// @return Pair of (eval estimation, static eval improvement over two plies).
+/// `rawEvalOut` receives the unadjusted evaluation for storing in the TT.
 template <Rule Rule>
 std::pair<Value, int> computeStaticEval(Board       &board,
                                         SearchStack *ss,
@@ -1793,27 +1903,37 @@ std::pair<Value, int> computeStaticEval(Board       &board,
                                         bool         ttHit,
                                         Value        ttValue,
                                         Value        ttEval,
-                                        Bound        ttBound)
+                                        Bound        ttBound,
+                                        Value       &rawEvalOut)
 {
+    ABSearchData *searchData = board.thisThread()->searchDataAs<ABSearchData>();
+    const int     corrScaled =
+        int(int64_t(correctionValue(board, ss, board.sideToMove(), searchData->corrHistory))
+            * Tune::get(Tune::CORR) / 100);
+
     Value eval;
     if (ttHit) {
         // Never assume anything about values stored in TT
-        ss->staticEval = eval = ttEval;
-        if (eval == VALUE_NONE)
-            ss->staticEval = eval = Evaluation::evaluate<Rule>(board, alpha, beta);
+        Value rawEval = ttEval;
+        if (rawEval == VALUE_NONE)
+            rawEval = Evaluation::evaluate<Rule>(board, alpha, beta);
+        rawEvalOut     = rawEval;
+        ss->staticEval = eval = correctedStaticEval(rawEval, corrScaled);
 
         // Try to use ttValue as a better eval estimation
-        if (ttValue != VALUE_NONE && (ttBound & (ttValue > eval ? BOUND_LOWER : BOUND_UPPER)))
+        if (ttValue != VALUE_NONE && (ttBound & (ttValue > ss->staticEval ? BOUND_LOWER : BOUND_UPPER)))
             eval = ttValue;
     }
     else {
-        ss->staticEval = eval = Evaluation::evaluate<Rule>(board, alpha, beta);
+        const Value rawEval = Evaluation::evaluate<Rule>(board, alpha, beta);
+        rawEvalOut          = rawEval;
+        ss->staticEval = eval = correctedStaticEval(rawEval, corrScaled);
 
-        // Save static evaluation into transposition table
+        // Save unadjusted static evaluation into transposition table
         if (!skipMove)
             TT.store(posKey,
                      VALUE_NONE,
-                     ss->staticEval,
+                     rawEval,
                      ss->ttPv,
                      BOUND_NONE,
                      Pos::NONE,
@@ -2085,6 +2205,11 @@ Value search(Board &board, SearchStack *ss, Value alpha, Value beta, Depth depth
 #endif
     thisThread->numNodes.fetch_add(1, std::memory_order_relaxed);
 
+    // Store the reduction the parent applied to reach this ply, then clear the parent's
+    // slot so a later search from the same parent starts from a clean state.
+    const float priorReduction = (ss - 1)->reduction;
+    (ss - 1)->reduction        = 0.0f;
+
     Color    self = board.sideToMove(), oppo = ~self;
     uint16_t oppo5 = board.p4Count(oppo, A_FIVE);           // opponent five
     uint16_t oppo4 = oppo5 + board.p4Count(oppo, B_FLEX4);  // opponent straight four and five
@@ -2187,8 +2312,9 @@ Value search(Board &board, SearchStack *ss, Value alpha, Value beta, Depth depth
         return *dbCutValue;
 
     // Step 6. Static evaluation
-    Value eval        = VALUE_NONE;
-    int   improvement = 0;  // Static eval change in the last two ply
+    Value eval            = VALUE_NONE;
+    Value unadjustedEval  = VALUE_NONE;  // raw eval before correction history, for TT store
+    int   improvement     = 0;  // Static eval change in the last two ply
 
     // Reset killer of grand-children
     (ss + 2)->killers[0] = Pos::NONE;
@@ -2203,8 +2329,19 @@ Value search(Board &board, SearchStack *ss, Value alpha, Value beta, Depth depth
             goto moves_loop;
     }
     else if (!RootNode) {
-        std::tie(eval, improvement) = computeStaticEval<
-            Rule>(board, ss, alpha, beta, posKey, skipMove, ttHit, ttValue, ttEval, ttBound);
+        std::tie(eval, improvement) = computeStaticEval<Rule>(
+            board, ss, alpha, beta, posKey, skipMove, ttHit, ttValue, ttEval, ttBound, unadjustedEval);
+
+        // Hindsight adjustment of the search depth (adapted from Pikafish / Stockfish 18).
+        // If the parent reduced this move heavily and the static evaluation did not get
+        // worse for the opponent, the reduction was too aggressive: give the depth back.
+        // Conversely, if the evaluation dropped sharply the move is likely bad and the
+        // parent still spends a deep search on it: take one ply away.
+        const Value staticEvalDiff = (ss - 1)->staticEval + ss->staticEval;
+        if (priorReduction >= 3.0f && staticEvalDiff <= 0)
+            depth += 1.0f;
+        if (priorReduction >= 2.0f && depth >= 2.0f && staticEvalDiff > 194)
+            depth -= 1.0f;
     }
 
     // Step 7. Razoring with VCF (~68 elo)
@@ -2657,7 +2794,9 @@ moves_loop:
             recordPolicyTraceSearch(currentPolicyTrace, d);
 #endif
 
-            value = -search<Rule, NonPV>(board, ss + 1, -(alpha + 1), -alpha, d, true);
+            ss->reduction = newDepth - d;
+            value         = -search<Rule, NonPV>(board, ss + 1, -(alpha + 1), -alpha, d, true);
+            ss->reduction = 0.0f;
 
             if (value > alpha && d < newDepth) {
                 // Extra extension in lmr (~13 elo)
@@ -2935,8 +3074,23 @@ moves_loop:
         // prices razoring and futility off a number that was never measured for this position.
         // Keep whatever real evaluation the entry already had, or record "none" (the probe
         // path treats VALUE_NONE as a miss and evaluates for real).
-        const Value storeEval = oppo4 ? (ttHit ? ttEval : VALUE_NONE) : ss->staticEval;
+        const Value storeEval =
+            oppo4 ? (ttHit ? ttEval : VALUE_NONE) : (RootNode ? ss->staticEval : unadjustedEval);
         TT.store(posKey, bestValue, storeEval, ss->ttPv, bound, bestMove, (int)depth, ss->ply);
+    }
+
+    // Step 22. Update correction history (adapted from Pikafish / Stockfish 17+).
+    // Adjust when the error direction matches whether we are above/below bounds: a best
+    // move found with a value above the static eval means the eval was too low, and a
+    // fail-low with bestValue <= staticEval means it was too high.
+    if (!RootNode && !oppo4 && !skipMove && unadjustedEval != VALUE_NONE
+        && std::abs(bestValue) < VALUE_MATE_IN_MAX_PLY
+        && (bestValue > ss->staticEval) == bool(bestMove)) {
+        const int d = std::max(1, int(depth));
+        int       bonus = int(bestValue - ss->staticEval) * d * (bestMove ? 12 : 17) / 128;
+        bonus = std::clamp(bonus, -ABSearchData::CorrectionHistory::LIMIT / 4,
+                           ABSearchData::CorrectionHistory::LIMIT / 4);
+        updateCorrectionHistory(board, ss, self, searchData->corrHistory, 1091 * bonus / 1024);
     }
 
     assert(bestValue > -VALUE_INFINITE && bestValue < VALUE_INFINITE);
