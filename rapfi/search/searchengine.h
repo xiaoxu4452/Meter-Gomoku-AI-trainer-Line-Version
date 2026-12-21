@@ -94,7 +94,6 @@ struct SearchContext
     /// Is a searcher-internal follow-up sub-search running? Such a sub-search runs
     /// after the session itself stopped and owns its own budget, so the session's
     /// exit conditions (see checkExit) must not stop it.
-    std::atomic_bool internalSubSearch;
 
     // --- Shared per-search state ---
     /// Time controller of this search (init'd once per search)
@@ -207,13 +206,6 @@ public:
                        std::function<void()> onStop   = nullptr);
     /// Notify all threads to stop thinking immediately.
     void stopThinking() { terminate.store(true, std::memory_order_relaxed); }
-    /// Enter a searcher-internal sub-search that runs on the main thread after the
-    /// session already stopped (balance-two pair confirmation). Re-arms the stop flag
-    /// and suspends the session's exit conditions; all other threads must be idle.
-    /// @return The previous stop flag value, to be passed to leaveInternalSearch.
-    bool enterInternalSearch();
-    /// Leave the internal sub-search and put the stop flag back to @p previous.
-    void leaveInternalSearch(bool previous);
     /// Clear all threads state, searcher state and engine state for a new game.
     void clear(bool clearAllMemory);
 
