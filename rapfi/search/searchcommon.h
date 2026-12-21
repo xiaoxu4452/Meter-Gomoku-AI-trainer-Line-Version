@@ -203,15 +203,20 @@ struct SearchOptions
     } balanceMode = BALANCE_NONE;
     /// Value bias for balance move (default is 0)
     int balanceBias = 0;
-    /// How many of the balance-two root pairs take part in the confirmation pass,
-    /// which re-scores each candidate pair on the position after both moves with an
-    /// independent full-window search. 0 or 1 disables the pass.
+    /// How many of the balance root candidates take part in the confirmation pass,
+    /// which re-scores each candidate on the resulting position with an independent
+    /// full-window plain search (balance-two: pairs, balance-one: single moves).
+    /// 0 disables the pass.
     int balanceVerifyCount = 8;
-    /// Fixed search depth of one confirmation search. It has to go beyond the depth of
+    /// Fixed search depth of one confirmation search. It should go beyond the depth of
     /// the balance root, otherwise the confirmation only re-reads the transposition
     /// table entries of the balance search and cannot correct it. 0 means "depth-free",
-    /// i.e. the per-pair time budget alone decides how deep the confirmation goes.
-    int balanceVerifyDepth = 22;
+    /// i.e. the per-candidate time budget alone decides how deep the confirmation goes.
+    /// 16 measured ~1.5-4 s wall for 8 candidates (one per thread) even on dense
+    /// mid-game boards; 18/22 could hold a multi-second click for 5-10 s. Still a
+    /// full-window plain search under the session rule, so it removes the narrow-window
+    /// bound of the balance root rather than chasing a few extra plies.
+    int balanceVerifyDepth = 16;
     /// Share (in percent) of the balance search budget that the whole confirmation
     /// pass may spend.
     int balanceVerifyBudgetPct = 80;

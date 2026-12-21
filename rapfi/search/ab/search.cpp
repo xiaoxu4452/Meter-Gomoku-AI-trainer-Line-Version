@@ -266,50 +266,69 @@ Value vcfdefend(Board &board, SearchStack *ss, Value alpha, Value beta, Depth de
 
 namespace {
 
-/// Deadline of the balance-two confirmation sub-search of this thread (0 = none).
+/// Deadline of a balance confirmation sub-search on this thread (0 = none).
 /// The confirmation pass suspends the session's exit conditions, so the search node
-/// loop polls this deadline itself (see confirmBalancePair).
+/// loop polls this deadline itself (see confirmBalancePosition).
 thread_local Time subSearchDeadline = 0;
 
-/// Outcome of one candidate pair's confirmation search.
+/// Outcome of one candidate's confirmation search (balance-one: a single move;
+/// balance-two: a move pair).
 struct BalancePairResult
 {
-    Value score = VALUE_NONE;  ///< balancedValue() of the pair (higher = more even)
-    Value value = VALUE_NONE;  ///< pair value, replying side's point of view
+    Value score = VALUE_NONE;  ///< balancedValue() of the value (higher = more even)
+    Value value = VALUE_NONE;  ///< value in the balance root's convention (see below)
     int   depth = 0;           ///< last fully searched depth
-    Time  ms    = 0;           ///< wall clock spent on this pair
+    Time  ms    = 0;           ///< wall clock spent on this candidate
 };
 
-/// Score one balance-two candidate pair by an independent search of the position
-/// after both moves. The pair is played on @p th's board, which is restored on
-/// return. The value is reported from the replying side's point of view, i.e. the
-/// same convention the balance root uses for RootMove::value.
-/// @param maxDepth Depth cap of the confirmation search.
-/// @param deadline Hard deadline: the search is stopped at the next node poll.
-/// @return The pair's balanced score, or a default result if nothing was searched.
-BalancePairResult confirmBalancePair(SearchThread &th,
-                                     Pos           move1,
-                                     Pos           move2,
-                                     int           maxDepth,
-                                     Time          deadline)
+/// Budget of the whole confirmation pass, in milliseconds. The ordinary time control
+/// of a balance search is the one-hour "continuous" sentinel when the host drives it
+/// by node budget, so cap the reference (15 s) and let the shared percentage decide.
+/// Node-limited runs finish much earlier; keeping the cap means an unfriendly machine
+/// cannot spend minutes inside the follow-up pass.
+Time balanceVerifyBudget(SearchThread &th)
+{
+    SearchOptions &opts      = th.options();
+    Time           elapsed   = th.engine.ctx.timectl.elapsed();
+    Time           reference = opts.turnTime > 0
+                                   ? std::min<Time>(opts.turnTime, Time(15000))
+                                   : std::clamp<Time>(elapsed, Time(1000), Time(15000));
+    return reference * std::clamp(opts.balanceVerifyBudgetPct, 0, 100) / 100;
+}
+
+/// Score one balance candidate with a plain full-window search under the session rule.
+/// balance-one candidate: @p move1 only (side to move after it is the opponent; the
+/// returned value is negated to the mover's point of view, matching RootMove::value
+/// for BALANCE_ONE). balance-two candidate: @p move1 and @p move2 (side to move after
+/// both is the base side; the negated value is the replying side's point of view,
+/// matching RootMove::value for BALANCE_TWO).
+/// The board is restored before returning. The rule is always the session rule
+/// (freestyle / standard / renju), so forbidden moves and winning patterns of the
+/// active rule decide the value and the result is consistent across all three rules.
+BalancePairResult confirmBalancePosition(SearchThread &th,
+                                         Pos           move1,
+                                         Pos           move2,
+                                         bool          hasMove2,
+                                         int           maxDepth,
+                                         Time          deadline)
 {
     Board         &board = *th.board;
     SearchOptions &opts  = th.options();
     const Time     start = now();
-
-    // The pair is judged under the rule of the session (freestyle / standard / renju),
-    // never under a fixed one: the rule decides whether black's move is forbidden
-    // (overline, 4-4, 3-3) and what counts as five, so a pair that is legal and
-    // balanced in freestyle can be a lost game in renju. The rule is part of the
-    // shared search options, so the balance root and this sub-search read the same
-    // value; the worker boards used below are clones bound to their own thread and
-    // their evaluator is rebuilt for engine.ctx.options.rule in setBoardAndEvaluator().
-    const Rule subRule = opts.rule;
+    const Rule     subRule = opts.rule;
 
     BalancePairResult result;
 
+    if (!board.isLegal(move1))
+        return result;
     board.move(subRule, move1);
-    board.move(subRule, move2);
+    if (hasMove2) {
+        if (!board.isLegal(move2)) {
+            board.undo(subRule);
+            return result;
+        }
+        board.move(subRule, move2);
+    }
 
     StackArray stackArray(MAX_PLY, Evaluation::evaluate(board, subRule));
     subSearchDeadline = deadline;
@@ -326,12 +345,10 @@ BalancePairResult confirmBalancePair(SearchThread &th,
                                          false);
 
         // An aborted iteration carries no usable value; the previous depth's result
-        // stays valid and is what the pair is judged on.
+        // stays valid and is what the candidate is judged on.
         if (th.engine.isTerminating())
             break;
 
-        // Balancedness of the pair: the root compares the pair value against the
-        // bias, so a pair is "even" when its value sits on the bias.
         result.value = -value;
         result.score = balancedValue(result.value, opts.balanceBias);
         result.depth = int(depth);
@@ -339,10 +356,95 @@ BalancePairResult confirmBalancePair(SearchThread &th,
     subSearchDeadline = 0;
 
     board.undo(subRule);
-    board.undo(subRule);
+    if (hasMove2)
+        board.undo(subRule);
 
     result.ms = now() - start;
     return result;
+}
+
+/// Publish the confirmed rows (one line per candidate) so the C++ host can surface the
+/// measured table and the page never has to re-search anything itself.
+///   balance-two: INFO BALANCEVERIFY  x1,y1 x2,y2 value score depth
+///   balance-one: INFO BALANCEVERIFY1 x,y value score depth
+/// value uses the root's convention (see confirmBalancePosition); score is
+/// balancedValue(value, bias), i.e. higher means closer to the balance point.
+void publishBalanceVerify(SearchThread &th,
+                          const RootMoves &rootMoves,
+                          const std::vector<BalancePairResult> &results,
+                          bool twoMoves)
+{
+    for (size_t i = 0; i < rootMoves.size() && i < results.size(); i++) {
+        const RootMove &rm = rootMoves[i];
+        if (rm.pv.empty() || results[i].score == VALUE_NONE)
+            continue;
+        if (twoMoves && rm.pv.size() < 2)
+            continue;
+        const auto [c0x, c0y] =
+            outputCoordConvert(rm.pv[0], th.board->size(), Config::GeneralCfg.ioCoordMode);
+        if (twoMoves) {
+            const auto [c1x, c1y] =
+                outputCoordConvert(rm.pv[1], th.board->size(), Config::GeneralCfg.ioCoordMode);
+            sync_cout() << "INFO BALANCEVERIFY " << c0x << ',' << c0y << ' ' << c1x << ','
+                        << c1y << ' ' << int(results[i].value) << ' ' << int(results[i].score)
+                        << ' ' << results[i].depth << std::endl;
+        }
+        else {
+            sync_cout() << "INFO BALANCEVERIFY1 " << c0x << ',' << c0y << ' '
+                        << int(results[i].value) << ' ' << int(results[i].score) << ' '
+                        << results[i].depth << std::endl;
+        }
+    }
+}
+
+/// Pick the confirmed candidate and keep rootMoves[0] / its reported value in sync.
+/// The balance root narrows its window around the balanced point, so its own RootMove
+/// value can be a bound far away from the real evaluation of the resulting position.
+/// The plain confirmation value is therefore authoritative even when the candidate
+/// itself does not change (the earlier version only overwrote the value on a swap and
+/// left the distorted root value in place otherwise).
+void applyBalanceVerifyResult(SearchThread &th,
+                              RootMoves &rootMoves,
+                              std::vector<BalancePairResult> &results,
+                              bool stat)
+{
+    SearchOptions &opts = th.options();
+    const int      candidates = int(results.size());
+    int            bestIdx    = -1;
+    for (int i = 0; i < candidates; i++) {
+        if (results[i].score == VALUE_NONE)
+            continue;
+        if (bestIdx < 0 || results[i].score > results[bestIdx].score
+            || (results[i].score == results[bestIdx].score
+                && results[i].depth > results[bestIdx].depth))
+            bestIdx = i;
+    }
+    if (bestIdx < 0)
+        return;
+
+    int pick = bestIdx;
+    if (results[0].score != VALUE_NONE && bestIdx != 0) {
+        // The confirmation values are noisy, so a challenger only replaces the
+        // balance search's own first candidate when it is clearly more even.
+        if (results[bestIdx].score - results[0].score < Value(opts.balanceVerifyMargin))
+            pick = 0;
+    }
+
+    if (stat)
+        MESSAGEL("BalanceVerify pick [" << pick << "] of " << candidates << " score="
+                                       << int(results[pick].score) << " value="
+                                       << int(results[pick].value) << " depth="
+                                       << results[pick].depth);
+
+    if (pick > 0)
+        std::swap(rootMoves[0], rootMoves[pick]);
+
+    if (results[pick].value != VALUE_NONE) {
+        rootMoves[0].value = results[pick].value;
+        // Keep selDepth informative for the final summary line.
+        if (results[pick].depth > 0)
+            rootMoves[0].selDepth = std::max(rootMoves[0].selDepth, results[pick].depth);
+    }
 }
 
 /// Balance-two pair confirmation.
@@ -365,22 +467,19 @@ void confirmBalanceTwoPairs(SearchThread &th, RootMoves &rootMoves)
 {
     SearchOptions &opts = th.options();
     const int      count = std::clamp(opts.balanceVerifyCount, 0, 32);
-    if (count < 2 || rootMoves.size() < 2)
+    if (count < 1 || rootMoves.empty() || rootMoves[0].pv.size() < 2)
         return;
 
     // A decided position has nothing to balance.
     if (std::abs(rootMoves[0].value) >= VALUE_MATE_IN_MAX_PLY)
         return;
 
-    // Budget of the whole pass: a share of the balance search budget (the elapsed
-    // time is the reference when the search was not time limited).
-    Time reference = opts.turnTime > 0 ? opts.turnTime : th.engine.ctx.timectl.elapsed();
-    Time budget    = reference * std::clamp(opts.balanceVerifyBudgetPct, 0, 100) / 100;
+    Time budget = balanceVerifyBudget(th);
     if (budget < 1)
         return;
 
-    const int  maxDepth = opts.balanceVerifyDepth > 0 ? std::min(opts.balanceVerifyDepth, MAX_DEPTH)
-                                                      : MAX_DEPTH;
+    const int  maxDepth   = opts.balanceVerifyDepth > 0 ? std::min(opts.balanceVerifyDepth, MAX_DEPTH)
+                                                        : MAX_DEPTH;
     const int  candidates = int(std::min<size_t>(count, rootMoves.size()));
     const int  threads    = int(th.engine.size());
     const bool stat       = std::getenv("GB_BAL_VERIFY_STAT") != nullptr;
@@ -413,8 +512,8 @@ void confirmBalanceTwoPairs(SearchThread &th, RootMoves &rootMoves)
                     t.setBoardAndEvaluator(snapshot);
 
                 const RootMove &rm = rootMoves[idx];
-                results[idx] =
-                    confirmBalancePair(t, rm.pv[0], rm.pv[1], maxDepth, stopTime);
+                results[idx] = confirmBalancePosition(
+                    t, rm.pv[0], rm.pv[1], true, maxDepth, stopTime);
 
                 if (stat)
                     MESSAGEL("BalanceVerify [" << idx << "] " << int(rm.pv[0].x()) << ','
@@ -429,48 +528,78 @@ void confirmBalanceTwoPairs(SearchThread &th, RootMoves &rootMoves)
             true);
     }
 
-    // Publish every measured pair so the page can paint the *measured* numbers instead of
-    // running eight more short serial searches of its own. One line per candidate:
-    //   INFO BALANCEVERIFY x1,y1 x2,y2 value score depth
-    // The value is from the pair's first side; score is balancedValue() (higher = more even).
-    for (int i = 0; i < candidates; i++) {
-        const RootMove &rm = rootMoves[i];
-        if (rm.pv.size() < 2 || results[i].score == VALUE_NONE)
-            continue;
-        const auto [c0x, c0y] = outputCoordConvert(rm.pv[0], th.board->size(), Config::GeneralCfg.ioCoordMode);
-        const auto [c1x, c1y] = outputCoordConvert(rm.pv[1], th.board->size(), Config::GeneralCfg.ioCoordMode);
-        sync_cout() << "INFO BALANCEVERIFY "
-                    << c0x << ',' << c0y << ' ' << c1x << ',' << c1y << ' '
-                    << int(results[i].value) << ' ' << int(results[i].score) << ' '
-                    << results[i].depth << std::endl;
-    }
+    publishBalanceVerify(th, rootMoves, results, true);
+    applyBalanceVerifyResult(th, rootMoves, results, stat);
+}
 
-    int bestIdx = -1;
-    for (int i = 1; i < candidates; i++)
-        if (results[i].score != VALUE_NONE
-            && (bestIdx < 0 || results[i].score > results[bestIdx].score))
-            bestIdx = i;
-
-    // Nothing confirmed (no budget, stop request, ...): keep the search result.
-    if (bestIdx < 0 || results[0].score == VALUE_NONE)
+/// Balance-one single-move confirmation.
+///
+/// The same narrow-window effect applies to BALANCE_ONE: the root value of a move that
+/// was not searched with the full window can be a bound, so the chosen move's reported
+/// eval is not trustworthy. The top candidates are re-scored by a plain full-window
+/// search of the position after the move under the session rule (renju legality
+/// included), the most even move is moved to the front and its confirmed value becomes
+/// the reported value.
+void confirmBalanceOneMoves(SearchThread &th, RootMoves &rootMoves)
+{
+    SearchOptions &opts = th.options();
+    const int      count = std::clamp(opts.balanceVerifyCount, 0, 32);
+    if (count < 1 || rootMoves.empty() || rootMoves[0].pv.empty())
+        return;
+    if (std::abs(rootMoves[0].value) >= VALUE_MATE_IN_MAX_PLY)
         return;
 
-    // The confirmation values are noisy, so a candidate only wins by a margin: this
-    // keeps a near tie from replacing the pair the balance search actually chose.
-    if (results[bestIdx].score - results[0].score < Value(opts.balanceVerifyMargin))
+    Time budget = balanceVerifyBudget(th);
+    if (budget < 1)
         return;
+
+    const int  maxDepth   = opts.balanceVerifyDepth > 0 ? std::min(opts.balanceVerifyDepth, MAX_DEPTH)
+                                                        : MAX_DEPTH;
+    const int  candidates = int(std::min<size_t>(count, rootMoves.size()));
+    const int  threads    = int(th.engine.size());
+    const bool stat       = std::getenv("GB_BAL_VERIFY_STAT") != nullptr;
+    const Time startTime  = now();
+    const Time stopTime   = startTime + budget;
 
     if (stat)
-        MESSAGEL("BalanceVerify pick [" << bestIdx << "] of " << candidates << " in "
-                                       << (now() - startTime) << "ms");
+        MESSAGEL("BalanceVerify1 start: moves=" << candidates << " budget=" << budget
+                                               << "ms depth=" << maxDepth << " threads=" << threads
+                                               << " rule=" << int(opts.rule.rule));
 
-    if (bestIdx == 0)
-        return;
+    Board snapshot(*th.board, &th);
+    std::vector<BalancePairResult> results(candidates);
 
-    std::swap(rootMoves[0], rootMoves[bestIdx]);
-    // Keep the reported eval (and the protocol's idea of the pair value) in line
-    // with the pair that is actually returned.
-    rootMoves[0].value = results[bestIdx].value;
+    for (int base = 0; base < candidates && !th.engine.isTerminating(); base += threads) {
+        if (now() >= stopTime)
+            break;
+
+        th.engine.runOnAllThreads(
+            [&](SearchThread &t) {
+                const int idx = base + int(t.id);
+                if (idx >= candidates || rootMoves[idx].pv.empty())
+                    return;
+
+                if (!t.isMainThread() && base == 0)
+                    t.setBoardAndEvaluator(snapshot);
+
+                const RootMove &rm = rootMoves[idx];
+                results[idx] =
+                    confirmBalancePosition(t, rm.pv[0], Pos::NONE, false, maxDepth, stopTime);
+
+                if (stat)
+                    MESSAGEL("BalanceVerify1 [" << idx << "] " << int(rm.pv[0].x()) << ','
+                                               << int(rm.pv[0].y()) << " rule="
+                                               << int(opts.rule.rule) << " root=" << rm.value
+                                               << " value=" << results[idx].value
+                                               << " score=" << results[idx].score
+                                               << " depth=" << results[idx].depth
+                                               << " ms=" << results[idx].ms);
+            },
+            true);
+    }
+
+    publishBalanceVerify(th, rootMoves, results, false);
+    applyBalanceVerifyResult(th, rootMoves, results, stat);
 }
 
 }  // namespace
@@ -646,6 +775,37 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
     if (opts.multiPV == 1 && !SkillMovePicker(opts.strengthLevel).enabled() && !opts.balanceMode)
         bestThread = pickBestThread(th.engine);
 
+    // Balance search (one / two): Lazy SMP workers each keep their own root table and
+    // one of them may complete more iterations than the main thread. The balance root
+    // is normally not passed through pickBestThread because the protocol layer reads
+    // Engine::main()->rootMoves; adopt the deepest worker's table into main first so
+    // the confirmation pass, the reported EVAL and the terminal move all come from the
+    // same deepest root list. Tie: prefer the root whose first candidate is closer to
+    // the balance point.
+    if (opts.balanceMode != SearchOptions::BALANCE_NONE && opts.multiPV == 1) {
+        SearchThread *deepest = &th;
+        int           bestD   = bestThread->searchDataAs<ABSearchData>()->completedDepth.load(
+            std::memory_order_relaxed);
+        for (auto &tp : th.engine) {
+            SearchThread *t = tp.get();
+            if (t == &th || t->rootMoves.empty() || t->rootMoves[0].pv.empty())
+                continue;
+            int d = t->searchDataAs<ABSearchData>()->completedDepth.load(std::memory_order_relaxed);
+            if (d > bestD) {
+                bestD   = d;
+                deepest = t;
+            }
+        }
+        if (deepest != &th) {
+            th.rootMoves = deepest->rootMoves;
+            th.searchDataAs<ABSearchData>()->completedDepth.store(bestD, std::memory_order_relaxed);
+            th.selDepth = std::max(th.selDepth, deepest->selDepth);
+            if (std::getenv("GB_BAL_VERIFY_STAT") != nullptr)
+                MESSAGEL("Balance root adopted deepest worker depth=" << bestD);
+        }
+        bestThread = &th;
+    }
+
     if (opts.balanceMode == SearchOptions::BALANCE_NONE && dbWinMove
         && bestThread->rootMoves[0].value < VALUE_MATE_IN_MAX_PLY) {
         // Try to move the winning move to front
@@ -664,11 +824,21 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
         }
     }
 
-    // Balance two: re-score the top candidate pairs on the position after both moves
-    // before the pair is handed to the protocol layer (which prints rootMoves[0]).
-    if (opts.balanceMode == SearchOptions::BALANCE_TWO && !opts.pondering) {
+    // Balance confirmation: re-score the top candidates with a plain full-window
+    // search of the resulting position under the session rule (freestyle / standard /
+    // renju) before the move(s) are handed to the protocol layer. Balance-two checks
+    // pairs, balance-one checks single moves. The confirmed value becomes the reported
+    // EVAL, so the page and the host never see the narrow-window bound of the balance
+    // root. Runs as an internal search, so an external STOP or the node cap that ended
+    // the balance search does not cancel the confirmation.
+    if ((opts.balanceMode == SearchOptions::BALANCE_TWO
+         || opts.balanceMode == SearchOptions::BALANCE_ONE)
+        && !opts.pondering) {
         const bool previousTerminate = th.engine.enterInternalSearch();
-        confirmBalanceTwoPairs(th, bestThread->rootMoves);
+        if (opts.balanceMode == SearchOptions::BALANCE_TWO)
+            confirmBalanceTwoPairs(th, bestThread->rootMoves);
+        else
+            confirmBalanceOneMoves(th, bestThread->rootMoves);
         th.engine.leaveInternalSearch(previousTerminate);
     }
 
