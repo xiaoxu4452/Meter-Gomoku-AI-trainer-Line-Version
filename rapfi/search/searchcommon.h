@@ -62,8 +62,8 @@ struct Balance2Move
 /// before each iteration so that pv are.
 struct RootMove
 {
-    RootMove(Pos pos) : pv(1, pos), previousPv(pv) {}
-    RootMove(Balance2Move m) : pv {m.move1, m.move2}, previousPv(pv) {}
+    RootMove(Pos pos) : pv(1, pos) {}
+    RootMove(Balance2Move m) : pv {m.move1, m.move2} {}
     bool operator==(const Pos &m) const { return pv[0] == m; }
     bool operator==(const Balance2Move &m) const
     {

@@ -560,8 +560,14 @@ void ABSearcher::search(SearchThread &th)
             rm.previousValue = rm.value;
             // Helpers never publish a balance PV. Avoid copying thousands
             // of vectors on every iteration on each SMT sibling.
-            if (mainThread || !options.balanceMode)
-                rm.previousPv = rm.pv;
+            // SearchOutput only consumes a previous line longer than two moves.
+            // Clear stale lines after a short PV, retaining their capacity.
+            if (mainThread || !options.balanceMode) {
+                if (rm.pv.size() > 2)
+                    rm.previousPv = rm.pv;
+                else if (!rm.previousPv.empty())
+                    rm.previousPv.clear();
+            }
         }
 
 #ifdef GB_YBWC_ROOT
