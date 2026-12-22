@@ -354,7 +354,7 @@ const RootMove *ABSearcher::searchMain(SearchThread &th)
         VCT::Limits vctLimits;
         vctLimits.maxDepth  = std::max(2, opts.vctReconDepth);
         vctLimits.maxNodes  = opts.vctReconNodes;
-        vctLimits.foursOnly = opts.vctReconFours;   // 1 = 检查VCF, 0 = 检查VCT
+        vctLimits.foursOnly = opts.vctReconFours;   // 1 = VCF (fours only), 0 = VCT (fours and open threes)
 
         // Never let root reconnaissance consume the turn: under a finite clock cap it
         // to a small slice of the remaining budget and skip it when there is not enough
@@ -542,6 +542,9 @@ void ABSearcher::search(SearchThread &th)
         wideDepth   = std::min<int>(std::max<int>(options.multiPVWideDepth, startDepth), maxDepth);
     }
 
+    // Only the main thread publishes balance results. A partial iteration
+    // may have sorted an optimistic bound ahead of the last verified pair.
+    RootMoves completedBalance;
     for (sd.rootDepth = startDepth; sd.rootDepth <= maxDepth && !th.engine.isTerminating();
          sd.rootDepth = pickNextDepth(th.engine, th.id, sd.rootDepth)) {
         // Sync modifications in database client to database storage
@@ -555,7 +558,10 @@ void ABSearcher::search(SearchThread &th)
         // and all the move values except the (new) PV are set to VALUE_NONE.
         for (RootMove &rm : th.rootMoves) {
             rm.previousValue = rm.value;
-            rm.previousPv    = rm.pv;
+            // Helpers never publish a balance PV. Avoid copying thousands
+            // of vectors on every iteration on each SMT sibling.
+            if (mainThread || !options.balanceMode)
+                rm.previousPv = rm.pv;
         }
 
 #ifdef GB_YBWC_ROOT
@@ -654,6 +660,9 @@ void ABSearcher::search(SearchThread &th)
 
         // If search is complete, update completed depth.
         if (!th.engine.isTerminating()) {
+            if (mainThread && options.balanceMode && sd.multiPv == 1
+                && th.rootMoves.front().value != VALUE_NONE)
+                completedBalance.assign(1, th.rootMoves.front());
             sd.completedDepth = sd.rootDepth;
         }
 
@@ -740,6 +749,17 @@ void ABSearcher::search(SearchThread &th)
     if (!mainThread)
         return;
 
+    if (!completedBalance.empty() && th.engine.isTerminating()) {
+        auto &saved = completedBalance.front();
+        auto it = std::find_if(th.rootMoves.begin(), th.rootMoves.end(), [&](const RootMove &m) {
+            return m.pv[0] == saved.pv[0]
+                   && (options.balanceMode != SearchOptions::BALANCE_TWO || m.pv[1] == saved.pv[1]);
+        });
+        if (it != th.rootMoves.end()) {
+            std::iter_swap(th.rootMoves.begin(), it);
+            th.rootMoves.front() = std::move(saved);
+        }
+    }
     sd.multiPv = requestedMultiPv;
 
     // Save time adjustment information for next search
@@ -769,8 +789,8 @@ int ABSearcher::pickNextDepth(SearchEngine &threads, uint32_t thisId, int lastDe
 
         for (const auto &th : threads) {
             if (th->id != thisId
-                && th->searchDataAs<ABSearchData>()->completedDepth + 1 >= nextDepth)
-                numThreadsAboveNextDepth++;
+                && th->searchDataAs<ABSearchData>()->completedDepth.load(std::memory_order_relaxed) + 1 >= nextDepth)
+                if (++numThreadsAboveNextDepth > threads.size() / 2) break;
         }
 
         // If more than half of all threads are already searching depth above
@@ -876,10 +896,10 @@ void aspirationSearch(Rule rule, Board &board, SearchStack *ss, Value prevValue,
         // the new PV that goes to the front.
         // In case of MultiPV search, the already searched PV lines are preserved.
         // When in balance mode, sort according to negative absolute value.
-        // (Deliberately bias-less here, matching the original behavior.)
         sortRootMoves(thisThread->rootMoves.begin() + searchData->pvIdx,
                       thisThread->rootMoves.end(),
-                      thisThread->options().balanceMode);
+                      thisThread->options().balanceMode,
+                      thisThread->options().balanceBias);
 
         // If search has been stopped, break immediately. Sorting result is safe to use.
         if (thisThread->engine.isTerminating())
@@ -1344,14 +1364,14 @@ Value search(Rule         rule,
             board.move(rule, move);
             Value value = searchWithRule(rule);
             board.undo(rule);
-            assert(value <= 0);
+            assert(value <= thisThread->options().balanceBias);
 
             // Check for a new best value and update alpha, beta
             if (value > bestValue) {
                 bestValue = value;
                 if (value > alpha) {
                     alpha = value;
-                    beta  = -alpha;
+                    beta  = Value(2 * thisThread->options().balanceBias) - alpha;
                     // Break if search window size reaches zero
                     if (alpha >= beta)
                         return bestValue;
@@ -1920,7 +1940,7 @@ Value updateRootMove(Board       &board,
         balance2
              ? thisThread
                   ->rootMoves[thisThread->balance2Moves[Balance2Move {board.getLastMove(), move}]]
-             : *std::find(thisThread->rootMoves.begin(), thisThread->rootMoves.end(), move);
+             : thisThread->rootMoves[thisThread->rootIndex[move]];
 
     // If we are in balance move mode, map the original move value to its negative
     // absolute value, which makes best move and PV selection based on how balanced
@@ -2062,6 +2082,12 @@ Value search(Board &board, SearchStack *ss, Value alpha, Value beta, Depth depth
     Pos     ttMove   = Pos::NONE;
     int     ttDepth  = 0;
     bool    ttHit    = TT.probe(posKey, ttValue, ttEval, ttIsPv, ttBound, ttMove, ttDepth, ss->ply);
+    // Root order changes after every PV. Index only the still eligible suffix.
+    if (RootNode && options.balanceMode != SearchOptions::BALANCE_TWO) {
+        std::fill_n(thisThread->rootIndex, FULL_BOARD_CELL_COUNT, -1);
+        for (size_t i = searchData->pvIdx; i < thisThread->rootMoves.size(); ++i)
+            thisThread->rootIndex[thisThread->rootMoves[i].pv[0]] = int(i);
+    }
     // At the root, seed ttMove with the PV line currently being searched:
     // earlier lines are excluded from this line's move loop, so rootMoves[0]
     // would name a move that is guaranteed to be skipped in MultiPV mode.
@@ -2301,7 +2327,8 @@ moves_loop:
                 Balance2Move b2move {board.getLastMove(), move};
 
                 // Skip balance move pair not listed in Root Move List
-                if (thisThread->balance2Moves.find(b2move) == thisThread->balance2Moves.end()) {
+                const auto pairIt = thisThread->balance2Moves.find(b2move);
+                if (pairIt == thisThread->balance2Moves.end()) {
 #ifdef POLICY_TRAINING
                     if (policyTraceCandidate) {
                         policyTraceCandidate->filter = Tuning::PolicyTraceFilter::RootExcluded;
@@ -2320,9 +2347,7 @@ moves_loop:
                 }
 
                 // Skip moves not in root move list and PV moves that have been already searched
-                if (std::count(thisThread->rootMoves.begin(),
-                               thisThread->rootMoves.begin() + searchData->pvIdx,
-                               b2move)) {
+                if (pairIt->second < searchData->pvIdx) {
 #ifdef POLICY_TRAINING
                     if (policyTraceCandidate) {
                         policyTraceCandidate->filter = Tuning::PolicyTraceFilter::RootExcluded;
@@ -2348,9 +2373,7 @@ moves_loop:
                 moveCount = std::min(moveCount, MAX_MOVES - 1);
             }
             // Skip moves not in root move list and PV moves that have been already searched
-            else if (!std::count(thisThread->rootMoves.begin() + searchData->pvIdx,
-                                 thisThread->rootMoves.end(),
-                                 move)) {
+            else if (thisThread->rootIndex[move] < 0) {
 #ifdef POLICY_TRAINING
                 if (policyTraceCandidate) {
                     policyTraceCandidate->filter      = Tuning::PolicyTraceFilter::RootExcluded;

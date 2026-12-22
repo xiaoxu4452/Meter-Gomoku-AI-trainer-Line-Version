@@ -115,6 +115,9 @@ public:
     /// Root moves
     RootMoves rootMoves;
 
+    /// Eligible root index by position, or -1 for blocked and earlier PV moves.
+    int rootIndex[FULL_BOARD_CELL_COUNT];
+
     /// Balance2 move -> root move index lookup table
     std::unordered_map<Balance2Move, size_t, Balance2Move::Hash> balance2Moves;
 
@@ -122,7 +125,7 @@ public:
     // ----------------------------------------------------
 
     /// Nodes count searched by this thread
-    std::atomic<uint64_t> numNodes;
+    alignas(64) std::atomic<uint64_t> numNodes;
     /// Maximum depth reached by this thread
     int selDepth;
 };

@@ -48,25 +48,26 @@ namespace {
 /// expansion, and root symmetry filtering.
 void generateRootMoves(SearchThread &th)
 {
-    auto addMoveToRootMoves = [&th](Pos m) {
+    // The original candidate mask is identical for every first move.
+    bool originalCandidate[FULL_BOARD_CELL_COUNT] {};
+    if (th.options().balanceMode == Search::SearchOptions::BALANCE_TWO) {
+        FOR_EVERY_CAND_POS(th.board, pos) {
+            originalCandidate[pos] = true;
+        }
+    }
+    auto addMoveToRootMoves = [&th, &originalCandidate](Pos m) {
         // Ignore blocked moves
         if (std::count(th.options().blockMoves.begin(), th.options().blockMoves.end(), m))
             return;
 
         if (th.options().balanceMode == Search::SearchOptions::BALANCE_TWO) {
-            // Use candidates before first move
-            std::unordered_set<Pos> cands;
-            FOR_EVERY_CAND_POS(th.board, pos)
-            {
-                cands.insert(pos);
-            }
             th.board->move(th.options().rule, m);
             // Generate second move for balance2
             MovePicker movePicker2(th.options().rule,
                                    *th.board,
                                    MovePicker::ExtraArgs<MovePicker::ROOT> {});
             while (Pos m2 = movePicker2()) {
-                if (cands.find(m2) != cands.end()) {
+                if (originalCandidate[m2]) {
                     Search::Balance2Move bm {m, m2};
                     th.rootMoves.emplace_back(bm);
                     th.balance2Moves[bm] = th.rootMoves.size() - 1;
