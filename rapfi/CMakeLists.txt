@@ -26,7 +26,8 @@ set(DEFAULT_USE_NEON_DOTPROD      OFF)
 set(DEFAULT_USE_WASM_SIMD         OFF)
 set(DEFAULT_USE_WASM_SIMD_RELAXED OFF)
 
-if(NOT CMAKE_CROSSCOMPILING)
+option(USE_UNIVERSAL "Select a complete engine at startup" OFF)
+if(NOT CMAKE_CROSSCOMPILING AND NOT USE_UNIVERSAL)
     set(CMAKE_REQUIRED_FLAGS "-march=native")
     set(CMAKE_REQUIRED_QUIET TRUE)
 
@@ -120,7 +121,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     message(STATUS "  NEON_DOTPROD:      ${DEFAULT_USE_NEON_DOTPROD}")
     message(STATUS "  WASM_SIMD:         ${DEFAULT_USE_WASM_SIMD}")
     message(STATUS "  WASM_SIMD_RELAXED: ${DEFAULT_USE_WASM_SIMD_RELAXED}")
-else()
+elseif(CMAKE_CROSSCOMPILING AND NOT USE_UNIVERSAL)
     message(STATUS
         "Cross-compiling detected. Please specify the SIMD/ISA capability manually like -DUSE_AVX2=ON.")
 endif()
@@ -141,7 +142,7 @@ option(USE_VNNI "Enable AVX512_VNNI/AVX_VNNI instruction" ${DEFAULT_USE_VNNI})
 option(USE_NEON "Enable NEON instruction" ${DEFAULT_USE_NEON})
 option(USE_NEON_DOTPROD "Enable NEON DotProd instruction" ${DEFAULT_USE_NEON_DOTPROD})
 option(USE_WASM_SIMD "Enable WebAssembly SIMD instruction" ${DEFAULT_USE_WASM_SIMD})
-option(USE_WASM_SIMD_RELAXED "Enable WebAssembly Relaxed SIMD instruction" ${DEFAULT_USE_WASM_SIMD_RELAXED})
+option(USE_WASM_SIMD_RELAXED "Enable WebAssembly Relaxed SIMD integer dot products" ${DEFAULT_USE_WASM_SIMD_RELAXED})
 
 option(USE_ORT_EVALUATOR "Enable ONNX runtime evaluator" OFF)
 option(USE_ORT_GPU_EP "Enable ONNX GPU execution providers" OFF)
@@ -172,11 +173,25 @@ set(CORE_SOURCES
     core/platform.cpp
     core/version.cpp
 
+    database/dbarena.cpp
     database/dbclient.cpp
     database/dbconfig.cpp
+    database/dbkeycodec.cpp
+    database/dbsweep.cpp
     database/dbutils.cpp
     database/dbtypes.cpp
+    database/dbwal.cpp
+    database/dbwriterlock.cpp
+    database/durablefile.cpp
+    database/nativeexchange.cpp
+    database/nativeformat.cpp
+    database/nativemanifest.cpp
+    database/nativerun.cpp
+    database/randomaccessfile.cpp
+    database/rapfidbstorage.cpp
     database/renlib.cpp
+    database/yxdbcompressor.cpp
+    database/yxdbformat.cpp
     database/yxdbstorage.cpp
 
     eval/classicalpolicy.cpp
@@ -255,14 +270,28 @@ set(HEADERS
     core/version.h
 
     database/cache.h
+    database/dbarena.h
     database/dbclient.h
     database/dbconfig.h
+    database/dbkeycodec.h
     database/dbstorage.h
+    database/dbsweep.h
     database/dbtypes.h
     database/dbutils.h
-    database/parallelwalk.h
+    database/dbwal.h
+    database/dbwriterlock.h
+    database/durablefile.h
+    database/nativeexchange.h
+    database/nativeformat.h
+    database/nativemanifest.h
+    database/nativerun.h
+    database/randomaccessfile.h
+    database/rapfidbstorage.h
     database/renlib.h
+    database/yxdbcompressor.h
+    database/yxdbformat.h
     database/yxdbstorage.h
+    database/yxdbwire.h
 
     eval/classicalpolicy.h
     eval/eval.h
@@ -271,6 +300,7 @@ set(HEADERS
     eval/mix9svqnnue.h
     eval/mix10nnue.h
     eval/mixcommon.h
+    eval/mixevaluator.h
     eval/scoretables.h
     eval/simd/activation.h
     eval/simd/isa.h
@@ -287,6 +317,7 @@ set(HEADERS
     game/scopedmove.h
     game/wincheck.h
 
+    tuning/crc32.h
     tuning/dataentry.h
     tuning/dataformat.h
     tuning/dataset.h
@@ -327,10 +358,10 @@ set(HEADERS
     config.h
 )
 
-add_executable(rapfi
-    ${CORE_SOURCES}
-    $<$<NOT:$<BOOL:${NO_COMMAND_MODULES}>>:${MODULE_SOURCES}>
-    ${HEADERS})
+set(engine_sources ${CORE_SOURCES} ${HEADERS})
+add_library(rapfi_options INTERFACE)
+add_executable(rapfi)
+target_link_libraries(rapfi PRIVATE rapfi_options)
 set_target_properties(rapfi PROPERTIES OUTPUT_NAME "pbrain-rapfi")
 
 # external libraries
@@ -338,13 +369,17 @@ add_subdirectory(external/cpptoml)
 add_subdirectory(external/cxxopts)
 add_subdirectory(external/lz4)
 add_subdirectory(external/simde)
-target_link_libraries(rapfi PRIVATE cpptoml cxxopts lz4 simde)
+target_link_libraries(rapfi_options INTERFACE cpptoml cxxopts lz4 simde)
 if(NOT NO_COMMAND_MODULES)
     add_subdirectory(external/flat.hpp)
     add_subdirectory(external/zip)
+    if(ANDROID)
+        target_compile_definitions(zip PRIVATE S_IWRITE=S_IWUSR)
+    endif()
     add_subdirectory(external/libnpy)
     add_subdirectory(external/thread-pool)
-    target_link_libraries(rapfi PRIVATE flat.hpp zip libnpy BS_thread_pool)
+    list(APPEND engine_sources ${MODULE_SOURCES})
+    target_link_libraries(rapfi_options INTERFACE flat.hpp zip libnpy BS_thread_pool)
 endif()
 
 #==========================================================
@@ -381,12 +416,17 @@ if(EMSCRIPTEN)
         "-s STACK_SIZE=2MB "
     )
 
+    if(EMSCRIPTEN_VERSION VERSION_GREATER_EQUAL "6.0.2")
+        # Keep heap views fixed-length for TextDecoder; Wasm memory may still grow.
+        string(CONCAT EMCC_FLAGS ${EMCC_FLAGS} "-s GROWABLE_ARRAYBUFFERS=0 ")
+    endif()
+
     # get the list of files to preload
     file(READ ${NETWORKS_DIR}/wasm_preloads.txt PRELOADS)
     string(REGEX REPLACE "\n" ";" PRELOADS "${PRELOADS}")
     foreach(PRELOAD ${PRELOADS})
         message(STATUS "Preloading: ${NETWORKS_DIR}/${PRELOAD}")
-		string(CONCAT EMCC_FLAGS ${EMCC_FLAGS} "--preload-file \"${NETWORKS_DIR}/${PRELOAD}\" ")
+		string(CONCAT EMCC_FLAGS ${EMCC_FLAGS} "--preload-file \"${NETWORKS_DIR}/${PRELOAD}@/${PRELOAD}\" ")
     endforeach()
 
     set(WASM_OUTPUT_NAME "rapfi")
@@ -457,40 +497,32 @@ endif()
 # Compile flags
 
 if(NOT NO_MULTI_THREADING)
-    target_compile_definitions(rapfi PRIVATE MULTI_THREADING)
+    target_compile_definitions(rapfi_options INTERFACE MULTI_THREADING)
 endif()
 if(NOT NO_COMMAND_MODULES)
-    target_compile_definitions(rapfi PRIVATE COMMAND_MODULES)
+    target_compile_definitions(rapfi_options INTERFACE COMMAND_MODULES)
 endif()
 if(ENABLE_POLICY_TRAINING)
     if(NO_COMMAND_MODULES)
         message(FATAL_ERROR "ENABLE_POLICY_TRAINING requires command modules.")
     endif()
-    target_compile_definitions(rapfi PRIVATE POLICY_TRAINING)
+    target_compile_definitions(rapfi_options INTERFACE POLICY_TRAINING)
 endif()
 if(NO_PREFETCH)
-    target_compile_definitions(rapfi PRIVATE NO_PREFETCH)
+    target_compile_definitions(rapfi_options INTERFACE NO_PREFETCH)
 endif()
-if(USE_SSE)
-    target_compile_definitions(rapfi PRIVATE USE_SSE)
-endif()
-if(USE_AVX2)
-    target_compile_definitions(rapfi PRIVATE USE_AVX2)
-endif()
-if(USE_AVX512)
-    target_compile_definitions(rapfi PRIVATE USE_AVX512)
-endif()
-if(USE_BMI2 OR USE_AVX512)
-    target_compile_definitions(rapfi PRIVATE USE_BMI2)
-endif()
-if(USE_VNNI)
-	target_compile_definitions(rapfi PRIVATE USE_VNNI)
-endif()
-if(USE_NEON OR USE_NEON_DOTPROD)
-    target_compile_definitions(rapfi PRIVATE USE_NEON)
-endif()
-if(USE_NEON_DOTPROD)
-	target_compile_definitions(rapfi PRIVATE USE_NEON_DOTPROD)
+include(cmake/Isa.cmake)
+set(rapfi_isa)
+foreach(feature IN LISTS RAPFI_ISA_OPTIONS)
+    if(USE_${feature})
+        list(APPEND rapfi_isa ${feature})
+    endif()
+endforeach()
+if(USE_UNIVERSAL)
+    include(cmake/Universal.cmake)
+else()
+    target_sources(rapfi PRIVATE ${engine_sources})
+    rapfi_target_isa(rapfi ${rapfi_isa})
 endif()
 
 if(ENABLE_LTO)
@@ -516,43 +548,6 @@ if(MSVC)
     else()
         message(STATUS "Setting up build for MSVC.")
         string(REGEX REPLACE "/O2" "/Ox" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
-    endif()
-
-	if(USE_AVX512)
-        # Fix SSE3, SSSE3, SSE4.1, AVX, AVX2, FMA, AVX512F, AVX512DQ, AVX512BW flags on MSVC
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /D__SSE3__ /D__SSSE3__ /D__SSE4_1__ /D__AVX__ /D__AVX2__ /D__FMA__ /D__AVX512F__ /D__AVX512DQ__ /D__AVX512BW__")
-	    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /arch:AVX512")
-        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-            set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /clang:-mavx512f /clang:-mavx512dq /clang:-mavx512bw")
-            if(USE_VNNI)
-                set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /D__AVX512VNNI__")
-                set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /clang:-mavx512vnni")
-            endif()
-        endif()
-    elseif(USE_AVX2)
-        # Fix SSE3, SSSE3, SSE4.1, AVX, AVX2, FMA flags on MSVC
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /D__SSE3__ /D__SSSE3__ /D__SSE4_1__ /D__AVX__ /D__AVX2__ /D__FMA__")
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /arch:AVX2")
-        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-			set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /clang:-mavx2 /clang:-mfma")
-            if(USE_VNNI)
-                set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /clang:-mavxvnni")
-            endif()
-        endif()
-    elseif(USE_SSE)
-        # Fix SSE3, SSSE3, SSE4.1 flags on MSVC
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /D__SSE3__ /D__SSSE3__ /D__SSE4_1__")
-        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-            set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /clang:-msse /clang:-msse2 /clang:-msse3 /clang:-mssse3 /clang:-msse4 /clang:-msse4.1")
-        endif()
-    endif()
-
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-        if(USE_NEON_DOTPROD)
-            set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /clang:-march=armv8.2-a+dotprod")
-	    elseif(USE_NEON)
-            set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /clang:-march=armv8-a+simd")
-        endif()
     endif()
 
     if(FORCE_ASSERTION)
@@ -581,30 +576,6 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "C
     # e240ab16). Forcing it off makes GCC match Clang without altering the Clang baseline.
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -ffp-contract=off")
 
-	if(USE_AVX512)
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mavx512f -mavx512dq -mavx512bw")
-        if(USE_VNNI)
-            set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mavx512vnni -mavx512vl")
-        endif()
-    elseif(USE_AVX2)
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mavx2 -mfma")
-        if(USE_VNNI)
-            set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mavxvnni")
-        endif()
-    elseif(USE_SSE)
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -msse -msse2 -msse3 -mssse3 -msse4 -msse4.1")
-    endif()
-
-    if(USE_BMI2 OR USE_AVX512)
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -mbmi2")
-    endif()
-
-    if(USE_NEON_DOTPROD)
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=armv8.2-a+dotprod")
-	elseif(USE_NEON)
-        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=armv8-a+simd")
-    endif()
-
     if(FORCE_ASSERTION)
         string(TOUPPER ${CMAKE_BUILD_TYPE} CMAKE_BUILD_TYPE_UPPER)
         string(REPLACE "-DNDEBUG" "" CMAKE_CXX_FLAGS_${CMAKE_BUILD_TYPE_UPPER} ${CMAKE_CXX_FLAGS_${CMAKE_BUILD_TYPE_UPPER}})
@@ -624,8 +595,8 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "C
             target_link_libraries(rapfi PRIVATE -static)
         elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang")
             target_link_libraries(rapfi PRIVATE pthread)
-        else()
-		    target_link_libraries(rapfi PRIVATE pthread atomic)
+        elseif(NOT ANDROID)
+            target_link_libraries(rapfi PRIVATE pthread atomic)
         endif()
     endif()
 endif()

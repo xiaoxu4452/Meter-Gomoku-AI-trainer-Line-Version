@@ -99,14 +99,20 @@ struct ABSearchData : SearchData
     bool             singularRoot;     /// Is there only a single response at root?
     std::atomic<int> completedDepth;   /// Previously completed depth
     std::atomic<int> bestMoveChanges;  /// How many time best move has changed in this search
+#ifdef MULTI_THREADING
+    struct alignas(64) PvNodeCounterBlock
+    {
+        std::atomic<uint64_t> values[8];
+    };
+    std::unique_ptr<PvNodeCounterBlock[]> pvNodeCounters;
+#endif
+
 #ifdef GB_YBWC_ROOT
     uint32_t ybwcTicket = 0;  /// Last root-split ticket served by this thread
 #endif
 
     MainHistory         mainHistory;         /// Heuristic history table
     CounterMoveHistory  counterMoveHistory;  /// Counter move history table
-    ContinuationHistory cont1History;        /// 1-ply continuation history table
-    ContinuationHistory cont2History;        /// 2-ply continuation history table
     CorrectionHistory   corrHistory;         /// Static eval correction history table
 
     ~ABSearchData() = default;
@@ -154,6 +160,9 @@ public:
     bool checkTimeupCondition(const TimeControl &timectl) override;
 
 private:
+    void     preparePvNodeCounters(SearchThread &th);
+    uint64_t pvNodesSearched(const SearchThread &th, const RootMove &move) const;
+
     /// Choose the next search depth by checking completed depth of all other
     /// threads and selecting the next depth with least working threads to
     /// avoid repeated searching.

@@ -4,7 +4,16 @@ License: GNU General Public License v3.0 (see COPYING-GPLv3.txt)
 Source:  https://github.com/dhbloo/rapfi  (branch master)
 Weights: https://github.com/dhbloo/rapfi-networks  (mix9svq + classical)
 
-Modified Rapfi builds for Meter Gomoku 4.64 (Windows x64).
+Modified Rapfi 0.45.2 builds for Meter Gomoku (Windows x64).
+Local product patches on top of upstream 0.45.2: balance protocol, VCT/VCF
+reconnaissance, style switches, deep opening book, hierarchical multi-PV.
+Five CPU variants are shipped; the host picks one at startup by CPUID and then
+runs a real search as a smoke test (a wrong pick would SIGILL at once):
+  RapfiEngine-avx512vnni.exe  AVX512F/DQ/BW/VL + AVX512_VNNI
+  RapfiEngine-avxvnni.exe     AVX2 + AVX-VNNI (VEX; Intel Alder Lake+ / AMD Zen5+)
+  RapfiEngine-avx512.exe      AVX512F/DQ/BW/VL
+  RapfiEngine-avx2.exe        AVX2 + FMA + BMI2
+  RapfiEngine-sse.exe         baseline (any x64)
 Corresponding engine source and build scripts:
-https://github.com/xiaoxu4452/Meter-Gomoku-AI-trainer-Line-Version/tree/4.64
-See tools/build-clangcl.ps1 and engines.json for the five CPU variants.
+https://github.com/xiaoxu4452/Meter-Gomoku-AI-trainer-Line-Version
+See tools/build-clangcl.ps1 and engines.json for the five variants.

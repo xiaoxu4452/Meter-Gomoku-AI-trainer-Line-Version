@@ -19,49 +19,51 @@
 #pragma once
 
 #include "../core/platform.h"
-#include "evaluator.h"
+#include "mixevaluator.h"
 
 #include <filesystem>
-#include <memory>
-#include <vector>
-
-namespace Evaluation::mixnet {
-struct MoveCache;  // defined in mixcommon.h
-}
 
 namespace Evaluation::mix10 {
 
-// Weight layout and the incremental accumulator are implementation details
-// (see mix10nnue.cpp); only the Evaluator plugin surface is public.
+inline constexpr int DefaultConvDim  = 32;
+inline constexpr int DefaultValueDim = 64;
+
+template <int FeatureDim, bool VQ, int ConvDim = DefaultConvDim, int ValueDim = DefaultValueDim>
 struct Weight;
+template <int FeatureDim, int ConvDim = DefaultConvDim, int ValueDim = DefaultValueDim>
 class Accumulator;
 
-class Evaluator : public Evaluation::Evaluator
+template <int FeatureDim, bool VQ, int ConvDim = DefaultConvDim, int ValueDim = DefaultValueDim>
+class TypedEvaluator
+    : public mixnet::GroupedEvaluator<TypedEvaluator<FeatureDim, VQ, ConvDim, ValueDim>,
+                                      Weight<FeatureDim, VQ, ConvDim, ValueDim>,
+                                      Accumulator<FeatureDim, ConvDim, ValueDim>>
 {
+    using Base = mixnet::GroupedEvaluator<TypedEvaluator,
+                                          Weight<FeatureDim, VQ, ConvDim, ValueDim>,
+                                          Accumulator<FeatureDim, ConvDim, ValueDim>>;
+
 public:
-    Evaluator(int                   boardSize,
-              Rule                  rule,
-              Numa::NumaNodeId      numaNodeId,
-              std::filesystem::path blackWeightPath,
-              std::filesystem::path whiteWeightPath);
-    ~Evaluator();
+    TypedEvaluator(int                          boardSize,
+                   Rule                         rule,
+                   Numa::NumaNodeId             numaId,
+                   const std::filesystem::path &black,
+                   const std::filesystem::path &white);
+    ~TypedEvaluator() override;
 
-    void initEmptyBoard();
-    void beforeMove(const Board &board, Pos pos);
-    void afterUndo(const Board &board, Pos pos);
+    int getNumPolicyAccLevel() const override { return 2; }
 
-    ValueType evaluateValue(const Board &board, AccLevel level);
-    void      evaluatePolicy(const Board &board, PolicyBuffer &policyBuffer, AccLevel level);
-
-private:
-    /// Apply all queued board changes, syncing the accumulator with the board state.
-    void flushMoveCache(Color side);
-    /// Record new board action, but not update accumulator instantly.
-    void addCache(Color side, int x, int y, bool isUndo);
-
-    Weight /* non-owning ptr */ *weight[2];
-    std::unique_ptr<Accumulator> accumulator[2];
-    std::vector<mixnet::MoveCache> moveCache[2];
+    ValueType evaluateValue(const Board &board, AccLevel level) override;
+    void evaluatePolicy(const Board &board, PolicyBuffer &policyBuffer, AccLevel level) override;
 };
+
+using Evaluator = TypedEvaluator<64, false>;
+
+std::unique_ptr<Evaluation::Evaluator> makeEvaluator(int                          boardSize,
+                                                     Rule                         rule,
+                                                     Numa::NumaNodeId             numaId,
+                                                     const std::filesystem::path &black,
+                                                     const std::filesystem::path &white,
+                                                     bool                         vq);
 
 }  // namespace Evaluation::mix10

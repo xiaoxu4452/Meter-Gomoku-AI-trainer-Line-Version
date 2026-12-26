@@ -19,49 +19,45 @@
 #pragma once
 
 #include "../core/platform.h"
-#include "evaluator.h"
+#include "mixevaluator.h"
 
 #include <filesystem>
 #include <memory>
-#include <vector>
-
-namespace Evaluation::mixnet {
-struct MoveCache;  // defined in mixcommon.h
-}
 
 namespace Evaluation::mix9svq {
 
 // Weight layout and the incremental accumulator are implementation details
 // (see mix9svqnnue.cpp); only the Evaluator plugin surface is public.
+struct VQMapping;
+template <class Mapping>
 struct Weight;
 class Accumulator;
 
-class Evaluator : public Evaluation::Evaluator
+template <class Mapping>
+class MixEvaluator
+    : public mixnet::GroupedEvaluator<MixEvaluator<Mapping>, Weight<Mapping>, Accumulator>
 {
+    using Base = mixnet::GroupedEvaluator<MixEvaluator<Mapping>, Weight<Mapping>, Accumulator>;
+
 public:
-    Evaluator(int                   boardSize,
-              Rule                  rule,
-              Numa::NumaNodeId      numaNodeId,
-              std::filesystem::path blackWeightPath,
-              std::filesystem::path whiteWeightPath);
-    ~Evaluator();
+    MixEvaluator(int                          boardSize,
+                 Rule                         rule,
+                 Numa::NumaNodeId             numaNodeId,
+                 const std::filesystem::path &blackWeightPath,
+                 const std::filesystem::path &whiteWeightPath);
+    ~MixEvaluator() override;
 
-    void initEmptyBoard();
-    void beforeMove(const Board &board, Pos pos);
-    void afterUndo(const Board &board, Pos pos);
-
-    ValueType evaluateValue(const Board &board, AccLevel level);
-    void      evaluatePolicy(const Board &board, PolicyBuffer &policyBuffer, AccLevel level);
-
-private:
-    /// Apply all queued board changes, syncing the accumulator with the board state.
-    void flushMoveCache(Color side);
-    /// Record new board action, but not update accumulator instantly.
-    void addCache(Color side, int x, int y, bool isUndo);
-
-    Weight /* non-owning ptr */ *weight[2];
-    std::unique_ptr<Accumulator> accumulator[2];
-    std::vector<mixnet::MoveCache> moveCache[2];
+    ValueType evaluateValue(const Board &board, AccLevel level) override;
+    void      evaluatePolicy(const Board &board, PolicyBuffer &policyBuffer, AccLevel level) override;
 };
+
+extern template class MixEvaluator<VQMapping>;
+using Evaluator = MixEvaluator<VQMapping>;
+
+std::unique_ptr<Evaluation::Evaluator> makeDenseEvaluator(int                          boardSize,
+                                                          Rule                         rule,
+                                                          Numa::NumaNodeId             numaId,
+                                                          const std::filesystem::path &black,
+                                                          const std::filesystem::path &white);
 
 }  // namespace Evaluation::mix9svq

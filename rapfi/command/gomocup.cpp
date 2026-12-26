@@ -122,6 +122,8 @@ void think(Board                             &board,
     options.swapable             = swapable;
     options.disableOpeningQuery  = disableOpeningQuery;
     options.multiPVHierarchical  = hierarchicalMultiPV;
+    if (balanceMode == Search::SearchOptions::BALANCE_NONE)
+        options.balanceBias = 0;
 
     // If threads are pondering, stop them now and wait for them to finish.
     // This must precede the config reload below: loadConfig quiesces the
@@ -430,10 +432,12 @@ void getOption()
     }
     else if (token == "USEDATABASE") {
         std::cin >> val;
-        if (val == 1)
-            Search::Engine.setupDatabase(Database::createDBStorage(Database::DatabaseCfg));
-        else
+        if (val != 1)
             Search::Engine.setupDatabase(nullptr);
+        else if (!Search::Engine.dbStorage()) {
+            if (auto storage = Database::createDBStorage(Database::DatabaseCfg))
+                Search::Engine.setupDatabase(std::move(storage));
+        }
     }
     /////////////////////////////////////////////////
     // Other Extension
@@ -554,17 +558,18 @@ void setDatabase()
 {
     auto databasePath = readPathFromInput();
     if (!databasePath.empty() && !Database::DatabaseCfg.type.empty()) {
-        Database::DatabaseCfg.url     = databasePath.u8string();
-        auto newDatabaseStorage = Database::createDBStorage(Database::DatabaseCfg);
-        if (newDatabaseStorage)
+        auto url = databasePath.u8string();
+        if (auto newDatabaseStorage = Database::createDBStorage(Database::DatabaseCfg, url)) {
             Search::Engine.setupDatabase(std::move(newDatabaseStorage));
+            Database::DatabaseCfg.url = std::move(url);
+        }
     }
 }
 
-void restart()
+void restart(bool clearMemory)
 {
     board->newGame(options.rule);
-    Search::Engine.clear(false);
+    Search::Engine.clear(clearMemory);
     std::cout << "OK" << std::endl;
 }
 
@@ -577,12 +582,14 @@ void start()
         return;
     }
 
-    if (!board || boardSize != board->size()) {
+    // Position keys do not encode the board size.
+    const bool sizeChanged = board && boardSize != board->size();
+    if (!board || sizeChanged) {
         auto candidateRange = candRange.value_or(Config::GeneralCfg.defaultCandidateRange);
         board               = std::make_unique<Board>(boardSize, candidateRange);
     }
 
-    restart();
+    restart(sizeChanged);
 }
 
 void rectStart()
@@ -769,15 +776,13 @@ void getBlock(bool remove = false)
             continue;
         }
 
-        bool alreadyInList = std::count(options.blockMoves.begin(), options.blockMoves.end(), pos);
-        if (!remove) {
-            if (!alreadyInList)
-                options.blockMoves.push_back(pos);
+        auto &blockMoves = options.blockMoves;
+        if (remove) {
+            blockMoves.erase(std::remove(blockMoves.begin(), blockMoves.end(), pos),
+                             blockMoves.end());
         }
-        else if (alreadyInList) {
-            options.blockMoves.erase(
-                std::remove(options.blockMoves.begin(), options.blockMoves.end(), pos),
-                options.blockMoves.end());
+        else if (std::find(blockMoves.begin(), blockMoves.end(), pos) == blockMoves.end()) {
+            blockMoves.push_back(pos);
         }
     }
 }
@@ -806,11 +811,35 @@ void showForbid()
 
 void balance(Search::SearchOptions::BalanceMode mode)
 {
-    std::cin >> options.balanceBias;
+    std::string line, target, extra;
+    std::getline(std::cin, line);
+    std::istringstream input(line);
+    if (!(input >> target) || input >> extra) {
+        ERRORL("Balance target must be an integer between " << VALUE_EVAL_MIN << " and "
+                                                            << VALUE_EVAL_MAX << '.');
+        return;
+    }
+
+    size_t digit = target[0] == '+' || target[0] == '-' ? 1 : 0;
+    int    bias  = 0;
+    bool   valid = digit < target.size();
+    for (; valid && digit < target.size(); digit++) {
+        char ch = target[digit];
+        if (ch < '0' || ch > '9' || bias > (VALUE_EVAL_MAX - (ch - '0')) / 10)
+            valid = false;
+        else
+            bias = bias * 10 + (ch - '0');
+    }
+    if (!valid) {
+        ERRORL("Balance target must be an integer between " << VALUE_EVAL_MIN << " and "
+                                                            << VALUE_EVAL_MAX << '.');
+        return;
+    }
+    if (target[0] == '-')
+        bias = -bias;
 
     // Revert bias for balance two mode
-    if (mode == Search::SearchOptions::BALANCE_TWO)
-        options.balanceBias = -options.balanceBias;
+    options.balanceBias = mode == Search::SearchOptions::BALANCE_TWO ? -bias : bias;
 
     if (board->ply() == 0)
         Opening::expandCandidateHalfBoard(*board);
@@ -910,11 +939,8 @@ void swap2board()
 
 void traceBoard()
 {
-    Search::Engine.waitForIdle();
-    Search::Engine.ctx.options = options;
-    Search::Engine.main()->setBoardAndEvaluator(*board);
-
-    std::string traceInfo  = Search::Engine.main()->board->trace(options.rule);
+    Board      &position   = Search::Engine.prepareTraceBoard(*board, options);
+    std::string traceInfo  = position.trace(options.rule);
     auto        traceLines = split(traceInfo, "\n");
     for (const auto &line : traceLines) {
         MESSAGEL(line);
@@ -923,10 +949,7 @@ void traceBoard()
 
 void traceSearch()
 {
-    Search::Engine.waitForIdle();
-    Search::Engine.ctx.options = options;
-    Search::Engine.main()->setBoardAndEvaluator(*board);
-    Board &board = *Search::Engine.main()->board;
+    Board &board = Search::Engine.prepareTraceBoard(*GomocupProtocol::board, options);
 
     // Legal moves
     Search::MovePicker movePicker(options.rule,
@@ -1082,7 +1105,7 @@ bool runProtocol()
     else if (cmd == "LOADMODEL")           loadModel();
     else if (cmd == "EXPORTMODEL")         exportModel();
     else if (cmd == "BENCH")               benchmark();
-    else if (cmd == "RESTART")             CheckBoardOK(restart);
+    else if (cmd == "RESTART")             CheckBoardOK([] { restart(false); });
     else if (cmd == "TAKEBACK")            CheckBoardOK(takeBack);
     else if (cmd == "BEGIN")               CheckBoardOK(begin);
     else if (cmd == "TURN")                CheckBoardOK(turn);
@@ -1105,10 +1128,12 @@ bool runProtocol()
     else if (cmd == "YXEDITLABELDATABASE") CheckBoardOK([] { auto ctx = dbCommandContext(); editDatabaseBoardLabel(ctx); });
     else if (cmd == "YXDELETEDATABASEONE") CheckBoardOK([] { auto ctx = dbCommandContext(); deleteDatabaseOne(ctx, true); });
     else if (cmd == "YXDELETEDATABASEALL") CheckBoardOK([] { auto ctx = dbCommandContext(); deleteDatabaseAll(ctx, true); });
+    else if (cmd == "YXDELETEDATABASEALLPASS") CheckBoardOK([] { auto ctx = dbCommandContext(); deleteDatabaseAll(ctx, true, Database::BranchScope::IncludePass); });
     else if (cmd == "YXSEARCHDEFEND")      CheckBoardOK(searchDefend);
     else if (cmd == "YXVCT")               CheckBoardOK([] { searchVct(false); });
     else if (cmd == "YXVCF")               CheckBoardOK([] { searchVct(true); });
     else if (cmd == "YXDBSPLIT")           CheckBoardOK([] { auto ctx = dbCommandContext(); splitDatabase(ctx); });
+    else if (cmd == "YXDBSPLITPASS")       CheckBoardOK([] { auto ctx = dbCommandContext(); splitDatabase(ctx, Database::BranchScope::IncludePass); });
     else if (cmd == "YXDBMERGE")           CheckBoardOK([] { auto ctx = dbCommandContext(); mergeDatabase(ctx); });
     else if (cmd == "SWAP2BOARD")          CheckBoardOK(swap2board);
     else if (cmd == "TRACEBOARD")          CheckBoardOK(traceBoard);

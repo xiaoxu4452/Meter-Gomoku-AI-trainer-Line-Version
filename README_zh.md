@@ -12,7 +12,7 @@
 
 > 📄 **可打印的双语说明手册（PDF）：** [docs/Meter-Gomoku-Manual.pdf](docs/Meter-Gomoku-Manual.pdf)
 
-引擎：**Rapfi 0.44.1**（发货 mix9 NNUE，源码含 mix10）· 版本号以 Releases 页的最新发布为准
+引擎：**Rapfi 0.45.2**（发货 mix9 NNUE，源码含 mix10）· 版本号以 Releases 页的最新发布为准
 
 ---
 
@@ -419,9 +419,9 @@
 
 ---
 
-## 9. 引擎：Rapfi 0.44.1
+## 9. 引擎：Rapfi 0.45.2
 
-内置引擎为 **Rapfi 0.44.1**，用 clang + LTO 编译为四种指令集变体。源码同时带 mix9 与更新的 **mix10** NNUE 架构；发货权重是 **mix9svq** 网络（`model260809.bin`），权重选择器还可切到 classical 评估换取速度。
+内置引擎为 **Rapfi 0.45.2** + Meter 补丁，用 clang + LTO 编译为五种指令集变体（SSE、AVX2、AVX-VNNI、AVX512、AVX512-VNNI）。源码同时带 mix9 与更新的 **mix10** NNUE 架构；发货权重是 **mix9svq** 网络（`model260809.bin`），权重选择器还可切到 classical 评估换取速度。
 
 | 方面 | 说明 |
 |---|---|

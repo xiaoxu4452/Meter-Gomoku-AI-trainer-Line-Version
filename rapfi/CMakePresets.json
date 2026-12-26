@@ -254,6 +254,14 @@
       }
     },
     {
+      "name": "x64-clang-Universal",
+      "inherits": ["base-x64-clang"],
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "USE_UNIVERSAL": "ON"
+      }
+    },
+    {
       "name": "x64-clang-Native",
       "inherits": [
         "base-x64-clang"
@@ -429,6 +437,14 @@
       }
     },
     {
+      "name": "arm64-clang-Universal",
+      "inherits": ["base-arm64-clang"],
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "USE_UNIVERSAL": "ON"
+      }
+    },
+    {
       "name": "arm64-clang-Native-Debug",
       "inherits": [
         "base-arm64-clang"
@@ -573,6 +589,10 @@
       "configurePreset": "x64-clang-Native-RelWithDebInfo"
     },
     {
+      "name": "x64-clang-Universal",
+      "configurePreset": "x64-clang-Universal"
+    },
+    {
       "name": "x64-clang-Native",
       "configurePreset": "x64-clang-Native"
     },
@@ -636,6 +656,10 @@
       "name": "arm64-msvc-NEON-DOTPROD",
       "configurePreset": "arm64-msvc-NEON-DOTPROD",
       "configuration": "Release"
+    },
+    {
+      "name": "arm64-clang-Universal",
+      "configurePreset": "arm64-clang-Universal"
     },
     {
       "name": "arm64-clang-Native-Debug",

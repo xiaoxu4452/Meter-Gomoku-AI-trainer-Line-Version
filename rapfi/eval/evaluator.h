@@ -68,9 +68,7 @@ private:
 /// AccLevel represents the accuracy level of the model's evaluation.
 /// Lower level means higher accuracy and slower evaluation speed,
 /// while higher level means lower accuracy and faster evaluation speed.
-/// Note: intentional scaffolding for future accuracy levels -- no evaluator
-/// consumes the level yet (mix10's small/large heads are the natural first
-/// consumer), so all implementations currently ignore it. Not dead code.
+/// Evaluators with a single head use it at every level.
 enum AccLevel {
     ACC_LEVEL_BEST = 0,
     ACC_LEVEL_HIGH = 1,
@@ -95,12 +93,27 @@ public:
     PolicyType  operator()(int x, int y) const { return policy[boardWidth * y + x]; }
     PolicyType &operator()(int index) { return policy[index]; }
     PolicyType  operator()(int index) const { return policy[index]; }
-    void  setComputeFlag(Pos pos, bool enabled = true) { computeFlag[posToIndex(pos)] = enabled; }
+    void setComputeFlag(Pos pos, bool enabled = true)
+    {
+        if (pos == Pos::PASS) {
+            computePass = enabled;
+            return;
+        }
+        assert(posToIndex(pos) < bufferSize);
+        auto &row = computeRows[pos.y()];
+        auto  bit = uint32_t(1) << pos.x();
+        row       = enabled ? row | bit : row & ~bit;
+    }
     void  setComputeFlagForAllCell(const Board &board, bool enabled = true);
     void  setComputeFlagForAllEmptyCell(const Board &board, bool enabled = true);
     void  setComputeFlagForAllCandidateCell(const Board &board, bool enabled = true);
-    bool  getComputeFlag(int x, int y) const { return computeFlag[boardWidth * y + x]; }
-    bool  getComputeFlag(int index) const { return computeFlag[index]; }
+    uint32_t computeRow(int y) const { return computeRows[y]; }
+    bool getComputeFlag(int x, int y) const { return (computeRow(y) >> x) & 1; }
+    bool getComputeFlag(int index) const
+    {
+        return index == MAX_MOVES - 1 ? computePass
+                                     : getComputeFlag(index % boardWidth, index / boardWidth);
+    }
     void  setScoreBias(Score bias) { scoreBias = bias; }
     Score score(Pos pos) const { return Score((*this)[pos] * ScoreScale) + scoreBias; }
 
@@ -123,7 +136,8 @@ private:
     int        boardWidth;
     int        bufferSize;
     Score      scoreBias;
-    bool       computeFlag[MAX_MOVES];
+    uint32_t   computeRows[MAX_BOARD_SIZE] {};
+    bool       computePass = false;
     PolicyType policy[MAX_MOVES];
 };
 
@@ -159,6 +173,8 @@ public:
     /// This is implemented as initEmptyBoard() as well as a sequence of beforeMove()
     /// and afterMove() by default.
     virtual void syncWithBoard(const Board &board);
+    /// Optionally synchronize from a worker's previous root. On failure the caller fully syncs.
+    virtual bool tryContinueRoot(const Board &previous, const Board &next) { return false; }
 
     /// Evaluates value for current side to move with the specified level of accuracy.
     virtual ValueType evaluateValue(const Board &board, AccLevel level = ACC_LEVEL_BEST) = 0;

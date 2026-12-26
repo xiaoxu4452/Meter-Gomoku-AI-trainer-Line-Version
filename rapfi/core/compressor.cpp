@@ -66,6 +66,7 @@ class Compressor::CompressorData
     };
 
     Type                               type        = Type::NO_COMPRESS;
+    int                                lz4Level    = 3;
     std::ostream                      *ostreamSink = nullptr;
     std::istream                      *istreamSink = nullptr;
     std::vector<CStream<std::ostream>> openedOutputStreams;
@@ -76,9 +77,11 @@ class Compressor::CompressorData
 #endif
 };
 
-Compressor::Compressor(std::ostream &ostream, Type type) : data(new CompressorData)
+Compressor::Compressor(std::ostream &ostream, Type type, int lz4CompressionLevel)
+    : data(new CompressorData)
 {
     data->type        = type;
+    data->lz4Level    = lz4CompressionLevel;
     data->ostreamSink = &ostream;
 
 #ifdef WITH_ZIP
@@ -136,19 +139,20 @@ std::ostream *Compressor::openOutputStream(std::string entryName)
     }
 
     switch (data->type) {
+    case Type::LZ4_CHECKED:
     case Type::LZ4_DEFAULT: {
         assert(entryName == "");
-        static const LZ4F_preferences_t LZ4Perf = {{LZ4F_default,
-                                                    LZ4F_blockLinked,
-                                                    LZ4F_contentChecksumEnabled,
-                                                    LZ4F_frame,
-                                                    0ULL,
-                                                    0U,
-                                                    LZ4F_noBlockChecksum},
-                                                   3,
-                                                   0u,
-                                                   0u,
-                                                   {0u, 0u, 0u}};
+        const LZ4F_preferences_t LZ4Perf = {{LZ4F_default,
+                                             LZ4F_blockLinked,
+                                             LZ4F_contentChecksumEnabled,
+                                             LZ4F_frame,
+                                             0ULL,
+                                             0U,
+                                             LZ4F_noBlockChecksum},
+                                            data->lz4Level,
+                                            0u,
+                                            0u,
+                                            {0u, 0u, 0u}};
         data->openedOutputStreams.emplace_back(
             std::make_unique<lz4_stream::ostream>(*data->ostreamSink, LZ4Perf),
             entryName);
@@ -186,10 +190,12 @@ std::istream *Compressor::openInputStream(std::string entryName)
     }
 
     switch (data->type) {
+    case Type::LZ4_CHECKED:
     case Type::LZ4_DEFAULT: {
         assert(entryName == "");
         data->openedInputStreams.emplace_back(
-            std::make_unique<lz4_stream::istream>(*data->istreamSink),
+            std::make_unique<lz4_stream::istream>(*data->istreamSink,
+                                                  data->type == Type::LZ4_CHECKED),
             entryName);
     } break;
     case Type::ZIP_DEFAULT:

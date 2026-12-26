@@ -24,7 +24,8 @@
 #include "../core/platform.h"
 #include "../core/types.h"
 #include "../core/utils.h"
-#include "evaluator.h"
+#include "../game/board.h"
+#include "mixevaluator.h"
 #include "simdops.h"
 #include "weightloader.h"
 
@@ -78,42 +79,32 @@ struct FCWeight
     int32_t bias[OutSize];
 };
 
-/// Reads sign-extended Bits-wide integers from a stream of packed little-endian
-/// uint64 words, as produced by the mix weight-file mapping compressor.
-template <int Bits>
-struct PackedSignedIntStream
+/// Each mapping row contains whole 64-bit packing words. Small batches keep reads
+/// within this table, including its final partial batch.
+template <size_t Rows, size_t Columns>
+void readPackedMapping(std::istream &in, int16_t (&table)[Rows][Columns])
 {
-    static_assert(0 < Bits && Bits <= 16);
+    static_assert(Columns % 32 == 0);
+    constexpr size_t BatchRows = 64;
+    uint8_t          packed[BatchRows][Columns * 10 / 8];
+    auto signExtend10 = [](int value) { return static_cast<int16_t>((value ^ 512) - 512); };
 
-    uint64_t buffer   = 0;
-    int      bitsLeft = 0;
-
-    int16_t next(std::istream &in)
-    {
-        constexpr uint64_t Mask    = (1 << Bits) - 1;
-        constexpr uint16_t SignBit = 1 << (Bits - 1);
-        constexpr uint16_t SignExt = static_cast<uint16_t>(~Mask);
-
-        if (bitsLeft < Bits) {
-            uint64_t next64;
-            in.read(reinterpret_cast<char *>(&next64), sizeof(next64));
-
-            buffer |= next64 << bitsLeft;
-            uint16_t masked = static_cast<uint16_t>(buffer & Mask);
-
-            buffer   = next64 >> (Bits - bitsLeft);
-            bitsLeft = 64 - (Bits - bitsLeft);
-            return static_cast<int16_t>(((masked & SignBit) ? SignExt : 0) | masked);
-        }
-        else {
-            uint16_t masked = static_cast<uint16_t>(buffer & Mask);
-
-            buffer >>= Bits;
-            bitsLeft -= Bits;
-            return static_cast<int16_t>(((masked & SignBit) ? SignExt : 0) | masked);
+    for (size_t first = 0; first < Rows; first += BatchRows) {
+        const size_t count = std::min(BatchRows, Rows - first);
+        if (!in.read(reinterpret_cast<char *>(&packed), count * sizeof(packed[0])))
+            return;
+        for (size_t row = 0; row < count; ++row) {
+            for (size_t col = 0; col < Columns; col += 4) {
+                const uint8_t *p = packed[row] + col / 4 * 5;
+                int16_t       *v = table[first + row] + col;
+                v[0] = signExtend10(p[0] | ((p[1] & 3) << 8));
+                v[1] = signExtend10((p[1] >> 2) | ((p[2] & 15) << 6));
+                v[2] = signExtend10((p[2] >> 4) | ((p[3] & 63) << 4));
+                v[3] = signExtend10((p[3] >> 6) | (p[4] << 2));
+            }
         }
     }
-};
+}
 
 // SIMD shorthands shared by the mix implementations, fixed to the native instruction
 // set and alignment this binary is compiled for.
@@ -132,6 +123,14 @@ using I16Op   = simd::detail::VecOp<int16_t, IT>;
 using I32Op   = simd::detail::VecOp<int32_t, IT>;
 using F32Op   = simd::detail::VecOp<float, IT>;
 
+// Half-open bounds in the padded convolution map. A valid box starts at x >= 1.
+struct OutputBox
+{
+    int8_t x0, y0, x1, y1;
+};
+
+enum class PoolMode { Single, First, Second };
+
 /// Version-stacked incremental accumulator state shared by all mix networks.
 ///
 /// Features are never updated in place. Instead, move() appends the changed rows to
@@ -143,7 +142,7 @@ using F32Op   = simd::detail::VecOp<float, IT>;
 /// versionChangeNumTable[v] records how many inner/outer rows are in use after
 /// reaching version v, i.e. where a move() from version v starts appending.
 /// undo() is then just a version decrement.
-template <typename ValueSumT, int FeatureDim, int FeatDWConvDim>
+template <typename Model, typename ValueSumT, int FeatureDim, int FeatDWConvDim>
 struct MixAccumulatorState
 {
     struct ChangeNum
@@ -167,6 +166,16 @@ struct MixAccumulatorState
     int    outerBoardSize;  // (boardSize + 2)
     int    currentVersion;
     int8_t groupIndex[32];  // row/column -> 3x3 value group index
+    int8_t groupEnd[3];     // exclusive padded coordinate at the end of each group
+
+    using ValueBatch = Batch<FeatureDim, int32_t>;
+    using GroupDelta = I32Op::R[ValueSumT::NGroup][ValueSumT::NGroup][ValueBatch::NumBatch];
+    static constexpr int ConvSumBatches = Batch<FeatDWConvDim, int32_t>::NumBatch;
+    OutputBox            deferred[MAX_BOARD_SIZE * MAX_BOARD_SIZE + 1] {};
+    bool                 siblingUsed[MAX_BOARD_SIZE * MAX_BOARD_SIZE + 1] {};
+
+    // Each model traverses convolution outputs in its own order.
+    Model &model() { return static_cast<Model &>(*this); }
 
     explicit MixAccumulatorState(int boardSize)
         : boardSize(boardSize)
@@ -178,7 +187,8 @@ struct MixAccumulatorState
         int nInnerChanges = MaxInnerChanges[boardSize];
         int nOuterChanges = MaxOuterChanges[boardSize];
 
-        valueSumTable          = MemAlloc::alignedArrayAlloc<ValueSumT, Alignment>(nCells + 1);
+        constexpr size_t ValueSumAlignment = std::max<size_t>(Alignment, alignof(ValueSumT));
+        valueSumTable = MemAlloc::alignedArrayAlloc<ValueSumT, ValueSumAlignment>(nCells + 1);
         versionChangeNumTable  = new ChangeNum[nCells + 1];
         versionInnerIndexTable = new uint16_t[(nCells + 1) * nCells];
         versionOuterIndexTable = new uint16_t[(nCells + 2) * outerBoardSize * outerBoardSize];
@@ -192,6 +202,9 @@ struct MixAccumulatorState
         std::fill_n(groupIndex, arraySize(groupIndex), 0);
         int size1 = (boardSize / 3) + (boardSize % 3 == 2);
         int size2 = (boardSize / 3) * 2 + (boardSize % 3 > 0);
+        groupEnd[0] = size1 + 1;
+        groupEnd[1] = size2 + 1;
+        groupEnd[2] = boardSize + 1;
         for (int i = 0; i < boardSize; i++)
             groupIndex[i] += (i >= size1) + (i >= size2);
         // Setup version change num of the first layer (version 0)
@@ -222,8 +235,308 @@ struct MixAccumulatorState
     MixAccumulatorState(const MixAccumulatorState &)            = delete;
     MixAccumulatorState &operator=(const MixAccumulatorState &) = delete;
 
+    /// Only the played cell changes its horizontal line by a center-trit increment.
+    /// Reading consecutive versions here leaves move() and undo() untouched.
+    bool matchesStone(int ply, Pos pos, Color color) const
+    {
+        const int cells = boardSize * boardSize;
+        const int index = ply * cells + pos.y() * boardSize + pos.x();
+        const auto before = indexTable[versionInnerIndexTable[index]][0];
+        const auto after  = indexTable[versionInnerIndexTable[index + cells]][0];
+        return after == before + (color + 1) * Power3[5];
+    }
+
+    /// The last evaluated leaf can differ from the worker board. Walk the queued undos
+    /// against the materialized path, then check the retained prefix and pending forwards.
+    bool
+    matchesRoot(Color side, const std::vector<MoveCache> &queue, const std::vector<Pos> &root) const
+    {
+        int  depth = currentVersion;
+        auto it    = queue.begin();
+        for (; it != queue.end() && it->oldColor != EMPTY; ++it) {
+            if (depth <= 0)
+                return false;
+            if (!matchesStone(--depth, Pos(it->x, it->y), Color(it->oldColor ^ side)))
+                return false;
+        }
+        if (depth < 0 || depth + (queue.end() - it) != int(root.size()))
+            return false;
+        for (int ply = 0; ply < depth; ++ply)
+            if (!matchesStone(ply, root[ply], Color((ply & 1) ^ side)))
+                return false;
+        for (; it != queue.end(); ++it, ++depth)
+            if (it->oldColor != EMPTY || it->newColor != (depth & 1)
+                || Pos(it->x, it->y) != root[depth])
+                return false;
+        return true;
+    }
+
     /// Reverts the accumulator to the state before the last move().
     void undo() { currentVersion--; }
+
+    struct MoveMaps
+    {
+        uint16_t *inner, *outer;  // Index tables for the next ply.
+        OutputBox box;
+        ChangeNum start;
+        uint16_t  outerEnd;
+    };
+
+    using Kernel = int16_t[9][FeatDWConvDim];
+
+    template <class Index>
+    FORCE_INLINE void
+    scatter(const Kernel &kernel, const I16Op::R *before, const I16Op::R *after, Index index)
+    {
+        using ConvB = Batch<FeatDWConvDim, int16_t>;
+        for (int dy = 0; dy < 3; ++dy) {
+            for (int dx = 0; dx < 3; ++dx) {
+                const auto *weights = kernel[8 - dy * 3 - dx];
+                auto       *out     = mapConv[index(dy, dx)].data();
+                for (int b = 0; b < ConvB::NumBatch; ++b) {
+                    const int  offset = b * ConvB::RegWidth;
+                    const auto w      = I16LS::load(weights + offset);
+                    // Round the two products independently before subtracting.
+                    const auto change =
+                        I16Op::sub(I16Op::mulhi(w, after[b]), I16Op::mulhi(w, before[b]));
+                    I16LS::store(out + offset, I16Op::add(I16LS::load(out + offset), change));
+                }
+            }
+        }
+    }
+
+    FORCE_INLINE void accumulatePoint(const Kernel   &kernel,
+                                      const MoveMaps &maps,
+                                      int             x,
+                                      int             y,
+                                      I16Op::R       *before,
+                                      I16Op::R       *after,
+                                      GroupDelta     &groups)
+    {
+        using FeatB = Batch<FeatureDim, int16_t>;
+        using ConvB = Batch<FeatDWConvDim, int16_t>;
+        for (int b = 0; b < ConvB::NumBatch; ++b) {
+            before[b] = I16Op::slli<2>(before[b]);
+            after[b]  = I16Op::slli<2>(after[b]);
+        }
+
+        if (x > 0 && x < boardSize - 1 && y > 0 && y < boardSize - 1) {
+            // Each interior tap is a fixed stride from the first output in the rectangle.
+            const int width = maps.box.x1 - maps.box.x0;
+            const int first = maps.start.outer + (y - maps.box.y0) * width + (x - maps.box.x0);
+            scatter(kernel, before, after, [&](int dy, int dx) { return first + dy * width + dx; });
+        }
+        else {
+            const auto *indices = maps.outer + y * outerBoardSize + x;
+            scatter(kernel, before, after, [&](int dy, int dx) {
+                return indices[dy * outerBoardSize + dx];
+            });
+        }
+
+        // The remaining channels bypass the convolution and feed their group directly.
+        auto &group = groups[groupIndex[y]][groupIndex[x]];
+        for (int b = ConvB::NumBatch; b < FeatB::NumBatch; ++b) {
+            const auto delta    = I16Op::sub(after[b], before[b]);
+            const auto [lo, hi] = Convert<int16_t, int32_t>::convert(delta);
+            group[2 * b]        = I32Op::add(group[2 * b], lo);
+            group[2 * b + 1]    = I32Op::add(group[2 * b + 1], hi);
+        }
+    }
+
+    MoveMaps prepareMoveMaps(int x, int y, PoolMode mode)
+    {
+        const int innerSize = boardSize * boardSize;
+        const int outerSize = outerBoardSize * outerBoardSize;
+        auto *inner = versionInnerIndexTable + (currentVersion + 1) * innerSize;
+        auto *outer = versionOuterIndexTable + (currentVersion + 1) * outerSize;
+        std::copy_n(inner - innerSize, innerSize, inner);
+        std::copy_n(outer - outerSize, outerSize, outer);
+
+        const OutputBox box {int8_t(std::max(x - 5, 1)), int8_t(std::max(y - 5, 1)),
+                             int8_t(std::min(x + 7, boardSize) + 1),
+                             int8_t(std::min(y + 7, boardSize) + 1)};
+        const ChangeNum start = versionChangeNumTable[currentVersion];
+        uint16_t next = start.outer;
+        for (int yi = box.y0; yi < box.y1; ++yi) {
+            for (int xi = box.x0; xi < box.x1; ++xi) {
+                const int index = yi * outerBoardSize + xi;
+                // A single move stores deltas. A paired move inherits its parent's features.
+                if (mode == PoolMode::Single)
+                    simd::zero<FeatDWConvDim>(mapConv[next].data());
+                else
+                    simd::copy<FeatDWConvDim>(mapConv[next].data(), mapConv[outer[index]].data());
+                outer[index] = next++;
+            }
+        }
+        return {inner, outer, box, start, next};
+    }
+
+    /// Build the immutable empty-board maps once. Each model supplies its feature mapping.
+    template <class Weight, class FeatureRow>
+    void initializeEmptyMaps(const Weight &w, FeatureRow featureRow)
+    {
+        // Init mapConv to bias
+        for (int i = 0; i < outerBoardSize * outerBoardSize; i++)
+            simd::copy<FeatDWConvDim>(mapConv[i].data(), w.feature_dwconv_bias);
+        // Init valueSum to zeros
+        auto &valueSum = valueSumTable[0];
+        for (int i = 0; i < ValueSumT::NGroup; i++)
+            for (int j = 0; j < ValueSumT::NGroup; j++)
+                simd::zero<FeatureDim>(valueSum.group[i][j].data());
+
+        using FeatB = Batch<FeatureDim, int16_t>;
+        using ConvB = Batch<FeatDWConvDim, int16_t>;
+
+        auto addToAccumulator = [](std::array<int32_t, FeatureDim> &vSum, auto v0, auto v1, int b) {
+            auto vSumPtr = vSum.data() + b * 2 * ValueBatch::RegWidth;
+            auto vSum0   = I32LS::load(vSumPtr);
+            auto vSum1   = I32LS::load(vSumPtr + ValueBatch::RegWidth);
+            vSum0        = I32Op::add(vSum0, v0);
+            vSum1        = I32Op::add(vSum1, v1);
+            I32LS::store(vSumPtr, vSum0);
+            I32LS::store(vSumPtr + ValueBatch::RegWidth, vSum1);
+        };
+
+        for (int y = 0, innerIdx = 0; y < boardSize; y++) {
+            for (int x = 0; x < boardSize; x++, innerIdx++) {
+                // Init mapSum from four directions
+                simd::zero<FeatureDim>(mapSum[innerIdx].data());
+                for (int dir = 0; dir < 4; dir++)
+                    simd::add<FeatureDim>(mapSum[innerIdx].data(),
+                                          mapSum[innerIdx].data(),
+                                          featureRow(dir / 2, indexTable[innerIdx][dir]));
+
+                // Init mapConv from mapSum
+                for (int b = 0; b < ConvB::NumBatch; b++) {
+                    auto feature = I16LS::load(mapSum[innerIdx].data() + b * FeatB::RegWidth);
+                    feature      = I16Op::max(feature, I16Op::setzero());
+                    feature      = I16Op::slli<2>(feature);  // mul 4
+                    // Apply feature depthwise conv
+                    for (int dy = 0; dy <= 2; dy++) {
+                        int yi = y + dy;
+                        for (int dx = 0; dx <= 2; dx++) {
+                            int xi       = x + dx;
+                            int outerIdx = xi + yi * outerBoardSize;
+
+                            auto *convWeightBase = w.feature_dwconv_weight[8 - dy * 3 - dx];
+                            auto  convW     = I16LS::load(convWeightBase + b * ConvB::RegWidth);
+                            auto  deltaFeat = I16Op::mulhi(convW, feature);
+                            auto  convPtr   = mapConv[outerIdx].data() + b * FeatB::RegWidth;
+                            auto  convFeat  = I16LS::load(convPtr);
+                            convFeat        = I16Op::add(convFeat, deltaFeat);
+                            I16LS::store(convPtr, convFeat);
+                        }
+                    }
+                }
+
+                // Add map feature to map value sum
+                for (int b = ConvB::NumBatch; b < FeatB::NumBatch; b++) {
+                    auto feature  = I16LS::load(mapSum[innerIdx].data() + b * FeatB::RegWidth);
+                    feature       = I16Op::max(feature, I16Op::setzero());
+                    auto [v0, v1] = Convert<int16_t, int32_t>::convert(feature);
+
+                    addToAccumulator(valueSum.group[groupIndex[y]][groupIndex[x]], v0, v1, b);
+                }
+            }
+        }
+
+        // Init valueSum by adding all dwconv value features
+        for (int y = 0, outerIdx = outerBoardSize + 1; y < boardSize; y++, outerIdx += 2) {
+            for (int x = 0; x < boardSize; x++, outerIdx++) {
+                for (int b = 0; b < ConvB::NumBatch; b++) {
+                    auto feature  = I16LS::load(mapConv[outerIdx].data() + b * ConvB::RegWidth);
+                    feature       = I16Op::max(feature, I16Op::setzero());  // relu
+                    auto [v0, v1] = Convert<int16_t, int32_t>::convert(feature);
+
+                    addToAccumulator(valueSum.group[groupIndex[y]][groupIndex[x]], v0, v1, b);
+                }
+            }
+        }
+        sumGroups(valueSum);
+    }
+
+    static void sumGroups(ValueSumT &sum)
+    {
+        for (int b = 0; b < ValueBatch::NumBatch; b++) {
+            auto acc = I32Op::setzero();
+            for (int i = 0; i < ValueSumT::NGroup; i++)
+                for (int j = 0; j < ValueSumT::NGroup; j++)
+                    acc =
+                        I32Op::add(acc, I32LS::load(sum.group[i][j].data() + b * ValueBatch::RegWidth));
+            I32LS::store(sum.global.data() + b * ValueBatch::RegWidth, acc);
+        }
+    }
+
+    template <int Begin, int End>
+    static void storeGroups(ValueSumT &result, const ValueSumT &base, const GroupDelta &delta)
+    {
+        for (int i = 0; i < ValueSumT::NGroup; ++i)
+            for (int j = 0; j < ValueSumT::NGroup; ++j)
+                for (int b = Begin; b < End; ++b) {
+                    const int offset = b * ValueBatch::RegWidth;
+                    auto      old    = I32LS::load(base.group[i][j].data() + offset);
+                    I32LS::store(result.group[i][j].data() + offset,
+                                 I32Op::add(old, delta[i][j][b]));
+                }
+    }
+
+    bool reuseForSibling()
+    {
+        if (!deferred[currentVersion].x0 || siblingUsed[currentVersion])
+            return false;
+        siblingUsed[currentVersion] = true;
+        return true;
+    }
+
+    void finishDeferred()
+    {
+        auto &box = deferred[currentVersion];
+        if (!box.x0)
+            return;
+
+        GroupDelta delta {};
+        const int  parent = currentVersion - 1;
+        model().template poolBox<false>(box, versionChangeNumTable[parent].outer, parent, delta);
+        auto &sum = valueSumTable[currentVersion];
+        storeGroups<0, ConvSumBatches>(sum, valueSumTable[parent], delta);
+        sumGroups(sum);
+        box = {};
+    }
+
+    void poolMove(PoolMode mode, OutputBox box, GroupDelta &delta)
+    {
+        const int parent         = currentVersion - 1;
+        const int firstRow       = versionChangeNumTable[parent].outer;
+        auto     &sum            = valueSumTable[currentVersion];
+        deferred[currentVersion] = {};
+        if (mode == PoolMode::First) {
+            // Direct channels are exact. Convolution channels can be recovered from the two maps.
+            deferred[currentVersion]    = box;
+            siblingUsed[currentVersion] = false;
+            storeGroups<ConvSumBatches, ValueBatch::NumBatch>(sum, valueSumTable[parent], delta);
+            return;
+        }
+        if (mode == PoolMode::Second) {
+            const int       ancestor = parent - 1;
+            const OutputBox first    = deferred[parent];
+            assert(first.x0);
+            // Outside the second box the first move already holds the final output. Inside it,
+            // read the endpoint once, comparing both sets of cells with the same ancestor.
+            model().template poolBox<false, true>(first,
+                                                  versionChangeNumTable[ancestor].outer,
+                                                  ancestor,
+                                                  delta,
+                                                  box);
+            model().template poolBox<false>(box, firstRow, ancestor, delta);
+            storeGroups<0, ConvSumBatches>(sum, valueSumTable[ancestor], delta);
+            storeGroups<ConvSumBatches, ValueBatch::NumBatch>(sum, valueSumTable[parent], delta);
+        }
+        else {
+            model().template poolBox<true>(box, firstRow, parent, delta);
+            storeGroups<0, ValueBatch::NumBatch>(sum, valueSumTable[parent], delta);
+        }
+        sumGroups(sum);
+    }
 
     /// Init the line-shape codes of all cells for an empty board (version 0).
     void initIndexTable()
@@ -298,21 +611,19 @@ struct MixAccumulatorState
     }
 };
 
-/// A board change queued for lazy application to an accumulator. Changes are recorded
-/// per evaluation side and only applied when an evaluation is actually requested, so
-/// that a move immediately followed by its undo never touches the accumulator.
-struct MoveCache
+/// Seed both empty queues with the same black-first history as a fresh board replay.
+/// A pass advances the ply without placing a stone, even when the root side was overridden.
+inline void seedMoveCaches(std::vector<MoveCache> (&moveCache)[2], const Board &board)
 {
-    Color  oldColor, newColor;
-    int8_t x, y;
-
-    friend bool isContraryMove(MoveCache a, MoveCache b)
-    {
-        bool isSameCoord = a.x == b.x && a.y == b.y;
-        bool isContrary  = a.oldColor == b.newColor && a.newColor == b.oldColor;
-        return isSameCoord && isContrary;
+    auto &moves = moveCache[BLACK];
+    moves.reserve(board.nonPassMoveCount());
+    for (int ply = 0; ply < board.ply(); ++ply) {
+        Pos pos = board.getHistoryMove(ply);
+        if (pos != Pos::PASS)
+            moves.push_back({EMPTY, ply % 2 ? WHITE : BLACK, int8_t(pos.x()), int8_t(pos.y())});
     }
-};
+    moveCache[WHITE] = moves;
+}
 
 /// Queue a new board change into both sides' move caches, cancelling out the last
 /// pending change if the new one exactly reverts it.
@@ -339,6 +650,89 @@ inline void queueMoveCache(std::vector<MoveCache> (&moveCache)[2],
         // A cache can span undoing a full board and replaying a different continuation.
         assert(moveCache[c].size() <= 2 * (size_t)numCells);
     }
+}
+
+/// Only ordinary black-first stone histories are eligible for cross-search reuse.
+inline bool isCanonicalRoot(const Board &board)
+{
+    if (board.passMoveCount() || board.sideToMove() != (board.ply() & 1))
+        return false;
+    for (int i = 0; i < board.ply(); ++i)
+        if (board.get(board.getHistoryMove(i)) != (i & 1))
+            return false;
+    return true;
+}
+
+template <class AccumulatorT>
+bool continueMoveCaches(std::vector<Pos> &root,
+                        std::unique_ptr<AccumulatorT> (&acc)[2],
+                        std::vector<MoveCache> (&cache)[2],
+                        const Board &previous,
+                        const Board &next)
+{
+    const int ply = previous.ply();
+    if (root.empty() || ply != int(root.size()) || next.ply() < ply || next.ply() - ply > 2
+        || !isCanonicalRoot(previous) || !isCanonicalRoot(next))
+        return false;
+    for (int i = 0; i < ply; ++i)
+        if (root[i] != previous.getHistoryMove(i) || root[i] != next.getHistoryMove(i))
+            return false;
+    for (Color side : {BLACK, WHITE})
+        if (!acc[side]->matchesRoot(side, cache[side], root))
+            return false;
+
+    for (int i = ply; i < next.ply(); ++i) {
+        Pos pos = next.getHistoryMove(i);
+        queueMoveCache(cache, Color(i & 1), pos.x(), pos.y(), false, next.cellCount());
+        root.push_back(pos);
+    }
+    return true;
+}
+
+/// Flush one perspective, pairing nearby stones from the end of the pending run.
+template <typename Accumulator, typename Weight>
+void applyPairedMoveCache(Color side, std::vector<MoveCache> &cache, Accumulator &acc, const Weight &weight)
+{
+    if (cache.empty())
+        return;
+
+    auto  it  = cache.begin();
+    auto apply = [&](const MoveCache &stone, PoolMode mode) {
+        assert(stone.oldColor == EMPTY);
+        acc.move(weight,
+                 side == WHITE ? ~stone.newColor : stone.newColor,
+                 stone.x,
+                 stone.y,
+                 mode);
+    };
+    if (it->oldColor != EMPTY) {
+        do {
+            acc.undo();
+        } while (++it != cache.end() && it->oldColor != EMPTY);
+        // A sibling can pool its endpoint from the retained first ply and its parent.
+        if (cache.end() - it == 1 && acc.reuseForSibling()) {
+            apply(*it, PoolMode::Second);
+            cache.clear();
+            return;
+        }
+        acc.finishDeferred();
+    }
+    // Keep a complete checkpoint after every pair, including the run endpoint.
+    if ((cache.end() - it) % 2) {
+        apply(*it, PoolMode::Single);
+        ++it;
+    }
+    for (; it != cache.end(); it += 2) {
+        if (std::abs(it[0].x - it[1].x) <= 12 && std::abs(it[0].y - it[1].y) <= 12) {
+            apply(it[0], PoolMode::First);
+            apply(it[1], PoolMode::Second);
+        }
+        else {
+            apply(it[0], PoolMode::Single);
+            apply(it[1], PoolMode::Single);
+        }
+    }
+    cache.clear();
 }
 
 /// Apply all queued board changes of one side to its accumulator, syncing it with the
@@ -369,14 +763,29 @@ inline void applyMoveCache(Color                   side,
 // -------------------------------------------------
 // Weight-loading scaffolding shared by the mix evaluator constructors.
 
-/// Load the black/white weight pair of a mix-family evaluator through its weight
-/// registry, using a fresh LZ4 `Loader`. Installs the standard header validator
-/// (arch-hash, rule and board-size checks, plus one load message per file when
-/// messages are enabled) and prints the total load time afterwards. Throws on any
-/// failure; on success `weight[BLACK]` / `weight[WHITE]` hold registry-owned pointers.
+/// Read only the standard header prefix for architecture dispatch. The selected
+/// typed loader validates the full header, rule, board size and payload for each color.
+inline uint32_t readMixArchHash(const std::filesystem::path &path)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (input) {
+        Compressor compressor(input, detectWeightCompression(input));
+        auto      *stream = compressor.openInputStream();
+        uint32_t   prefix[2];
+        if (stream && stream->read(reinterpret_cast<char *>(prefix), sizeof(prefix))
+            && prefix[0] == StandardHeader::Magic)
+            return prefix[1];
+    }
+    throw IncompatibleWeightFileError("failed to read nnue weight header from "
+                                      + pathToConsoleString(path));
+}
+
+/// Load both colors through the typed registry. Each file can be raw or LZ4 and
+/// must match the architecture hash, rule and board size. The references release
+/// their acquisitions even if construction fails while loading the second color.
 template <typename Loader, typename Registry>
 void loadWeightPair(Registry &registry,
-                    typename Registry::WeightType *(&weight)[SIDE_NB],
+                    WeightReference<typename Registry::WeightType> (&weight)[SIDE_NB],
                     const char           *archName,
                     uint32_t              archHash,
                     int                   boardSize,
@@ -388,24 +797,15 @@ void loadWeightPair(Registry &registry,
     if (boardSize > MAX_BOARD_SIZE)
         throw UnsupportedBoardSizeError(boardSize);
 
-    Loader loader(Compressor::Type::LZ4_DEFAULT);
+    Loader loader;
     Time   startTime     = now();
     bool   printLoadInfo = false;
     loader.setHeaderValidator([&, archName, archHash](StandardHeader header, auto &args) -> bool {
         if (header.archHash != archHash)
             throw IncompatibleWeightFileError("incompatible architecture in weight file.");
 
-        if (!contains(header.supportedRules, args.rule)) {
-            // Experimental hook, default off: RAPFI_FORCE_WEIGHT_RULE=1 lets a net
-            // trained for another rule load anyway, so cross-rule transfer can be
-            // measured. The shipping behaviour (throw) is unchanged without the env var.
-            static const bool forceWeightRule = [] {
-                const char *e = std::getenv("RAPFI_FORCE_WEIGHT_RULE");
-                return e && *e == '1';
-            }();
-            if (!forceWeightRule)
-                throw UnsupportedRuleError(args.rule);
-        }
+        if (!contains(header.supportedRules, args.rule))
+            throw UnsupportedRuleError(args.rule);
 
         if (!contains(header.supportedBoardSizes, args.boardSize))
             throw UnsupportedBoardSizeError(args.boardSize);
@@ -421,10 +821,8 @@ void loadWeightPair(Registry &registry,
              std::make_pair(BLACK, blackWeightPath),
              std::make_pair(WHITE, whiteWeightPath),
          }) {
-        weight[weightSide] = registry.loadWeightFromFile(loader,
-                                                         weightPath,
-                                                         numaNodeId,
-                                                         {{}, boardSize, rule, weightPath});
+        weight[weightSide].reset(
+            registry.loadWeightFromFile(loader, weightPath, numaNodeId, {{}, boardSize, rule, weightPath}));
         if (!weight[weightSide])
             throw std::runtime_error("failed to load nnue weight from "
                                      + pathToConsoleString(weightPath));
@@ -432,6 +830,64 @@ void loadWeightPair(Registry &registry,
 
     if (printLoadInfo)
         MESSAGEL(archName << ": weight loaded in " << timeText(now() - startTime));
+}
+
+template <class Concrete, class Weight, class Accumulator>
+void GroupedEvaluator<Concrete, Weight, Accumulator>::initializeAccumulators()
+{
+    for (Color side : {BLACK, WHITE}) {
+        accumulator[side] = std::make_unique<Accumulator>(boardSize);
+        moveCache[side].reserve(boardSize * boardSize);
+    }
+}
+
+template <class Concrete, class Weight, class Accumulator>
+void GroupedEvaluator<Concrete, Weight, Accumulator>::initEmptyBoard()
+{
+    rootHistory.clear();
+    moveCache[BLACK].clear();
+    moveCache[WHITE].clear();
+    accumulator[BLACK]->clear(*weight[BLACK]);
+    accumulator[WHITE]->clear(*weight[WHITE]);
+}
+
+template <class Concrete, class Weight, class Accumulator>
+void GroupedEvaluator<Concrete, Weight, Accumulator>::syncWithBoard(const Board &board)
+{
+    // A derived evaluator may require the intermediate boards in its move hooks.
+    if (typeid(*this) != typeid(Concrete))
+        return Evaluation::Evaluator::syncWithBoard(board);
+
+    initEmptyBoard();
+    seedMoveCaches(moveCache, board);
+    if (isCanonicalRoot(board))
+        for (int i = 0; i < board.ply(); ++i)
+            rootHistory.push_back(board.getHistoryMove(i));
+}
+
+template <class Concrete, class Weight, class Accumulator>
+bool GroupedEvaluator<Concrete, Weight, Accumulator>::tryContinueRoot(const Board &previous, const Board &next)
+{
+    return typeid(*this) == typeid(Concrete)
+           && continueMoveCaches(rootHistory, accumulator, moveCache, previous, next);
+}
+
+template <class Concrete, class Weight, class Accumulator>
+void GroupedEvaluator<Concrete, Weight, Accumulator>::beforeMove(const Board &board, Pos pos)
+{
+    queueMoveCache(moveCache, board.sideToMove(), pos.x(), pos.y(), false, boardSize * boardSize);
+}
+
+template <class Concrete, class Weight, class Accumulator>
+void GroupedEvaluator<Concrete, Weight, Accumulator>::afterUndo(const Board &board, Pos pos)
+{
+    queueMoveCache(moveCache, board.sideToMove(), pos.x(), pos.y(), true, boardSize * boardSize);
+}
+
+template <class Concrete, class Weight, class Accumulator>
+void GroupedEvaluator<Concrete, Weight, Accumulator>::flushMoveCache(Color side)
+{
+    applyPairedMoveCache(side, moveCache[side], *accumulator[side], *weight[side]);
 }
 
 }  // namespace Evaluation::mixnet

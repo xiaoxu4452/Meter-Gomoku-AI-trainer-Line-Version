@@ -18,8 +18,6 @@
 
 #include "eval.h"
 
-#include "core/gbprofile.h"
-
 #include "../game/board.h"
 #include "evalconfig.h"
 #include "evaluator.h"
@@ -123,7 +121,6 @@ inline int classicalEvalMargin(Value bound)
 }  // namespace
 
 namespace Evaluation {
-
 
 // Value/win-rate conversions and readout construction share this scale.
 float ScalingFactor = 200.0f;
@@ -232,7 +229,6 @@ namespace {
 template <Rule R>
 Value evaluate(const Board &board, Value alpha, Value beta)
 {
-    GBPROF_SCOPE(eval);
     assert(board.ply() > 0);
     Color self = board.sideToMove();
 
@@ -297,7 +293,6 @@ Value evaluate(const Board &board, Rule rule)
 
 ValueType computeEvaluatorValue(const Board &board)
 {
-    GBPROF_SCOPE(nnue);
     Color     self = board.sideToMove();
     ValueType v    = board.evaluator()->evaluateValue(board);
 

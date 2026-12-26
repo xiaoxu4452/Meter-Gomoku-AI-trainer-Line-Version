@@ -30,11 +30,7 @@ struct SearchStack;   // forward declaration
 MoveHistoryScoring makeMoveHistoryScoring(Rule                      rule,
                                           Color                     sideToMove,
                                           const MainHistory        &mainHistory,
-                                          const CounterMoveHistory &counterMoveHistory,
-                                          const ContinuationHistory &cont1History,
-                                          const ContinuationHistory &cont2History,
-                                          Pos                        prevMove1,
-                                          Pos                        prevMove2);
+                                          const CounterMoveHistory &counterMoveHistory);
 
 /// HistoryTracker is used to record all information needed to update
 /// move heuristics in one search ply in ABSearch.
@@ -60,10 +56,6 @@ struct HistoryTracker
 
     /// Updates move sorting heuristics for a quiet best move.
     void updateQuietStats(Pos move, int bonus);
-
-    /// Update the 1-ply / 2-ply continuation history entries for `move` (keyed by the
-    /// current side to move and the moves played at the previous two plies).
-    void updateContStats(Pos move, int bonus);
 
 private:
     const Board  &board;

@@ -105,55 +105,51 @@ enum MoveHistoryType { HIST_ATTACK, HIST_QUIET, MAIN_HIST_TYPE_NB };
 /// MainHistory records how often a certain type of move has been successful or unsuccessful
 /// (causing a beta cutoff) during the current search. It is indexed by color of the move,
 /// move's position, and the move's history type.
-typedef HistTable<int16_t, 10692, SIDE_NB, FULL_BOARD_CELL_COUNT, MAIN_HIST_TYPE_NB> MainHistory;
+class MainHistory
+{
+    static constexpr int WeightScale = 256 * 256;
+    using Continuations              = HistTable<int16_t, 10692, 2, SIDE_NB, MAX_MOVES, MAX_MOVES>;
+
+public:
+    struct Rows
+    {
+        const Continuations::Entry *reply;
+        const Continuations::Entry *followUp;
+    };
+
+    void clear(Rule rule);
+    void update(const Board &board, Pos pos, MoveHistoryType type, int bonus);
+    Rows continuationRows(const Board &board) const;
+
+    /// Direct LMR history uses only the unconditional statistics.
+    const auto &operator[](Color side) const { return raw[side]; }
+    int         orderingBonus(Color side, Pos pos, MoveHistoryType type, Rows rows) const
+    {
+        const int idx          = pos.moveIndex();
+        const int continuation = rows.reply[idx].get() + rows.followUp[idx].get();
+        return bonuses[side][pos][type] + continuation * weights[side][type] / WeightScale;
+    }
+
+private:
+    // One graded reply table for each of the two preceding plies.
+    Continuations continuations;
+
+    HistTable<int16_t, 10692, SIDE_NB, FULL_BOARD_CELL_COUNT, MAIN_HIST_TYPE_NB> raw;
+    int16_t bonuses[SIDE_NB][FULL_BOARD_CELL_COUNT][MAIN_HIST_TYPE_NB];
+    int     weights[SIDE_NB][MAIN_HIST_TYPE_NB];
+};
 
 /// CounterMoveHistory records a natural response of moves irrespective of the actual position.
 /// It is indexed by color of the previous move, previous move's position and current move's type.
 typedef HistTable<std::pair<Pos, Pattern4>, 0, SIDE_NB, MAX_MOVES> CounterMoveHistory;
 
-/// ContinuationHistory records how often a candidate move succeeds after a given previous
-/// move (1-ply: the immediately preceding move, 2-ply: the move before that). It is keyed by
-/// side to move, previous cell and candidate cell, both packed into 15x15 coordinate slots
-/// (covers every board up to 15x15; larger boards drop the term).
-constexpr int CONT_HISTORY_DIM = 15;
-constexpr int CONT_HISTORY_SLOTS = CONT_HISTORY_DIM * CONT_HISTORY_DIM;
-
-inline int contHistoryIndex(Pos pos)
-{
-    if (pos == Pos::NONE || pos == Pos::PASS || !pos.valid())
-        return -1;
-    const int x = pos.x(), y = pos.y();
-    return (unsigned(x) < unsigned(CONT_HISTORY_DIM) && unsigned(y) < unsigned(CONT_HISTORY_DIM))
-               ? y * CONT_HISTORY_DIM + x
-               : -1;
-}
-
-/// The two continuation tables have the same range as MainHistory so the same update
-/// curve (statBonus) and the same scaling weights apply.
-typedef HistTable<int16_t, 10692, SIDE_NB, CONT_HISTORY_SLOTS, CONT_HISTORY_SLOTS>
-    ContinuationHistory;
-
 /// Optional dynamic move-ordering information supplied by a searcher to the shared MovePicker.
 /// Alpha-beta owns and populates these tables; other searchers leave this view empty.
 struct MoveHistoryScoring
 {
-    static constexpr int WeightScale = 256 * 256;
-
     const MainHistory        *mainHistory        = nullptr;
     const CounterMoveHistory *counterMoveHistory = nullptr;
-    int                       attackWeight       = 0;
-    int                       quietWeight        = 0;
     int                       counterMoveBonus   = 0;
-
-    // Continuation history: pointers to the owning search data's tables, the packed cell
-    // index of the 1-ply / 2-ply previous move (-1 = unavailable), and the percentage of
-    // the main-history weight applied to each table (0 = disabled).
-    const ContinuationHistory *cont1History = nullptr;
-    const ContinuationHistory *cont2History = nullptr;
-    int                        cont1Prev    = -1;
-    int                        cont2Prev    = -1;
-    int                        cont1Pct     = 0;
-    int                        cont2Pct     = 0;
 };
 
 }  // namespace Search

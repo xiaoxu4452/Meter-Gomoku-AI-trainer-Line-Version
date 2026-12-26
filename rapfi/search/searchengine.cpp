@@ -48,26 +48,25 @@ namespace {
 /// expansion, and root symmetry filtering.
 void generateRootMoves(SearchThread &th)
 {
-    // The original candidate mask is identical for every first move.
-    bool originalCandidate[FULL_BOARD_CELL_COUNT] {};
-    if (th.options().balanceMode == Search::SearchOptions::BALANCE_TWO) {
-        FOR_EVERY_CAND_POS(th.board, pos) {
-            originalCandidate[pos] = true;
-        }
-    }
-    auto addMoveToRootMoves = [&th, &originalCandidate](Pos m) {
+    const bool balanceTwo = th.options().balanceMode == SearchOptions::BALANCE_TWO;
+    Bitboard   candidatesBeforeFirstMove;
+    if (balanceTwo)
+        candidatesBeforeFirstMove = th.board->candidateIterSet();
+
+    auto addMoveToRootMoves = [&](Pos m) {
         // Ignore blocked moves
-        if (std::count(th.options().blockMoves.begin(), th.options().blockMoves.end(), m))
+        const auto &blockMoves = th.options().blockMoves;
+        if (std::find(blockMoves.begin(), blockMoves.end(), m) != blockMoves.end())
             return;
 
-        if (th.options().balanceMode == Search::SearchOptions::BALANCE_TWO) {
+        if (balanceTwo) {
             th.board->move(th.options().rule, m);
             // Generate second move for balance2
             MovePicker movePicker2(th.options().rule,
                                    *th.board,
                                    MovePicker::ExtraArgs<MovePicker::ROOT> {});
             while (Pos m2 = movePicker2()) {
-                if (originalCandidate[m2]) {
+                if (candidatesBeforeFirstMove.test(m2)) {
                     Search::Balance2Move bm {m, m2};
                     th.rootMoves.emplace_back(bm);
                     th.balance2Moves[bm] = th.rootMoves.size() - 1;
@@ -102,7 +101,7 @@ void generateRootMoves(SearchThread &th)
     }
 
     // Filter root moves with symmetry (not for balance two)
-    if (th.options().balanceMode != Search::SearchOptions::BALANCE_TWO) {
+    if (!balanceTwo) {
         std::vector<Pos> rootMoveList;
         for (const auto &rm : th.rootMoves) {
             rootMoveList.push_back(rm.pv[0]);
@@ -111,13 +110,18 @@ void generateRootMoves(SearchThread &th)
         Opening::filterSymmetryMoves(*th.board, rootMoveList);
 
         if (rootMoveList.size() < th.rootMoves.size()) {
-            // Remove root moves that are not in the filtered list
-            auto pred = [&rootMoveList](const Search::RootMove &rm) -> bool {
-                return std::find(rootMoveList.begin(), rootMoveList.end(), rm.pv[0])
-                       == rootMoveList.end();
-            };
-            th.rootMoves.erase(std::remove_if(th.rootMoves.begin(), th.rootMoves.end(), pred),
-                               th.rootMoves.end());
+            // Symmetry filtering keeps a stable subsequence, including surviving duplicates.
+            auto kept = th.rootMoves.begin();
+            auto next = kept;
+            for (Pos move : rootMoveList) {
+                next = std::find(next, th.rootMoves.end(), move);
+                assert(next != th.rootMoves.end());
+                if (kept != next)
+                    *kept = std::move(*next);
+                ++kept;
+                ++next;
+            }
+            th.rootMoves.erase(kept, th.rootMoves.end());
         }
     }
 }
@@ -310,6 +314,15 @@ void SearchEngine::setupEvaluator(EvaluatorMaker maker)
     evaluatorMaker = maker;
 }
 
+Board &SearchEngine::prepareTraceBoard(const Board &position, const SearchOptions &options)
+{
+    waitForIdle();
+    completedRootSearch = false;
+    ctx.options         = options;
+    main()->setBoardAndEvaluator(position, false);
+    return *main()->board;
+}
+
 void SearchEngine::startThinking(const Board          &board,
                                  const SearchOptions  &options,
                                  bool                  inPonder,
@@ -320,14 +333,16 @@ void SearchEngine::startThinking(const Board          &board,
 
     // If we are already thinking, wait for it first
     waitForIdle();
-    terminate = false;
+    stopReason.store(StopReason::Running, std::memory_order_relaxed);
 
     // Reset the search context and clean up main thread state
     ctx.reset(options, inPonder);
     main()->clear();
 
     // Clone the input board to main thread and update evaluator
-    main()->setBoardAndEvaluator(board);
+    const bool allowContinuation = completedRootSearch;
+    completedRootSearch          = false;  // A failed setup or search cannot arm the next root.
+    main()->setBoardAndEvaluator(board, allowContinuation);
 
     // Expand board candidate if needed
     Opening::expandCandidate(*main()->board);
@@ -337,9 +352,9 @@ void SearchEngine::startThinking(const Board          &board,
 
     // Launch a small task to clear threads state and copy state from main thread
     runOnAllThreads(
-        [mainTh = main()](SearchThread &th) {
+        [mainTh = main(), allowContinuation](SearchThread &th) {
             th.clear();
-            th.setBoardAndEvaluator(*mainTh->board);
+            th.setBoardAndEvaluator(*mainTh->board, allowContinuation);
             th.rootMoves     = mainTh->rootMoves;
             th.balance2Moves = mainTh->balance2Moves;
         },
@@ -356,7 +371,7 @@ void SearchEngine::startThinking(const Board          &board,
             }
             catch (...) {
                 policyTraceSessionPtr->captureFailure(std::current_exception());
-                terminate.store(true, std::memory_order_relaxed);
+                stopThinking();
             }
         }
 #else
@@ -459,8 +474,10 @@ void SearchEngine::finalizeResult(SearchThread &main, const RootMove &finalMove)
 void SearchEngine::runSearch(SearchThread &main)
 {
     // Handle trivial cases that need no real search
-    if (tryTrivialBestmove(main))
+    if (tryTrivialBestmove(main)) {
+        completedRootSearch = !isTerminating();
         return;
+    }
 
     // Init time management of this search
     ctx.timectl.init(ctx.options.turnTime,
@@ -471,6 +488,20 @@ void SearchEngine::runSearch(SearchThread &main)
     // Run the algorithm's main search routine and finalize its result
     if (const RootMove *finalMove = searcher()->searchMain(main))
         finalizeResult(main, *finalMove);
+
+    completedRootSearch = stopReason.load(std::memory_order_relaxed) != StopReason::Interrupted;
+}
+
+void SearchEngine::stopAfterIteration()
+{
+    if (size() != 1) {
+        stopThinking();
+        return;
+    }
+
+    // A hard or external stop takes precedence, including during final reporting.
+    auto running = StopReason::Running;
+    stopReason.compare_exchange_strong(running, StopReason::SoftLimit, std::memory_order_relaxed);
 }
 
 void SearchEngine::clear(bool clearAllMemory)

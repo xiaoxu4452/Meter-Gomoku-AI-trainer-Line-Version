@@ -78,7 +78,7 @@ public:
     /// Clear the thread state between two search.
     void clear();
     /// Setup the board instance in this thread, and update the evaluator.
-    void setBoardAndEvaluator(const Board &board);
+    void setBoardAndEvaluator(const Board &board, bool allowContinuation = false);
     /// Return if this thread is the main thread.
     bool isMainThread() const { return id == 0; }
     /// Launch a custom task in this thread.
@@ -115,9 +115,6 @@ public:
     /// Root moves
     RootMoves rootMoves;
 
-    /// Eligible root index by position, or -1 for blocked and earlier PV moves.
-    int rootIndex[FULL_BOARD_CELL_COUNT];
-
     /// Balance2 move -> root move index lookup table
     std::unordered_map<Balance2Move, size_t, Balance2Move::Hash> balance2Moves;
 
@@ -125,7 +122,7 @@ public:
     // ----------------------------------------------------
 
     /// Nodes count searched by this thread
-    alignas(64) std::atomic<uint64_t> numNodes;
+    std::atomic<uint64_t> numNodes;
     /// Maximum depth reached by this thread
     int selDepth;
 };

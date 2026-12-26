@@ -12,7 +12,7 @@ A Windows desktop assistant for Gomoku / Renju. It **reads the board you are alr
 
 > 📄 **Printable bilingual manual (PDF):** [docs/Meter-Gomoku-Manual.pdf](docs/Meter-Gomoku-Manual.pdf)
 
-Engine: **Rapfi 0.44.1** (mix9 NNUE shipped, mix10 in source) · the version number follows the newest release on the Releases page
+Engine: **Rapfi 0.45.2** (mix9 NNUE shipped, mix10 in source) · the version number follows the newest release on the Releases page
 
 ---
 
@@ -402,9 +402,9 @@ One click replaces the button area with the six thresholds; the statistics row f
 
 ---
 
-## 9. Engine: Rapfi 0.44.1
+## 9. Engine: Rapfi 0.45.2
 
-The bundled engine is **Rapfi 0.44.1**, built as four instruction-set variants with clang + LTO. The source also carries the newer **mix10** NNUE architecture alongside mix9; the shipped weights are the **mix9svq** network (`model260809.bin`), and the Weights selector can fall back to the classical evaluator for speed.
+The bundled engine is **Rapfi 0.45.2** with Meter patches, built as five instruction-set variants with clang + LTO (SSE, AVX2, AVX-VNNI, AVX512, AVX512-VNNI). The source also carries the newer **mix10** NNUE architecture alongside mix9; the shipped weights are the **mix9svq** network (`model260809.bin`), and the Weights selector can fall back to the classical evaluator for speed.
 
 | Area | What it gives |
 |---|---|

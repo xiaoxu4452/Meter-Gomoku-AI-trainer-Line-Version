@@ -26,6 +26,7 @@
 #include "candarea.h"
 #include "pattern.h"
 
+#include <array>
 #include <cassert>
 #include <cstring>
 #include <memory>
@@ -136,6 +137,11 @@ public:
     explicit Board(const Board &other, Search::SearchThread *thread);
     Board(const Board &) = delete;
 
+    /// Copy a same-size position, retaining this board's thread and evaluator bindings.
+    /// After a completed search the evaluator may continue from this root to the input position.
+    /// Otherwise it synchronizes on the destination board after the copy.
+    void copyPositionFrom(const Board &other, bool allowContinuation = false);
+
     // ------------------------------------------------------------------------
     // board modifier (and dynamic dispatch version)
 
@@ -165,6 +171,22 @@ public:
     void move(Rule rule, Pos pos);
     /// A dynamic dispatch version of undo().
     void undo(Rule rule);
+
+    /// Replace the normal moves after rootPly, keeping the common ordered prefix.
+    /// The caller owns the root and must use the same rule throughout the suffix.
+    void setMoveSuffix(Rule rule, int rootPly, const Pos *moves, int count)
+    {
+        assert(0 <= rootPly && rootPly <= ply() && count >= 0);
+        const int current = ply() - rootPly;
+        int       common  = 0;
+        while (common < current && common < count
+               && getHistoryMove(rootPly + common) == moves[common])
+            ++common;
+        for (int i = current; i > common; --i)
+            undo(rule);
+        for (int i = common; i < count; ++i)
+            move(rule, moves[i]);
+    }
 
     // ------------------------------------------------------------------------
     // special helper function
@@ -198,6 +220,16 @@ public:
         assert(pos >= 0 && pos < FULL_BOARD_CELL_COUNT);
         assert(side == BLACK || side == WHITE);
         return Pattern4((pattern4x2[pos] >> (4 * side)) & 0xF);
+    }
+
+    /// Read consecutive packed Pattern4 pairs, with black in the low nibble of each byte.
+    template <size_t N>
+    std::array<uint8_t, N> pattern4Pairs(Pos first) const
+    {
+        assert(first >= 0 && size_t(first) + N <= FULL_BOARD_CELL_COUNT);
+        std::array<uint8_t, N> pairs;
+        std::memcpy(pairs.data(), pattern4x2 + first, N);
+        return pairs;
     }
 
     /// Line-level pattern of one side at pos in direction dir.
@@ -397,20 +429,21 @@ public:
     std::string trace(Rule rule) const;
 
 private:
+    void copyPositionData(const Board &other);
     /// State needed to restore one changed cell without table lookups.
     struct CellRestore
     {
+        uint16_t  target;        ///< Padded Pos in the upper bits, direction in the low two bits.
         Pattern2x pattern2x;     ///< Pre-update line pattern of the changed direction.
         uint8_t   pattern4Pair;  ///< Pre-update packed pattern4 nibbles (both sides).
     };
     /// A move walks at most 2*5 cells in each of four directions.
     static constexpr int MAX_CELL_RESTORES = 40;
 
-    /// Compact restore record for one move. `touchedMask` maps each saved cell back to its
-    /// (step*4 + direction) walk slot; cells whose Pattern2x byte did not change are omitted.
+    /// Only cells whose directional pattern changed enter the restore list.
     struct MoveRestore
     {
-        uint64_t    touchedMask;
+        uint8_t     count;
         CellRestore cells[MAX_CELL_RESTORES];
     };
 

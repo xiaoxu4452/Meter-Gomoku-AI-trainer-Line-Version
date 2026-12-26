@@ -54,7 +54,7 @@ try {
   $srcs = @(
     "command\argutils.cpp","command\benchmark.cpp","command\command.cpp","command\dbcommand.cpp","command\gomocup.cpp",
     "core\compressor.cpp","core\hash.cpp","core\iohelper.cpp","core\utils.cpp","core\platform.cpp","core\version.cpp",
-    "database\dbclient.cpp","database\dbconfig.cpp","database\dbutils.cpp","database\dbtypes.cpp","database\renlib.cpp","database\yxdbstorage.cpp",
+    "database\dbarena.cpp","database\dbclient.cpp","database\dbconfig.cpp","database\dbkeycodec.cpp","database\dbsweep.cpp","database\dbutils.cpp","database\dbtypes.cpp","database\dbwal.cpp","database\dbwriterlock.cpp","database\durablefile.cpp","database\nativeexchange.cpp","database\nativeformat.cpp","database\nativemanifest.cpp","database\nativerun.cpp","database\randomaccessfile.cpp","database\rapfidbstorage.cpp","database\renlib.cpp","database\yxdbcompressor.cpp","database\yxdbformat.cpp","database\yxdbstorage.cpp",
     "eval\classicalpolicy.cpp","eval\eval.cpp","eval\evalconfig.cpp","eval\evaluator.cpp","eval\mix9svqnnue.cpp","eval\mix10nnue.cpp",
     "game\board.cpp","game\movegen.cpp","game\pattern.cpp",
     "search\hashtable.cpp","search\movepick.cpp","search\opening.cpp","search\searchcommon.cpp","search\searchconfig.cpp","search\searchengine.cpp","search\searchoutput.cpp","search\searchthread.cpp","search\timecontrol.cpp","search\vct.cpp",
@@ -76,7 +76,7 @@ try {
   }
   $common = @(
     "/nologo","-fuse-ld=lld","/clang:-std=c++17","/O2","/clang:-O3","/clang:-ffp-contract=off","/clang:-flto=thin",
-    "/MT","/EHsc","/DNDEBUG","/DMULTI_THREADING"
+    "/MT","/EHsc","/DNDEBUG","/DNOMINMAX","/DMULTI_THREADING"
   ) + $defs + $pgoFlags + $arch + @(
     "/utf-8","/I.","/Iexternal\cpptoml\include","/Iexternal\cxxopts\include","/Iexternal\simde\include","/Iexternal\lz4\include"
   )

@@ -20,11 +20,13 @@
 
 #include "../core/string.h"
 #include "../game/board.h"
+#include "../game/scopedmove.h"
 #include "dbclient.h"
 
+#include <istream>
 #include <map>
 #include <memory>
-#include <sstream>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -34,6 +36,8 @@ using Renlib::MAX_RENLIB_BOARD_SIZE;
 
 /// Size of the fixed lib file header in bytes.
 constexpr int HEADER_SIZE = 20;
+
+constexpr uint8_t COMMENT_MARKER = 0x08;
 
 /// Flag bits of a lib node's flag byte.
 enum NodeFlag {
@@ -82,16 +86,18 @@ private:
         bool    ok;
     } byteQueue[BYTE_QUEUE_SIZE];
 
-    bool    hasNextNode() { return byteQueue[0].ok && byteQueue[1].ok; }
-    void    fetchOneByte();
-    uint8_t popByte();
-    void    skipFileHeader();
-    LibNode readNode();
-    size_t  processNode(Board                                   &board,
-                        Rule                                     rule,
-                        const LibNode                           *node,
-                        std::function<Renlib::TraverseCallback> &callback,
-                        int                                      depth);
+    bool        hasNextNode() { return byteQueue[0].ok && byteQueue[1].ok; }
+    void        fetchOneByte();
+    uint8_t     popByte();
+    void        skipFileHeader();
+    std::string readAlignedString();
+    LibNode     readNode();
+    size_t      processNode(Board                                   &board,
+                            Rule                                     rule,
+                            const LibNode                           *node,
+                            std::function<Renlib::TraverseCallback> &callback,
+                            int                                      depth,
+                            bool                                     ignoreMoves = false);
 };
 
 // Renlib Tree Writing code following the same pattern as RenlibReader.
@@ -119,7 +125,8 @@ private:
 
     void   writeFileHeader();
     void   writeByte(uint8_t byte);
-    void   writeNode(int boardSize);
+    void   writeAlignedString(const std::string &value, uint8_t marker = 0);
+    void   writeNode();
     size_t exportSubTree(Database::DBClient &dbClient, Board &board, Rule rule);
 };
 
@@ -145,12 +152,25 @@ size_t RenlibReader::traverse(int                                     boardSize,
         LibNode rootNode = readNode();
         nodeCount++;
 
-        // remove "ROOT" move for old Renlib format
-        if (rootNode.move == Pos::PASS)
-            rootNode = readNode();
-
         auto board = std::make_unique<Board>(boardSize);
         board->newGame(rule);
+
+        // The first zero is a synthetic empty-board root, not an actual PASS.
+        // Ordinary-first files remain valid. New writers always emit this root,
+        // so an initial real PASS is represented by its separate child node.
+        if (rootNode.move == Pos::PASS) {
+            if (callback && (rootNode.hasText() || rootNode.hasComment() || rootNode.hasTag()))
+                callback(*board,
+                         rootNode.hasTag(),
+                         rootNode.hasText() ? &rootNode.text : nullptr,
+                         rootNode.hasComment() ? &rootNode.comment : nullptr);
+            if (!rootNode.hasChild())
+                return nodeCount;
+            if (!hasNextNode())
+                throw std::runtime_error("no left child node in lib");
+            rootNode = readNode();
+            nodeCount++;
+        }
 
         nodeCount += processNode(*board, rule, &rootNode, callback, 0);
     }
@@ -194,6 +214,23 @@ void RenlibReader::skipFileHeader()
         popByte();
 }
 
+std::string RenlibReader::readAlignedString()
+{
+    std::string value;
+    while (true) {
+        // Consume the full pair even when its first byte is the terminator.
+        uint8_t first  = popByte();
+        uint8_t second = popByte();
+        if (!first)
+            break;
+        value.push_back(static_cast<char>(first));
+        if (!second)
+            break;
+        value.push_back(static_cast<char>(second));
+    }
+    return value;
+}
+
 RenlibReader::LibNode RenlibReader::readNode()
 {
     uint8_t move = popByte();
@@ -207,40 +244,15 @@ RenlibReader::LibNode RenlibReader::readNode()
         popByte(), popByte();  // Skip 0x00, 0x01
 
     if (node.hasComment()) {
-        std::stringstream ss;
-        while (true) {  // look ahead two byte
-            uint8_t byte1 = popByte();
-            uint8_t byte2 = popByte();
-            if (byte1) {
-                ss << (char)byte1;
-                if (byte2)
-                    ss << (char)byte2;
-            }
-            if (!byte1 || !byte2)
-                break;
-        }
-        node.comment = ss.str();
+        node.comment = readAlignedString();
         // Comments are stored with a leading 0x08 marker byte; it is part of
         // the encoding, not of the comment itself.
-        if (!node.comment.empty() && node.comment.front() == '\b')
+        if (!node.comment.empty() && node.comment.front() == COMMENT_MARKER)
             node.comment.erase(0, 1);
     }
 
-    if (node.hasText()) {
-        std::stringstream ss;
-        while (true) {  // look ahead two byte
-            uint8_t byte1 = popByte();
-            uint8_t byte2 = popByte();
-            if (byte1) {
-                ss << (char)byte1;
-                if (byte2)
-                    ss << (char)byte2;
-            }
-            if (!byte1 || !byte2)
-                break;
-        }
-        node.text = ss.str();
-    }
+    if (node.hasText())
+        node.text = readAlignedString();
 
     return node;
 }
@@ -249,7 +261,8 @@ size_t RenlibReader::processNode(Board                                   &board,
                                  Rule                                     rule,
                                  const LibNode                           *node,
                                  std::function<Renlib::TraverseCallback> &callback,
-                                 int                                      depth)
+                                 int                                      depth,
+                                 bool                                     ignoreMoves)
 {
     // A well-formed tree is bounded by the board capacity (stones plus passes);
     // ignored branches add a little extra. Anything deeper is malformed input
@@ -261,23 +274,25 @@ size_t RenlibReader::processNode(Board                                   &board,
     LibNode siblingNode;
 
     do {
-        bool ignoreChildren = false;
-        if (node->move == Pos::PASS) {
-            if (board.passMoveCount() >= board.cellCount())
-                throw std::runtime_error("too many pass move");
-            board.move(rule, Pos::PASS);
+        bool                          ignoreChildren = ignoreMoves;
+        std::optional<ScopedRuleMove> move;
+        if (ignoreMoves) {
+            // Occupied branches are structurally consumed without replaying
+            // descendants against an unrelated parent history. Keep the same
+            // coordinate and recursion bounds, but do not interpret their PASSes.
+            if (node->move != Pos::PASS && !board.isInBoard(node->move))
+                throw std::runtime_error("invalid move in lib");
+        }
+        else if (node->move == Pos::PASS) {
+            if (!Database::canPlayDatabasePass(board))
+                throw std::runtime_error(board.getLastMove() == Pos::PASS
+                                             ? "consecutive pass moves in lib"
+                                             : "too many pass moves in lib");
+            move.emplace(board, rule, Pos::PASS);
         }
         else if (board.isInBoard(node->move)) {
-            if (board.isEmpty(node->move)) {
-                board.move(rule, node->move);
-
-                // Call callback function for this node
-                if (callback)
-                    callback(board,
-                             node->hasTag(),
-                             node->hasText() ? &node->text : nullptr,
-                             node->hasComment() ? &node->comment : nullptr);
-            }
+            if (board.isEmpty(node->move))
+                move.emplace(board, rule, node->move);
             else {
                 // Ignore this invalid branch
                 ignoreChildren = true;
@@ -285,6 +300,12 @@ size_t RenlibReader::processNode(Board                                   &board,
         }
         else
             throw std::runtime_error("invalid move in lib");
+
+        if (!ignoreChildren && callback)
+            callback(board,
+                     node->hasTag(),
+                     node->hasText() ? &node->text : nullptr,
+                     node->hasComment() ? &node->comment : nullptr);
 
         // Recursive process all child nodes
         if (node->hasChild()) {
@@ -294,7 +315,12 @@ size_t RenlibReader::processNode(Board                                   &board,
 
                 if (ignoreChildren) {
                     std::function<Renlib::TraverseCallback> emptyCallback;
-                    nodeCount += processNode(board, rule, &childNode, emptyCallback, depth + 1);
+                    nodeCount += processNode(board,
+                                             rule,
+                                             &childNode,
+                                             emptyCallback,
+                                             depth + 1,
+                                             /*ignoreMoves=*/true);
                 }
                 else
                     nodeCount += processNode(board, rule, &childNode, callback, depth + 1);
@@ -303,9 +329,8 @@ size_t RenlibReader::processNode(Board                                   &board,
                 throw std::runtime_error("no left child node in lib");
         }
 
-        // Undo the move
-        if (!ignoreChildren)
-            board.undo(rule);
+        // Restore the parent before visiting a sibling, including on exceptions.
+        move.reset();
 
         // Process next sibling node
         if (node->hasSibling()) {
@@ -326,6 +351,24 @@ size_t RenlibReader::processNode(Board                                   &board,
     return nodeCount;
 }
 
+void addRenlibLabel(std::string &text, const Database::DBRecord &record, int ply)
+{
+    using namespace Database;
+    const Value value = Value(-record.value);
+    if ((record.label == LABEL_WIN && value > VALUE_MATE_IN_MAX_PLY)
+        || (record.label == LABEL_LOSE && value < VALUE_MATED_IN_MAX_PLY)) {
+        std::string mate = (record.label == LABEL_WIN ? "W" : "L")
+                           + std::to_string(ply + mate_step(value, 0));
+        if (!text.empty())
+            mate += ' ';
+        text.insert(0, mate);
+        return;
+    }
+
+    std::string label = record.displayLabel();
+    text.append(upperInplace(label));
+}
+
 RenlibWriter::RenlibWriter(std::ostream &libStream) : out(libStream) {}
 
 size_t RenlibWriter::exportDatabase(Database::DBClient &dbClient, const Board &board, Rule rule)
@@ -333,32 +376,40 @@ size_t RenlibWriter::exportDatabase(Database::DBClient &dbClient, const Board &b
     if (board.size() > MAX_RENLIB_BOARD_SIZE)
         throw std::runtime_error("currently only boardsize <= 15 is supported");
 
+    if (board.ply() > 2 * board.cellCount() || board.passMoveCount() > board.cellCount())
+        throw std::runtime_error("too many moves in lib export");
+    for (int i = 1; i < board.ply(); i++) {
+        if (board.getHistoryMove(i - 1) == Pos::PASS && board.getHistoryMove(i) == Pos::PASS)
+            throw std::runtime_error("consecutive pass moves in lib export");
+    }
+
     // 1) Write header
     writeFileHeader();
 
     // 2) Create a copy of the board for modifications during traversal
     Board boardCopy(board, nullptr);
 
-    // 3) Set up root node (but don't write it, just start with children)
-    currentMove    = Pos::NONE;  // No root node to write
+    // 3) Always serialize a synthetic root, then the history prefix. Metadata
+    // belongs to the selected position, not to a nonempty prefix's dummy root.
+    currentMove    = Pos::NONE;
     currentFlags   = static_cast<NodeFlag>(0);
     currentText    = "";
     currentComment = "";
+    size_t nodeCount = 0;
     for (int i = 0; i < board.ply(); i++) {
+        writeNode();
+        nodeCount++;
         currentMove = boardCopy.getHistoryMove(i);
-        if (i + 1 < board.ply())
-            writeNode(board.size());
     }
 
     Database::DBRecord record;
     if (dbClient.query(boardCopy, rule, record) && !record.isNull()) {
-        std::string label = record.displayLabel();
-        currentText.append(upperInplace(label));
+        addRenlibLabel(currentText, record, boardCopy.ply());
         currentComment = record.comment();
     }
 
     // Export all children from root
-    return exportSubTree(dbClient, boardCopy, rule);
+    return nodeCount + exportSubTree(dbClient, boardCopy, rule);
 }
 
 void RenlibWriter::writeFileHeader()
@@ -381,7 +432,20 @@ void RenlibWriter::writeByte(uint8_t byte)
     out.put(static_cast<char>(byte));
 }
 
-void RenlibWriter::writeNode(int boardSize)
+void RenlibWriter::writeAlignedString(const std::string &value, uint8_t marker)
+{
+    if (marker)
+        writeByte(marker);
+    for (unsigned char ch : value)
+        writeByte(ch);
+
+    // Terminate the string and pad its encoded length to a whole pair.
+    writeByte(0);
+    if ((value.size() + (marker != 0)) % 2 == 0)
+        writeByte(0);
+}
+
+void RenlibWriter::writeNode()
 {
     // Write move byte
     if (currentMove == Pos::PASS || currentMove == Pos::NONE) {
@@ -403,57 +467,31 @@ void RenlibWriter::writeNode(int boardSize)
     // Write flag byte
     writeByte(static_cast<uint8_t>(currentFlags));
 
-    // Write text placeholder if text exists
+    // The text placeholder precedes the comment, and the text payload follows it.
     if (currentFlags & MASK_TEXT) {
         writeByte(0x00);
         writeByte(0x01);
     }
-
-    // Write comment if exists (before text according to the document)
-    if (currentFlags & MASK_COMMENT) {
-        writeByte(0x08);                         // Comment marker
-        for (unsigned char ch : currentComment)  // Write comment bytes
-            writeByte(ch);
-        // Add padding based on total length (including 0x08 byte)
-        size_t totalLength = 1 + currentComment.length();  // Include 0x08 byte
-        if (totalLength % 2 == 1) {
-            writeByte(0x00);  // Odd total length: append one 0x00 byte
-        }
-        else {
-            writeByte(0x00);  // Even total length: append two 0x00 bytes
-            writeByte(0x00);
-        }
-    }
-
-    // Write text if exists (after comment according to the document)
-    if (currentFlags & MASK_TEXT) {
-        for (unsigned char ch : currentText)  // Write text bytes
-            writeByte(ch);
-        // Add padding based on text length
-        if (currentText.length() % 2 == 1) {
-            writeByte(0x00);  // Odd length: append one 0x00 byte
-        }
-        else {
-            writeByte(0x00);  // Even length: append two 0x00 bytes
-            writeByte(0x00);
-        }
-    }
+    if (currentFlags & MASK_COMMENT)
+        writeAlignedString(currentComment, COMMENT_MARKER);
+    if (currentFlags & MASK_TEXT)
+        writeAlignedString(currentText);
 }
 
 size_t RenlibWriter::exportSubTree(Database::DBClient &dbClient, Board &board, Rule rule)
 {
-    // Query all children of current position
-    auto children = dbClient.queryChildren(board, rule);
+    if (board.ply() > 2 * board.cellCount() || board.passMoveCount() > board.cellCount())
+        throw std::runtime_error("lib export tree too deep");
+
+    // Query ordinary children followed by the history-legal PASS child.
+    auto children = dbClient.queryChildren(board, rule, /*includePass=*/true);
     if (children.empty())
         currentFlags = static_cast<NodeFlag>(currentFlags | MASK_NOCHILD);
 
     // Write current node first (pre-order traversal)
     // The current node info should be set by the caller
-    size_t nodeCount = 0;
-    if (currentMove != Pos::NONE || !currentText.empty() || !currentComment.empty()) {
-        writeNode(board.size());
-        nodeCount++;
-    }
+    writeNode();
+    size_t nodeCount = 1;
 
     // If no children, return
     if (children.empty())
@@ -478,24 +516,21 @@ size_t RenlibWriter::exportSubTree(Database::DBClient &dbClient, Board &board, R
         currentComment = "";
 
         // Set text from board texts
-        if (textMap.find(pos) != textMap.end())
-            currentText = textMap[pos];
+        if (auto it = textMap.find(pos); it != textMap.end())
+            currentText = it->second.c_str();
 
-        // Make the move
-        board.move(rule, pos);
+        if (board.ply() >= 2 * board.cellCount()
+            || (pos == Pos::PASS && !Database::canPlayDatabasePass(board)))
+            throw std::runtime_error("invalid move budget in lib export");
+        ScopedRuleMove move(board, rule, pos);
 
-        // Read the display label of this record
         if (!record.isNull()) {
-            std::string label = record.displayLabel();
-            currentText.append(upperInplace(label));
+            addRenlibLabel(currentText, record, board.ply());
             currentComment = record.comment();
         }
 
         // Recursively export this subtree (which will write the node first)
         nodeCount += exportSubTree(dbClient, board, rule);
-
-        // Undo the move
-        board.undo(rule);
     }
 
     return nodeCount;

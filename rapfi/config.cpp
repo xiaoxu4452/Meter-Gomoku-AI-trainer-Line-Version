@@ -41,6 +41,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <type_traits>
 #ifdef MULTI_THREADING
     #include <thread>
 #endif
@@ -58,24 +59,76 @@ constexpr uint32_t I(uint32_t y, uint32_t x)
     return y * N + x - combineNumber(y, 2);
 }
 
-constexpr std::array<char, 8> ClassicalModelExtensionMagic =
-    {'R', 'F', 'C', 'L', 'M', 'O', 'D', '1'};
-constexpr uint32_t ClassicalModelCompactP3Version       = 8;
-constexpr uint32_t ModelPolicyTableCount                = RULE_NB + 1;
-constexpr uint32_t ModelPolicyContextCount              = Evaluation::PolicyStoredContextCount;
-constexpr uint32_t ModelBlendComponentCount             = 0;
-constexpr uint32_t PolicyCrossPatternCount              = Evaluation::PolicyStoredPatternCount;
-constexpr uint32_t PolicyCrossTableBytes =
-    ModelPolicyContextCount * PolicyCrossPatternCount * PolicyCrossPatternCount * sizeof(Score);
-constexpr uint32_t ClassicalModelCompactP3PayloadBytes =
-    ModelPolicyTableCount * PolicyCrossTableBytes;
+constexpr uint32_t ModelPolicyTableCount      = RULE_NB + 1;
+constexpr uint32_t ModelPolicyContextCount    = Evaluation::PolicyStoredContextCount;
+constexpr uint32_t PolicyCrossPatternCount    = Evaluation::PolicyStoredPatternCount;
+constexpr uint32_t ClassicalModelPayloadBytes =
+    ModelPolicyTableCount * ModelPolicyContextCount * PolicyCrossPatternCount
+    * PolicyCrossPatternCount * sizeof(Score);
 static_assert(ModelPolicyContextCount == Evaluation::QUIET);
 static_assert(Evaluation::QUIET + 1 == Evaluation::POLICY_CONTEXT_NB);
 static_assert(ModelPolicyContextCount < Evaluation::PolicyContextCount);
 
 using StoredPolicyCrossTables =
     std::array<Evaluation::StoredPolicyCrossTable, ModelPolicyTableCount>;
-static_assert(sizeof(StoredPolicyCrossTables) == ClassicalModelCompactP3PayloadBytes);
+static_assert(sizeof(StoredPolicyCrossTables) == ClassicalModelPayloadBytes);
+
+constexpr std::array<char, 8> ClassicalModelExtensionMagic =
+    {'R', 'F', 'C', 'L', 'M', 'O', 'D', '1'};
+constexpr std::array<uint32_t, 6> ClassicalModelExtensionFields = {
+    8,  // Version
+    ClassicalModelPayloadBytes,
+    ModelPolicyTableCount,
+    ModelPolicyContextCount,
+    0,  // Blend component count
+    PolicyCrossPatternCount,
+};
+static_assert(sizeof(ClassicalModelExtensionMagic) == ClassicalModelExtensionMagic.size());
+static_assert(sizeof(ClassicalModelExtensionFields)
+              == ClassicalModelExtensionFields.size() * sizeof(uint32_t));
+
+struct ClassicalModelData
+{
+    double                            scalingFactor;
+    decltype(Evaluation::EVALS)        evals;
+    decltype(Evaluation::EVALS_THREAT)  evalsThreat;
+    Score                             scores[ModelPolicyTableCount][PCODE_NB][2];
+    StoredPolicyCrossTables           policyCross;
+};
+
+// Transfer each v8 field in wire order, excluding any padding of the staging struct.
+template <typename Stream>
+bool transferClassicalModel(Stream &stream, ClassicalModelData &model)
+{
+    constexpr bool Reading = std::is_same_v<Stream, std::istream>;
+    auto transfer = [&stream](auto &field) {
+        if constexpr (Reading)
+            return bool(stream.read(reinterpret_cast<char *>(&field), sizeof(field)));
+        else
+            return bool(stream.write(reinterpret_cast<const char *>(&field), sizeof(field)));
+    };
+
+    if (!transfer(model.scalingFactor) || !transfer(model.evals) || !transfer(model.evalsThreat)
+        || !transfer(model.scores))
+        return false;
+
+    if constexpr (Reading) {
+        const float scale = static_cast<float>(model.scalingFactor);
+        if (!std::isfinite(scale) || scale <= 0.0f)
+            return false;
+    }
+
+    auto magic  = ClassicalModelExtensionMagic;
+    auto fields = ClassicalModelExtensionFields;
+    if (!transfer(magic) || !transfer(fields))
+        return false;
+    if constexpr (Reading) {
+        if (magic != ClassicalModelExtensionMagic || fields != ClassicalModelExtensionFields)
+            return false;
+    }
+
+    return transfer(model.policyCross);
+}
 
 }  // namespace
 
@@ -156,8 +209,9 @@ void readValueModel(const cpptoml::table &t, SetterType setter);
 /// during parse. Binary model loads publish only after the whole file validates;
 /// an inline TOML model can still leave partial changes on a parse failure.
 /// @param configStream A input stream that contains a config file.
+/// @param attachDatabase Whether to attach the configured default database.
 /// @return Returns true if loading succeeded, otherwise returns false.
-bool Config::loadConfig(std::istream &configStream)
+bool Config::loadConfig(std::istream &configStream, bool attachDatabase)
 {
     if (!configStream || configStream.peek() == std::istream::traits_type::eof()) {
         ERRORL("Failed to load config: config stream is unreadable or empty");
@@ -191,6 +245,8 @@ bool Config::loadConfig(std::istream &configStream)
             readModel(*model, pending);
     }
     catch (const std::exception &e) {
+        // A failed inline score override can already have replaced part of P4SCORES.
+        Evaluation::refreshClassicalPolicyNumerators();
         ERRORL("Failed to load config: " << e.what());
         return false;
     }
@@ -212,11 +268,11 @@ bool Config::loadConfig(std::istream &configStream)
     if (pending.applyTTSize)
         Search::Engine.searcher()->setMemoryLimit(GeneralCfg.defaultTTSizeKB);
     // Detach (and thereby flush) any previous database before creating the
-    // new storage: YXDBStorage reads the file on construction, and dirty
+    // new storage: the backend reads its files on construction, and dirty
     // thread DBClients write back into the old storage only when it detaches,
     // so a same-path reload must not open the file ahead of that flush.
     Search::Engine.setupDatabase(nullptr);
-    if (pending.attachDatabase)
+    if (attachDatabase && pending.attachDatabase)
         Search::Engine.setupDatabase(Database::createDBStorage(Database::DatabaseCfg));
     Search::Engine.setupEvaluator(std::move(pending.evaluatorMaker));
     if (!pending.evaluatorName.empty())
@@ -476,7 +532,7 @@ void Config::readModel(const cpptoml::table &t, PendingConfig &pending)
                                                     });
             });
 
-        if (auto score = t.get_table("score"))
+        if (auto score = t.get_table("score")) {
             readInlineTables(score, [](const cpptoml::table &table, int tableIdx) {
                 auto selfTable = table.get_table("self");
                 auto oppoTable = table.get_table("oppo");
@@ -491,6 +547,8 @@ void Config::readModel(const cpptoml::table &t, PendingConfig &pending)
                                                            value;
                                                    });
             });
+            Evaluation::refreshClassicalPolicyNumerators();
+        }
     }
 
     // Read scalingFactor
@@ -591,6 +649,21 @@ void Config::readDatabase(const cpptoml::table &t, PendingConfig &pending)
         t.get_as<int>("legacy_file_code_page").value_or(cfg.legacyFileCodePage);
     cfg.factoryEnabled = false;
 
+    if (auto maintenance = t.get_table("maintenance")) {
+        auto readThreads = [&](const char *key, int &value) {
+            if (!maintenance->contains(key))
+                return;
+            auto parsed = maintenance->get_as<int64_t>(key);
+            if (!parsed || *parsed < 0 || *parsed > std::numeric_limits<int>::max())
+                throw std::runtime_error(std::string("database.maintenance.") + key
+                                         + " must be a nonnegative integer no greater than "
+                                         + std::to_string(std::numeric_limits<int>::max()));
+            value = static_cast<int>(*parsed);
+        };
+        readThreads("default_threads", cfg.maintenance.defaultThreads);
+        readThreads("max_threads", cfg.maintenance.maxThreads);
+    }
+
     if (cfg.type == "yixindb") {
         if (cfg.url.empty())
             cfg.url = "rapfi.db";
@@ -599,13 +672,42 @@ void Config::readDatabase(const cpptoml::table &t, PendingConfig &pending)
         if (auto args = t.get_table("yixindb")) {
             cfg.yixindb.compressedSave =
                 args->get_as<bool>("compressed_save").value_or(cfg.yixindb.compressedSave);
+            if (args->contains("compression_level")) {
+                auto level = args->get_as<int64_t>("compression_level");
+                if (!level || *level < 0 || *level > 12)
+                    throw std::runtime_error(
+                        "database.yixindb.compression_level must be an integer between 0 and 12");
+                cfg.yixindb.compressionLevel = static_cast<int>(*level);
+            }
             cfg.yixindb.saveOnClose =
                 args->get_as<bool>("save_on_close").value_or(cfg.yixindb.saveOnClose);
-            cfg.yixindb.numBackupsOnSave =
-                args->get_as<int>("num_backups_on_save").value_or(cfg.yixindb.numBackupsOnSave);
+            if (args->contains("num_backups_on_save")) {
+                auto count = args->get_as<int64_t>("num_backups_on_save");
+                if (!count || *count < 0 || *count > std::numeric_limits<int>::max())
+                    throw std::runtime_error(
+                        "database.yixindb.num_backups_on_save must be a nonnegative int");
+                cfg.yixindb.numBackupsOnSave = static_cast<int>(*count);
+            }
             cfg.yixindb.ignoreCorrupted =
                 args->get_as<bool>("ignore_corrupted").value_or(cfg.yixindb.ignoreCorrupted);
         }
+        cfg.factoryEnabled = true;
+    }
+    else if (cfg.type == "rapfidb") {
+        if (cfg.url.empty())
+            cfg.url = "rapfi.rdb";
+
+        cfg.rapfidb = {};
+        if (auto args = t.get_table("rapfidb")) {
+            if (args->contains("memory_mib")) {
+                auto memoryMiB = args->get_as<int64_t>("memory_mib");
+                if (!memoryMiB || *memoryMiB < 0)
+                    throw std::runtime_error(
+                        "database.rapfidb.memory_mib must be a nonnegative integer");
+                cfg.rapfidb.memoryMiB = static_cast<uint64_t>(*memoryMiB);
+            }
+        }
+        (void)::Database::rapfiDBMemoryBudgetBytes(cfg.rapfidb.memoryMiB);
         cfg.factoryEnabled = true;
     }
     else if (!cfg.type.empty()) {
@@ -617,10 +719,17 @@ void Config::readDatabase(const cpptoml::table &t, PendingConfig &pending)
         dbs.readonlyMode         = s->get_as<bool>("readonly_mode").value_or(false);
         dbs.mandatoryParentWrite = s->get_as<bool>("mandatory_parent_write").value_or(true);
         dbs.queryPly             = s->get_as<int>("query_ply").value_or(dbs.queryPly);
-        dbs.queryPVIterPerPlyIncrement =
-            s->get_as<int>("pv_iter_per_ply_increment").value_or(dbs.queryPVIterPerPlyIncrement);
-        dbs.queryNonPVIterPerPlyIncrement = s->get_as<int>("nonpv_iter_per_ply_increment")
-                                                .value_or(dbs.queryNonPVIterPerPlyIncrement);
+        auto readIncrement = [&](const char *key, int &value) {
+            if (!s->contains(key))
+                return;
+            auto parsed = s->get_as<int64_t>(key);
+            if (!parsed || *parsed <= 0 || *parsed > std::numeric_limits<int>::max())
+                throw std::runtime_error(std::string("database.search.") + key
+                                         + " must be a positive int");
+            value = static_cast<int>(*parsed);
+        };
+        readIncrement("pv_iter_per_ply_increment", dbs.queryPVIterPerPlyIncrement);
+        readIncrement("nonpv_iter_per_ply_increment", dbs.queryNonPVIterPerPlyIncrement);
 
         dbs.pvWritePly      = s->get_as<int>("pv_write_ply").value_or(dbs.pvWritePly);
         dbs.pvWriteMinDepth = s->get_as<int>("pv_write_min_depth").value_or(dbs.pvWriteMinDepth);
@@ -811,51 +920,21 @@ bool Config::loadModel(std::istream &inStream)
     if (!in)
         return false;
 
-    double scalingFactorF64;
-    Eval   evals[RULE_NB + 1][PCODE_NB];
-    Eval   evalsThreat[RULE_NB + 1][THREAT_NB];
-    Score  scores[RULE_NB + 1][PCODE_NB][2];
-    in->read(reinterpret_cast<char *>(&scalingFactorF64), sizeof(scalingFactorF64));
-    in->read(reinterpret_cast<char *>(evals), sizeof(evals));
-    in->read(reinterpret_cast<char *>(evalsThreat), sizeof(evalsThreat));
-    in->read(reinterpret_cast<char *>(scores), sizeof(scores));
-
-    if (!*in)
+    ClassicalModelData model;
+    if (!transferClassicalModel(*in, model))
         return false;
-
-    const float scalingFactor = static_cast<float>(scalingFactorF64);
-    if (!std::isfinite(scalingFactor) || scalingFactor <= 0.0f)
-        return false;
-
-    std::array<char, ClassicalModelExtensionMagic.size()> magic;
-    uint32_t version, payloadBytes, tableCount, contextCount, componentCount, patternCount;
-    in->read(magic.data(), magic.size());
-    in->read(reinterpret_cast<char *>(&version), sizeof(version));
-    in->read(reinterpret_cast<char *>(&payloadBytes), sizeof(payloadBytes));
-    in->read(reinterpret_cast<char *>(&tableCount), sizeof(tableCount));
-    in->read(reinterpret_cast<char *>(&contextCount), sizeof(contextCount));
-    in->read(reinterpret_cast<char *>(&componentCount), sizeof(componentCount));
-    in->read(reinterpret_cast<char *>(&patternCount), sizeof(patternCount));
-    if (!*in || magic != ClassicalModelExtensionMagic || version != ClassicalModelCompactP3Version
-        || tableCount != ModelPolicyTableCount
-        || payloadBytes != ClassicalModelCompactP3PayloadBytes
-        || contextCount != ModelPolicyContextCount || patternCount != PolicyCrossPatternCount
-        || componentCount != ModelBlendComponentCount)
-        return false;
-
-    StoredPolicyCrossTables policyCross;
-    in->read(reinterpret_cast<char *>(policyCross.data()), sizeof(policyCross));
-    if (!*in)
-        return false;
-
     if (in->peek() != std::ios::traits_type::eof() || in->bad())
         return false;
-    std::memcpy(Evaluation::EVALS, evals, sizeof(Evaluation::EVALS));
-    std::memcpy(Evaluation::EVALS_THREAT, evalsThreat, sizeof(Evaluation::EVALS_THREAT));
-    std::memcpy(Evaluation::P4SCORES, scores, sizeof(Evaluation::P4SCORES));
-    Evaluation::setScalingFactor(scalingFactor);
+
+    // A protocol LOADMODEL can arrive while a stopped ponder search is still draining.
+    Search::Engine.waitForIdle();
+    std::memcpy(Evaluation::EVALS, model.evals, sizeof(model.evals));
+    std::memcpy(Evaluation::EVALS_THREAT, model.evalsThreat, sizeof(model.evalsThreat));
+    std::memcpy(Evaluation::P4SCORES, model.scores, sizeof(model.scores));
+    Evaluation::refreshClassicalPolicyNumerators();
+    Evaluation::setScalingFactor(static_cast<float>(model.scalingFactor));
     for (size_t table = 0; table < ModelPolicyTableCount; table++)
-        Evaluation::installPolicyCross(table, policyCross[table]);
+        Evaluation::installPolicyCross(table, model.policyCross[table]);
     return true;
 }
 
@@ -865,39 +944,16 @@ void Config::exportModel(std::ostream &outStream)
     std::ostream *out = compressor.openOutputStream();
     assert(out);
 
-    double scalingFactorF64 = Evaluation::ScalingFactor;
-    out->write(reinterpret_cast<char *>(&scalingFactorF64), sizeof(scalingFactorF64));
-    out->write(reinterpret_cast<char *>(Evaluation::EVALS), sizeof(Evaluation::EVALS));
-    out->write(reinterpret_cast<char *>(Evaluation::EVALS_THREAT),
-               sizeof(Evaluation::EVALS_THREAT));
-
-    Score scores[PCODE_NB][2];
-    for (int rule = 0; rule < RULE_NB + 1; rule++) {
-        // Get score table out of P4SCORES
+    ClassicalModelData model;
+    model.scalingFactor = Evaluation::ScalingFactor;
+    std::memcpy(model.evals, Evaluation::EVALS, sizeof(model.evals));
+    std::memcpy(model.evalsThreat, Evaluation::EVALS_THREAT, sizeof(model.evalsThreat));
+    for (size_t table = 0; table < ModelPolicyTableCount; table++) {
         for (size_t pcode = 0; pcode < PCODE_NB; pcode++) {
-            scores[pcode][0] = (Score)Evaluation::P4SCORES[rule][pcode][0];
-            scores[pcode][1] = (Score)Evaluation::P4SCORES[rule][pcode][1];
+            model.scores[table][pcode][0] = Evaluation::P4SCORES[table][pcode][0];
+            model.scores[table][pcode][1] = Evaluation::P4SCORES[table][pcode][1];
         }
-
-        out->write(reinterpret_cast<char *>(scores), sizeof(scores));
+        model.policyCross[table] = Evaluation::storedPolicyCross(table);
     }
-
-    out->write(ClassicalModelExtensionMagic.data(), ClassicalModelExtensionMagic.size());
-    uint32_t version        = ClassicalModelCompactP3Version;
-    uint32_t payloadBytes   = ClassicalModelCompactP3PayloadBytes;
-    uint32_t tableCount     = ModelPolicyTableCount;
-    uint32_t contextCount   = ModelPolicyContextCount;
-    uint32_t componentCount = ModelBlendComponentCount;
-    uint32_t patternCount   = PolicyCrossPatternCount;
-    out->write(reinterpret_cast<const char *>(&version), sizeof(version));
-    out->write(reinterpret_cast<const char *>(&payloadBytes), sizeof(payloadBytes));
-    out->write(reinterpret_cast<const char *>(&tableCount), sizeof(tableCount));
-    out->write(reinterpret_cast<const char *>(&contextCount), sizeof(contextCount));
-    out->write(reinterpret_cast<const char *>(&componentCount), sizeof(componentCount));
-    out->write(reinterpret_cast<const char *>(&patternCount), sizeof(patternCount));
-
-    StoredPolicyCrossTables policyCross;
-    for (size_t table = 0; table < ModelPolicyTableCount; table++)
-        policyCross[table] = Evaluation::storedPolicyCross(table);
-    out->write(reinterpret_cast<const char *>(policyCross.data()), sizeof(policyCross));
+    transferClassicalModel(*out, model);
 }
