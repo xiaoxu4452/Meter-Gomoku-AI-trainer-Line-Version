@@ -4,7 +4,7 @@
 
 **Desktop 4.64** · [GitHub download](https://github.com/xiaoxu4452/Meter-Gomoku-AI-trainer-Line-Version/releases/latest) · [Lanzou mirror](https://wwbbj.lanzn.com/b016lcnn2f) (password 15)
 
-Activation via QQ 2166131315. Groups 1078273227 and 669067795. The original Line edition guide follows. Public source is limited to Rapfi and its build tools.
+The original Line edition guide follows. Public source is limited to Rapfi and its build tools.
 
 A Windows desktop assistant for Gomoku / Renju. It **reads the board you are already playing on** — any third-party client, a web board or an emulator — keeps a mirror of the position, asks the bundled Rapfi engine for the best move, and can play it for you. This repository is the **Line (screen-recognition) version**: screen capture + always-on-top overlay + simulated clicks. It is not a stand-alone trainer.
 
