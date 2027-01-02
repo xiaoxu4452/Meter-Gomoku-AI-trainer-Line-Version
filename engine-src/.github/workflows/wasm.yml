@@ -1,0 +1,287 @@
+name: Momoku WebAssembly & Pages
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - "src/**"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "third_party/**"
+      - "web/**"
+      - "docs/assets/momoku.png"
+      - ".github/workflows/wasm.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Keep Pages deployments serialized on push/dispatch; isolate PR runs per PR so
+# removing WASM cancels an in-progress PR build cleanly.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('wasm-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-wasm:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'WASM')
+    name: Build & Smoke-Test WASM
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Setup Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "7.0.4"
+
+      - name: Build all 5 WASM variants (Relaxed SIMD, SIMD128, Scalar x Single/Multi with LTO)
+        run: |
+          build_variant() {
+            local dir="$1" isa="$2" pthreads="$3" out="$4" simd_tests="${5:-OFF}"
+            emcmake cmake -S . -B "build/wasm/$dir" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_TESTING=OFF \
+              -DMOMOKU_NNUE_ISA="$isa" \
+              -DMOMOKU_WASM_PTHREADS="$pthreads" \
+              -DMOMOKU_WASM_LTO=ON \
+              -DMOMOKU_WASM_BUILD_SIMD_TESTS="$simd_tests" \
+              -DMOMOKU_WASM_OUTPUT_NAME="$out"
+            cmake --build "build/wasm/$dir" -j "$(nproc)"
+          }
+
+          build_variant multi-relaxed-simd128  WASM_SIMD_RELAXED ON  momoku-multi-relaxed-simd128
+          build_variant multi-simd128          WASM_SIMD         ON  momoku-multi-simd128
+          build_variant single-relaxed-simd128 WASM_SIMD_RELAXED OFF momoku-single-relaxed-simd128 ON
+          build_variant single-simd128         WASM_SIMD         OFF momoku-single-simd128         ON
+          build_variant single-scalar          SCALAR            OFF momoku-single
+
+          ls -lh build/wasm/*/wasm/*
+
+      - name: Fetch optional NNUE weights from nnue-weights release (for Pages same-origin serving)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p _site/weights
+          fetch_weight() {
+            local file="$1" sha="$2" env_var="$3"
+            if gh release download nnue-weights \
+                -R "${{ github.repository }}" \
+                -p "$file" \
+                -D _site/weights 2>/dev/null; then
+              echo "${sha}  _site/weights/${file}" | sha256sum -c -
+              echo "${env_var}=_site/weights/${file}" >> "$GITHUB_ENV"
+              echo "Bundled verified Mix9SVQ weight: ${file}"
+            else
+              echo "::notice::Weight '${file}' not found in release 'nnue-weights'; skipping."
+            fi
+          }
+          fetch_weight "mix9svqfreestyle_bsmix.bin.lz4"   "6bc0d1b0ff8e1d857f7f412923cd458f38f1a435087c91ae71fec3676c23ef62" "WEIGHT_FREESTYLE"
+          fetch_weight "mix9svqstandard_bs15.bin.lz4"     "84334f5db96f45b3e36ebdde06d2259d878ae1eb347b7cf74574ac908b8d9e7d" "WEIGHT_STANDARD"
+          fetch_weight "mix9svqrenju_bs15_black.bin.lz4"  "7ab8c974c30da07717ce6a504616a62ac8c981500503f0ced0fadefd3f46c5ec" "WEIGHT_RENJU_BLACK"
+          fetch_weight "mix9svqrenju_bs15_white.bin.lz4"  "a31f318518d3b5630489054d9eb013fd5353c553999640c2bcfd8d95e6fe4e4e" "WEIGHT_RENJU_WHITE"
+          if [ -z "$(ls -A _site/weights)" ]; then
+            rmdir _site/weights
+          fi
+
+      - name: Run Node.js WASM SIMD bit-exactness & smoke tests
+        run: |
+          node build/wasm/single-relaxed-simd128/wasm/momoku_nnue_simd_tests.js
+          node build/wasm/single-simd128/wasm/momoku_nnue_simd_tests.js
+          WEIGHT_ARGS=()
+          if [ -n "${WEIGHT_FREESTYLE:-}" ] && [ -f "$WEIGHT_FREESTYLE" ]; then
+            WEIGHT_ARGS+=(--weight "$WEIGHT_FREESTYLE")
+          fi
+          if [ -n "${WEIGHT_STANDARD:-}" ] && [ -f "$WEIGHT_STANDARD" ]; then
+            WEIGHT_ARGS+=(--standard-weight "$WEIGHT_STANDARD")
+          fi
+          if [ -n "${WEIGHT_RENJU_BLACK:-}" ] && [ -f "$WEIGHT_RENJU_BLACK" ] && [ -n "${WEIGHT_RENJU_WHITE:-}" ] && [ -f "$WEIGHT_RENJU_WHITE" ]; then
+            WEIGHT_ARGS+=(--renju-black "$WEIGHT_RENJU_BLACK" --renju-white "$WEIGHT_RENJU_WHITE")
+          fi
+          node web/smoke_test.mjs build/wasm/multi-relaxed-simd128/wasm/momoku-multi-relaxed-simd128.js "${WEIGHT_ARGS[@]}"
+          node web/smoke_test.mjs build/wasm/multi-simd128/wasm/momoku-multi-simd128.js "${WEIGHT_ARGS[@]}"
+          node web/smoke_test.mjs build/wasm/single-relaxed-simd128/wasm/momoku-single-relaxed-simd128.js "${WEIGHT_ARGS[@]}"
+          node web/smoke_test.mjs build/wasm/single-simd128/wasm/momoku-single-simd128.js "${WEIGHT_ARGS[@]}"
+          node web/smoke_test.mjs build/wasm/single-scalar/wasm/momoku-single.js "${WEIGHT_ARGS[@]}"
+
+      - name: Assemble static site bundle (cache-busted assets + Cloudflare _headers)
+        if: github.event_name != 'pull_request'
+        env:
+          ASSET_VER: ${{ github.sha }}
+          CF_PAGES_URL: ${{ vars.CLOUDFLARE_PAGES_URL }}
+          CF_WEB_ANALYTICS_TOKEN: ${{ vars.CLOUDFLARE_WEB_ANALYTICS_TOKEN }}
+        run: |
+          mkdir -p _site/wasm _site/assets
+          cp web/index.html web/style.css web/search_params_meta.js web/app.js web/worker.js web/coi-serviceworker.js web/_headers _site/
+          cp docs/assets/momoku.png _site/assets/momoku.png
+          cp build/wasm/multi-relaxed-simd128/wasm/momoku-multi-relaxed-simd128.* _site/wasm/
+          cp build/wasm/multi-simd128/wasm/momoku-multi-simd128.* _site/wasm/
+          cp build/wasm/single-relaxed-simd128/wasm/momoku-single-relaxed-simd128.* _site/wasm/
+          cp build/wasm/single-simd128/wasm/momoku-single-simd128.* _site/wasm/
+          cp build/wasm/single-scalar/wasm/momoku-single.* _site/wasm/
+          python3 - <<'PYEOF'
+          import json, os, pathlib, re
+          ver = os.environ["ASSET_VER"][:8]
+          cf_url = os.environ.get("CF_PAGES_URL", "").strip().rstrip("/")
+          cf_analytics_token = os.environ.get("CF_WEB_ANALYTICS_TOKEN", "").strip()
+          idx = pathlib.Path("_site/index.html")
+          html = idx.read_text(encoding="utf-8")
+          for asset in ("./style.css", "./coi-serviceworker.js", "./search_params_meta.js", "./app.js"):
+              old = f'"{asset}"'
+              new = f'"{asset}?v={ver}"'
+              assert old in html, f"Expected {old} in index.html"
+              html = html.replace(old, new, 1)
+          if cf_url:
+              meta = f'  <meta name="momoku-weight-mirror-base" content="{cf_url}/weights">\n'
+              html = html.replace("</head>", meta + "</head>", 1)
+          if cf_analytics_token:
+              assert re.fullmatch(r"[0-9a-fA-F]{16,64}", cf_analytics_token), "Invalid CLOUDFLARE_WEB_ANALYTICS_TOKEN format"
+              assert "</body>" in html, "Expected </body> in index.html"
+              beacon_cfg = json.dumps({"token": cf_analytics_token, "spa": False})
+              tag = (
+                  f'<script defer crossorigin="anonymous" '
+                  f'src="https://static.cloudflareinsights.com/beacon.min.js" '
+                  f"data-cf-beacon='{beacon_cfg}'></script>\n"
+              )
+              html = html.replace("</body>", tag + "</body>", 1)
+          idx.write_text(html, encoding="utf-8")
+          print(
+              f"Stamped cache-busting ?v={ver}; "
+              f"weight mirror={'enabled' if cf_url else 'none'}; "
+              f"web analytics={'enabled' if cf_analytics_token else 'none'}"
+          )
+          PYEOF
+          touch _site/.nojekyll
+          ls -lh _site _site/wasm
+
+      - name: Setup Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Upload site artifact for Cloudflare Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: momoku-site
+          path: _site
+          include-hidden-files: true
+          retention-days: 1
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build-wasm
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  deploy-cloudflare:
+    name: Deploy to Cloudflare Pages
+    if: github.event_name != 'pull_request'
+    needs: build-wasm
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check Cloudflare credentials
+        id: cf
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID not set; skipping Cloudflare Pages deploy."
+          fi
+
+      - name: Download built site bundle
+        if: steps.cf.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: momoku-site
+          path: _site
+
+      - name: Ensure Cloudflare Pages project exists
+        if: steps.cf.outputs.enabled == 'true'
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'momoku' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.error, urllib.parse, urllib.request
+
+          token = os.environ["CF_TOKEN"]
+          account = os.environ["CF_ACCOUNT"]
+          project = os.environ["CF_PROJECT"].strip()
+          base = f"https://api.cloudflare.com/client/v4/accounts/{urllib.parse.quote(account, safe='')}/pages/projects"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Content-Type": "application/json",
+              "User-Agent": "momoku-ci",
+          }
+
+          def req(method, url, payload=None):
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              r = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(r, timeout=30) as resp:
+                      return resp.status, json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode("utf-8", errors="replace")
+                  try:
+                      parsed = json.loads(body)
+                  except Exception:
+                      parsed = {"raw": body}
+                  return e.code, parsed
+
+          status, data = req("GET", f"{base}/{urllib.parse.quote(project, safe='')}")
+          if status == 200 and data.get("success"):
+              res = data.get("result") or {}
+              print(f"Cloudflare Pages project '{project}' already exists.")
+          elif status == 404:
+              print(f"Creating Cloudflare Pages project '{project}'...")
+              c_status, c_data = req("POST", base, {"name": project, "production_branch": "master"})
+              if c_status not in (200, 201) or not c_data.get("success"):
+                  print(f"::error::Failed to create Cloudflare Pages project '{project}' (HTTP {c_status}): {c_data}")
+                  sys.exit(1)
+              res = c_data.get("result") or {}
+              print(f"Created Cloudflare Pages project '{project}'.")
+          else:
+              print(f"::error::Failed to check Cloudflare Pages project '{project}' (HTTP {status}): {data}")
+              sys.exit(1)
+
+          subdomain = res.get("subdomain")
+          if subdomain:
+              url = f"https://{subdomain}"
+              print(f"Cloudflare Pages production URL: {url}")
+              summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+              if summary_path:
+                  with open(summary_path, "a", encoding="utf-8") as f:
+                      f.write(f"### Cloudflare Pages\n- Project: `{project}`\n- Production URL: {url}\n")
+          PY
+
+      - name: Publish to Cloudflare Pages
+        if: steps.cf.outputs.enabled == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy _site --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT || 'momoku' }} --branch=master --commit-dirty=true

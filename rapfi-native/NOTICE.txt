@@ -1,12 +1,14 @@
-Rapfi  --  Gomoku/Renju playing engine
+Rapfi -- Gomoku/Renju playing engine
 Copyright (C) 2022 Rapfi developers
 License: GNU General Public License v3.0 (see COPYING-GPLv3.txt)
-Source:  https://github.com/dhbloo/rapfi  (branch master)
-Weights: https://github.com/dhbloo/rapfi-networks  (mix9svq + classical)
+Source: https://github.com/dhbloo/rapfi (branch master)
+Weights: https://github.com/dhbloo/rapfi-networks (mix9svq + classical)
 
-Modified Rapfi 0.45.2 builds for Meter Gomoku (Windows x64).
-Local product patches on top of upstream 0.45.2: balance protocol, VCT/VCF
-reconnaissance, style switches, deep opening book, hierarchical multi-PV.
+Meter Gomoku 27.1.3 engine builds (Windows x64), based on Momoku 0.0.9
+(GPL-3.0-only) with Meter protocol/search patches and Rapfi-compatible CLI.
+Corresponding engine source: engine-src/ in this repository.
+Build script: tools/build-meter-engines.py (MinGW-w64 GCC + CMake/Ninja,
+-O3 -DNDEBUG -static, per-ISA NNUE kernels, IPO/LTO enabled).
 Five CPU variants are shipped; the host picks one at startup by CPUID and then
 runs a real search as a smoke test (a wrong pick would SIGILL at once):
   RapfiEngine-avx512vnni.exe  AVX512F/DQ/BW/VL + AVX512_VNNI
@@ -14,6 +16,4 @@ runs a real search as a smoke test (a wrong pick would SIGILL at once):
   RapfiEngine-avx512.exe      AVX512F/DQ/BW/VL
   RapfiEngine-avx2.exe        AVX2 + FMA + BMI2
   RapfiEngine-sse.exe         baseline (any x64)
-Corresponding engine source and build scripts:
-https://github.com/xiaoxu4452/Meter-Gomoku-AI-trainer-Line-Version
-See tools/build-clangcl.ps1 and engines.json for the five variants.
+See engines.json for the five variants and their SHA-256 digests.

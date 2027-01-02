@@ -1,0 +1,53 @@
+name: Windows MinGW-w64 GCC
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  mingw:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the tested MinGW-w64 GCC 15.2 toolchain
+        run: |
+          $archive = "$env:RUNNER_TEMP/mingw.7z"
+          $url = 'https://github.com/niXman/mingw-builds-binaries/releases/download/15.2.0-rt_v13-rev0/x86_64-15.2.0-release-win32-seh-ucrt-rt_v13-rev0.7z'
+          Invoke-WebRequest $url -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '9e9f0b912a59d2cfb3ce5a01bae4e7a05e4be4f8ff89e36e0f57606ec525525d') { throw 'MinGW archive checksum mismatch' }
+          & 7z x $archive "-o$env:RUNNER_TEMP/momoku-toolchain" -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/momoku-toolchain/mingw64/bin" >> $env:GITHUB_PATH
+      - name: Install CMake and Ninja
+        run: python -m pip install cmake==3.31.6 ninja==1.13.0
+      - name: Reject 32-bit Windows targets
+        run: python tests/windows_build_contract.py
+      - name: Verify Release, native and Debug builds
+        run: |
+          g++ --version
+          foreach ($preset in @('release', 'native', 'debug')) {
+            python scripts/momoku_tune.py verify --preset $preset --jobs 2 --output "$env:RUNNER_TEMP/$preset.json"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $record = Get-Content -Raw "$env:RUNNER_TEMP/$preset.json" | ConvertFrom-Json
+            $configuration = if ($preset -eq 'debug') { 'Debug' } else { 'Release' }
+            if ($record.git_commit -ne (git rev-parse HEAD) -or $record.configuration -ne $configuration -or $record.build_settings.CMAKE_CXX_COMPILER_ID -ne 'GNU') { throw 'Wrong MinGW build record' }
+            $imports = & objdump -p $record.engine_binary
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not ($imports -match 'file format pei-x86-64\s*$')) { throw 'Executable is not a Windows x86-64 PE image' }
+            if ($imports -match 'DLL Name:.*(libgcc|libstdc\+\+|libwinpthread|libatomic)') { throw 'Executable requires a MinGW runtime DLL' }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-mingw-sse41
+          path: |
+            build/cmake/release/bin/release/*.exe
+            ${{ runner.temp }}/release.json
+            ${{ runner.temp }}/native.json
+            ${{ runner.temp }}/debug.json

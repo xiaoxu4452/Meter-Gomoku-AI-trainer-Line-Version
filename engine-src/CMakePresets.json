@@ -1,0 +1,388 @@
+{
+    "version": 8,
+    "configurePresets": [
+        {
+            "name": "windows-gcc",
+            "hidden": true,
+            "generator": "Ninja",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++",
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_EXE_LINKER_FLAGS": "-static",
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/install/${presetName}",
+                "MOMOKU_NNUE_ISA": "SSE",
+                "MOMOKU_ENABLE_NATIVE": "OFF"
+            }
+        },
+        {
+            "name": "debug",
+            "displayName": "Debug - MinGW-w64 GCC (x64)",
+            "description": "Canonical debug build and regression-test toolchain.",
+            "inherits": "windows-gcc",
+            "binaryDir": "${sourceDir}/build/cmake/debug",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "release",
+            "displayName": "Release - MinGW-w64 GCC SSE4.1 (x64)",
+            "description": "Canonical distributable release build with SSE4.1 NNUE kernels.",
+            "inherits": "windows-gcc",
+            "binaryDir": "${sourceDir}/build/cmake/release",
+            "cacheVariables": {
+                "MOMOKU_ENABLE_IPO": "ON",
+                "MOMOKU_BUILD_LABEL": "portable-lto"
+            }
+        },
+        {
+            "name": "bench",
+            "displayName": "Benchmark - MinGW-w64 GCC SSE4.1 (x64)",
+            "description": "Canonical local benchmark build; matches the portable release toolchain.",
+            "inherits": "release",
+            "binaryDir": "${sourceDir}/build/cmake/bench",
+            "cacheVariables": {
+                "MOMOKU_BUILD_BENCH": "ON",
+                "BUILD_TESTING": "OFF"
+            }
+        },
+        {
+            "name": "bench-native",
+            "displayName": "Benchmark - MinGW-w64 GCC native ISA (x64)",
+            "description": "Local-only benchmark build for the current CPU; never a distributable artifact.",
+            "inherits": "bench",
+            "binaryDir": "${sourceDir}/build/cmake/bench-native",
+            "cacheVariables": {
+                "MOMOKU_ENABLE_NATIVE": "ON",
+                "MOMOKU_BUILD_LABEL": "native-lto",
+                "MOMOKU_NNUE_ISA": "native"
+            }
+        },
+        {
+            "name": "bench-no-lto",
+            "displayName": "Benchmark - MinGW-w64 GCC portable without LTO (x64)",
+            "description": "Comparison-only benchmark with interprocedural optimization disabled.",
+            "inherits": "release",
+            "binaryDir": "${sourceDir}/build/cmake/bench-no-lto",
+            "cacheVariables": {
+                "MOMOKU_BUILD_BENCH": "ON",
+                "BUILD_TESTING": "OFF",
+                "MOMOKU_ENABLE_IPO": "OFF",
+                "MOMOKU_BUILD_LABEL": "portable-no-lto"
+            }
+        },
+        {
+            "name": "bench-native-no-lto",
+            "displayName": "Benchmark - MinGW-w64 GCC native ISA without LTO (x64)",
+            "description": "Comparison-only native benchmark with interprocedural optimization disabled.",
+            "inherits": "bench-no-lto",
+            "binaryDir": "${sourceDir}/build/cmake/bench-native-no-lto",
+            "cacheVariables": {
+                "MOMOKU_ENABLE_NATIVE": "ON",
+                "MOMOKU_BUILD_LABEL": "native-no-lto",
+                "MOMOKU_NNUE_ISA": "native"
+            }
+        },
+        {
+            "name": "nnue-avx2",
+            "displayName": "NNUE AVX2 - MinGW-w64 GCC (x64)",
+            "description": "Windows Rapfi Mix9SVQ NNUE AVX2 release build.",
+            "inherits": "release",
+            "binaryDir": "${sourceDir}/build/cmake/nnue-avx2",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "AVX2",
+                "MOMOKU_BUILD_BENCH": "ON",
+                "MOMOKU_BUILD_LABEL": "nnue-avx2-lto"
+            }
+        },
+        {
+            "name": "linux-base",
+            "hidden": true,
+            "generator": "Ninja",
+            "cacheVariables": {
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/build/install/${presetName}",
+                "MOMOKU_NNUE_ISA": "SSE"
+            }
+        },
+        {
+            "name": "linux-debug",
+            "displayName": "Linux Debug (Ninja)",
+            "description": "Linux debug build with tests.",
+            "inherits": "linux-base",
+            "binaryDir": "${sourceDir}/build/cmake/linux-debug",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "BUILD_TESTING": "ON",
+                "MOMOKU_BUILD_LABEL": "linux-debug"
+            }
+        },
+        {
+            "name": "linux-release",
+            "displayName": "Linux Release (Ninja + LTO)",
+            "description": "Linux SSE4.1 NNUE release build with tests and bench.",
+            "inherits": "linux-base",
+            "binaryDir": "${sourceDir}/build/cmake/linux-release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "MOMOKU_ENABLE_IPO": "ON",
+                "BUILD_TESTING": "ON",
+                "MOMOKU_BUILD_BENCH": "ON",
+                "MOMOKU_BUILD_LABEL": "linux-portable-lto"
+            }
+        },
+        {
+            "name": "linux-nnue-sse",
+            "displayName": "Linux NNUE SSE4.1 (Ninja + LTO)",
+            "description": "Linux Rapfi Mix9SVQ NNUE SSE4.1 release build.",
+            "inherits": "linux-release",
+            "binaryDir": "${sourceDir}/build/cmake/linux-nnue-sse",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "SSE",
+                "MOMOKU_BUILD_LABEL": "linux-nnue-sse-lto"
+            }
+        },
+        {
+            "name": "linux-nnue-avx2",
+            "displayName": "Linux NNUE AVX2 (Ninja + LTO)",
+            "description": "Linux Rapfi Mix9SVQ NNUE AVX2 release build.",
+            "inherits": "linux-release",
+            "binaryDir": "${sourceDir}/build/cmake/linux-nnue-avx2",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "AVX2",
+                "MOMOKU_BUILD_LABEL": "linux-nnue-avx2-lto"
+            }
+        },
+        {
+            "name": "linux-nnue-avx512",
+            "displayName": "Linux NNUE AVX512 (Ninja + LTO)",
+            "description": "Linux Rapfi Mix9SVQ NNUE AVX512 release build.",
+            "inherits": "linux-release",
+            "binaryDir": "${sourceDir}/build/cmake/linux-nnue-avx512",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "AVX512",
+                "MOMOKU_BUILD_LABEL": "linux-nnue-avx512-lto"
+            }
+        },
+        {
+            "name": "linux-nnue-avx512vnni",
+            "displayName": "Linux NNUE AVX512 VNNI (Ninja + LTO)",
+            "inherits": "linux-nnue-avx512",
+            "binaryDir": "${sourceDir}/build/cmake/linux-nnue-avx512vnni",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "AVX512VNNI",
+                "MOMOKU_BUILD_LABEL": "linux-nnue-avx512vnni-lto"
+            }
+        },
+        {
+            "name": "linux-asan",
+            "displayName": "Linux ASan+UBSan (Ninja)",
+            "description": "Linux RelWithDebInfo build with AddressSanitizer and UndefinedBehaviorSanitizer.",
+            "inherits": "linux-base",
+            "binaryDir": "${sourceDir}/build/cmake/linux-asan",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "MOMOKU_ENABLE_SANITIZERS": "ON",
+                "BUILD_TESTING": "ON",
+                "MOMOKU_BUILD_LABEL": "linux-asan-ubsan"
+            }
+        },
+        {
+            "name": "linux-tsan",
+            "displayName": "Linux TSan (Ninja)",
+            "description": "Linux RelWithDebInfo build with ThreadSanitizer.",
+            "inherits": "linux-base",
+            "binaryDir": "${sourceDir}/build/cmake/linux-tsan",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "MOMOKU_ENABLE_TSAN": "ON",
+                "BUILD_TESTING": "ON",
+                "MOMOKU_BUILD_LABEL": "linux-tsan"
+            }
+        },
+        {
+            "name": "linux-nnue-avx2vnni",
+            "displayName": "NNUE AVX2VNNI (Ninja + GCC/Clang + LTO)",
+            "inherits": "linux-nnue-avx2",
+            "binaryDir": "${sourceDir}/build/cmake/linux-nnue-avx2vnni",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "AVX2VNNI",
+                "MOMOKU_BUILD_LABEL": "linux-nnue-avx2vnni-lto"
+            }
+        },
+        {
+            "name": "linux-nnue-avx2vnniint8",
+            "displayName": "NNUE AVX2VNNIINT8 (Ninja + GCC/Clang + LTO)",
+            "inherits": "linux-nnue-avx2",
+            "binaryDir": "${sourceDir}/build/cmake/linux-nnue-avx2vnniint8",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "AVX2VNNIINT8",
+                "MOMOKU_BUILD_LABEL": "linux-nnue-avx2vnniint8-lto"
+            }
+        },
+        {
+            "name": "linux-nnue-neon",
+            "displayName": "Linux NNUE ARM64 NEON (Ninja + LTO)",
+            "description": "Linux Rapfi Mix9SVQ NNUE base AArch64 NEON release build.",
+            "inherits": "linux-release",
+            "binaryDir": "${sourceDir}/build/cmake/linux-nnue-neon",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "NEON",
+                "MOMOKU_BUILD_LABEL": "linux-nnue-neon-lto"
+            }
+        },
+        {
+            "name": "linux-nnue-neon-dotprod",
+            "displayName": "Linux NNUE ARM64 NEON+DotProd (Ninja + LTO)",
+            "description": "Linux Rapfi Mix9SVQ NNUE ARMv8.2 DotProd release build.",
+            "inherits": "linux-nnue-neon",
+            "binaryDir": "${sourceDir}/build/cmake/linux-nnue-neon-dotprod",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "NEON_DOTPROD",
+                "MOMOKU_BUILD_LABEL": "linux-nnue-neon-dotprod-lto"
+            }
+        },
+        {
+            "name": "linux-nnue-neon-i8mm",
+            "displayName": "Linux NNUE ARM64 NEON+I8MM (Ninja + LTO)",
+            "description": "Linux Rapfi Mix9SVQ NNUE ARMv8.6 DotProd+I8MM release build.",
+            "inherits": "linux-nnue-neon",
+            "binaryDir": "${sourceDir}/build/cmake/linux-nnue-neon-i8mm",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "NEON_I8MM",
+                "MOMOKU_BUILD_LABEL": "linux-nnue-neon-i8mm-lto"
+            }
+        },
+        {
+            "name": "linux-native",
+            "displayName": "Local native NNUE (GCC/Clang)",
+            "description": "Select an NNUE architecture for this CPU/OS and compiler at configure time.",
+            "inherits": "linux-release",
+            "binaryDir": "${sourceDir}/build/cmake/linux-native",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "native",
+                "MOMOKU_BUILD_LABEL": "linux-native-lto"
+            }
+        },
+        {
+            "name": "native",
+            "displayName": "Local native NNUE (MinGW-w64 GCC)",
+            "description": "Recommended Windows local build; select NNUE ISA for this CPU with MinGW-w64 GCC.",
+            "inherits": "release",
+            "binaryDir": "${sourceDir}/build/cmake/native",
+            "cacheVariables": {
+                "MOMOKU_NNUE_ISA": "native",
+                "MOMOKU_BUILD_LABEL": "native-lto"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "debug-build",
+            "displayName": "Build Debug",
+            "configurePreset": "debug"
+        },
+        {
+            "name": "release-build",
+            "displayName": "Build Release",
+            "configurePreset": "release"
+        },
+        {
+            "name": "bench-build",
+            "displayName": "Build portable benchmark",
+            "configurePreset": "bench"
+        },
+        {
+            "name": "bench-native-build",
+            "displayName": "Build native benchmark",
+            "configurePreset": "bench-native"
+        },
+        {
+            "name": "bench-no-lto-build",
+            "displayName": "Build non-LTO benchmark",
+            "configurePreset": "bench-no-lto"
+        },
+        {
+            "name": "bench-native-no-lto-build",
+            "displayName": "Build native non-LTO benchmark",
+            "configurePreset": "bench-native-no-lto"
+        },
+        {
+            "name": "nnue-avx2-build",
+            "displayName": "Build Windows NNUE AVX2",
+            "configurePreset": "nnue-avx2"
+        },
+        {
+            "name": "linux-debug-build",
+            "displayName": "Build Linux Debug",
+            "configurePreset": "linux-debug"
+        },
+        {
+            "name": "linux-release-build",
+            "displayName": "Build Linux Release",
+            "configurePreset": "linux-release"
+        },
+        {
+            "name": "linux-nnue-sse-build",
+            "displayName": "Build Linux NNUE SSE",
+            "configurePreset": "linux-nnue-sse"
+        },
+        {
+            "name": "linux-nnue-avx2-build",
+            "displayName": "Build Linux NNUE AVX2",
+            "configurePreset": "linux-nnue-avx2"
+        },
+        {
+            "name": "linux-nnue-avx512-build",
+            "displayName": "Build Linux NNUE AVX512",
+            "configurePreset": "linux-nnue-avx512"
+        },
+        {
+            "name": "linux-nnue-avx512vnni-build",
+            "configurePreset": "linux-nnue-avx512vnni"
+        },
+        {
+            "name": "linux-asan-build",
+            "displayName": "Build Linux ASan+UBSan",
+            "configurePreset": "linux-asan"
+        },
+        {
+            "name": "linux-tsan-build",
+            "displayName": "Build Linux TSan",
+            "configurePreset": "linux-tsan"
+        },
+        {
+            "name": "linux-nnue-avx2vnni-build",
+            "configurePreset": "linux-nnue-avx2vnni"
+        },
+        {
+            "name": "linux-nnue-avx2vnniint8-build",
+            "configurePreset": "linux-nnue-avx2vnniint8"
+        },
+        {
+            "name": "linux-nnue-neon-build",
+            "configurePreset": "linux-nnue-neon"
+        },
+        {
+            "name": "linux-nnue-neon-dotprod-build",
+            "configurePreset": "linux-nnue-neon-dotprod"
+        },
+        {
+            "name": "linux-nnue-neon-i8mm-build",
+            "configurePreset": "linux-nnue-neon-i8mm"
+        },
+        {
+            "name": "linux-native-build",
+            "configurePreset": "linux-native"
+        },
+        {
+            "name": "native-build",
+            "configurePreset": "native"
+        }
+    ]
+}

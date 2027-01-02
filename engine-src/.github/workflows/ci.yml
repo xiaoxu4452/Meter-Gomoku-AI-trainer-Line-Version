@@ -1,0 +1,117 @@
+name: Momoku CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  guardrails:
+    name: PR Guardrails & Harness Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run Python tuning harness unit tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Check PR does not tamper with VERSION or frozen openings
+        if: github.event_name == 'pull_request'
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          CHANGED="$(git diff --name-only "$BASE_SHA"...HEAD)"
+          echo "Changed files:"
+          echo "$CHANGED"
+          if echo "$CHANGED" | grep -qx "VERSION"; then
+            echo "::error::Contributor PRs must not modify VERSION."
+            exit 1
+          fi
+          if echo "$CHANGED" | grep -q "^bench/openings/"; then
+            if [ "${{ github.event.pull_request.user.login }}" = "${{ github.repository_owner }}" ]; then
+              echo "::notice::Maintainer PR rebuilds the frozen opening books (scripts/openings/build_books.py)."
+            else
+              echo "::error::PRs must not modify frozen opening books in bench/openings/."
+              exit 1
+            fi
+          fi
+
+  format:
+    name: clang-format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install -y clang-format
+      - name: Verify C++ formatting
+        run: |
+          clang-format --dry-run --Werror src/*.cpp src/*.h src/rules/*.cpp src/rules/*.h src/protocol/*.cpp src/protocol/*.h src/nnue/backends/*.cpp tests/*.cpp bench/*.cpp cmake/*.cpp
+
+  linux-build-test:
+    name: Linux (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+      - name: Configure & Build Release
+        env:
+          CC: ${{ matrix.compiler == 'clang' && 'clang' || 'gcc' }}
+          CXX: ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
+        run: |
+          cmake --preset linux-release
+          cmake --build --preset linux-release-build -j "$(nproc)"
+      - name: Run CTest
+        run: ctest --test-dir build/cmake/linux-release --output-on-failure
+      - name: Verify native architecture selection
+        env:
+          CC: ${{ matrix.compiler == 'clang' && 'clang' || 'gcc' }}
+          CXX: ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
+        run: python3 scripts/momoku_tune.py verify --preset linux-native --jobs 2 --output /tmp/native-verify.json
+      - name: Check isolated build outputs and explicit weight paths
+        if: matrix.compiler == 'gcc'
+        run: python3 tests/build_contract.py --jobs 4
+      - name: Protocol Smoke & Deterministic Bench
+        run: |
+          BIN="$(cat build/cmake/linux-release/engine-path-Release.txt)"
+          python3 scripts/momoku_tune.py bench --engine "$BIN" --depth 10
+          python3 -c "from pathlib import Path; import scripts.momoku_tune as m; m.run_protocol_smoke(Path('$BIN'))"
+
+  linux-sanitizers:
+    name: Linux ASan + UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build & Test under ASan + UBSan
+        run: |
+          cmake --preset linux-asan
+          cmake --build --preset linux-asan-build -j "$(nproc)"
+          ctest --test-dir build/cmake/linux-asan --output-on-failure
+
+  linux-tsan:
+    name: Linux TSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja and Clang
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+      - name: Build & Test under ThreadSanitizer
+        env:
+          CC: clang
+          CXX: clang++
+          TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1"
+        run: |
+          cmake --preset linux-tsan
+          cmake --build --preset linux-tsan-build -j "$(nproc)"
+          setarch "$(uname -m)" -R ctest --test-dir build/cmake/linux-tsan --output-on-failure

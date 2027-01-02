@@ -40,7 +40,7 @@ weight_file_white = "mix9svqrenju_bs15_white.bin.lz4"
 aspiration_window = true
 num_iteration_after_mate = 24
 num_iteration_after_singular_root = 24
-max_search_depth = 99
+max_search_depth = 300
 
 [search.timectl]
 match_space = 21.0

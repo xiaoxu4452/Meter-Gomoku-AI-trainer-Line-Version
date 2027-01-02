@@ -4,7 +4,7 @@
 
 **Desktop 4.64** · [GitHub download](https://github.com/xiaoxu4452/Meter-Gomoku-AI-trainer-Line-Version/releases/latest) · [Lanzou mirror](https://wwbbj.lanzn.com/b016lcnn2f) (password 15)
 
-The original Line edition guide follows. Public source is limited to Rapfi and its build tools.
+The original Line edition guide follows. Public source includes the current 27.1.3 engine source in `engine-src/`, the Rapfi source in `rapfi/`, the five shipped engine variants in `rapfi-native/`, and the build tools in `tools/`.
 
 A Windows desktop assistant for Gomoku / Renju. It **reads the board you are already playing on** — any third-party client, a web board or an emulator — keeps a mirror of the position, asks the bundled Rapfi engine for the best move, and can play it for you. This repository is the **Line (screen-recognition) version**: screen capture + always-on-top overlay + simulated clicks. It is not a stand-alone trainer.
 
@@ -12,7 +12,7 @@ A Windows desktop assistant for Gomoku / Renju. It **reads the board you are alr
 
 > 📄 **Printable bilingual manual (PDF):** [docs/Meter-Gomoku-Manual.pdf](docs/Meter-Gomoku-Manual.pdf)
 
-Engine: **Rapfi 0.45.2** (mix9 NNUE shipped, mix10 in source) · the version number follows the newest release on the Releases page
+Engine: **Meter 27.1.3** (Momoku 0.0.9 core + Meter patches, source in `engine-src/`; legacy Rapfi 0.45.2 source remains in `rapfi/`) · installers are in `release/` and on the Releases page
 
 ---
 
@@ -414,7 +414,7 @@ The bundled engine is **Rapfi 0.45.2** with Meter patches, built as five instruc
 | **Protocol** | `SWAPABLE` flag and the native `YXBALANCEONE` / `YXBALANCETWO` balance commands, used directly by exchange balance. |
 | **Startup** | NNUE weights are decompressed at launch (several hundred ms); the host waits for the engine to speak before sending the first position. |
 
-The `rapfi/` folder tracks the upstream source. Rapfi is distributed under **GPL-3.0** — see `rapfi/` for the licence text and full source.
+The current 27.1.3 engine source (Momoku 0.0.9 + Meter patches, **GPL-3.0**) is in `engine-src/`; `rapfi/` retains the earlier Rapfi 0.45.2 source and its licence text.
 
 ---
 
@@ -442,7 +442,7 @@ The `rapfi/` folder tracks the upstream source. Rapfi is distributed under **GPL
 
 ## 12. Repository layout
 
-Public directories include rapfi/, rapfi-native/, tools/ and docs/.
+Public directories include engine-src/, rapfi/, rapfi-native/, tools/, release/ and docs/.
 
 ---
 
@@ -458,11 +458,16 @@ Public directories include rapfi/, rapfi-native/, tools/ and docs/.
 
     ./tools/build-clangcl.ps1 -Out build/avx2 -Tag avx2 -Isa avx2
 
+Current 27.1.3 engine (five ISA variants, MinGW-w64 GCC + CMake/Ninja, IPO/LTO):
+
+    python tools/build-meter-engines.py --gcc C:/mgw/bin/g++.exe --out build/engines
+
 ---
 
 ## 15. Credits & licence
 
 * Engine: [Rapfi](https://github.com/dhbloo/rapfi) by dhbloo and contributors — the world-class Gomoku/Renju engine behind the search, the evaluation and the `YXBALANCE` opening commands. Distributed under **GPL-3.0**; see `rapfi/` for the licence text and the source.
+* Current engine core: Momoku 0.0.9 (GPL-3.0) with Meter protocol/search patches — source in `engine-src/`.
 * Vision pipeline built on **OpenCV** (Apache-2.0), statically linked.
 * Document fonts: Source Han Serif / Source Han Sans, **SIL OFL 1.1**.
 * Application code: provided for study and reference. Use the assistant in line with the rules of the platform you play on.

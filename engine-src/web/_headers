@@ -1,0 +1,22 @@
+# Cloudflare Pages response headers (ignored by GitHub Pages).
+# Native COOP/COEP enables SharedArrayBuffer multi-threaded WASM on first load
+# without waiting for coi-serviceworker reload.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/weights/*
+  Cache-Control: public, max-age=31536000, immutable
+  Access-Control-Allow-Origin: *
+  Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges
+  Cross-Origin-Resource-Policy: cross-origin
+
+/wasm/*
+  Cache-Control: public, max-age=86400

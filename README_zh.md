@@ -4,7 +4,7 @@
 
 **4.64 桌面版** · [GitHub 下载](https://github.com/xiaoxu4452/Meter-Gomoku-AI-trainer-Line-Version/releases/latest) · [蓝奏云](https://wwbbj.lanzn.com/b016lcnn2f)（密码 15）
 
-下文保留原连线版使用指南，当前公开源码仅包含 Rapfi 和相关构建工具。
+下文保留原连线版使用指南；当前公开源码包含当前连线版引擎源码（`engine-src/`）、Rapfi 源码（`rapfi/`）、五档发货引擎（`rapfi-native/`）与构建工具（`tools/`）。
 
 一款 Windows 平台的五子棋 / 连珠辅助工具。它**读取你正在对局的棋盘**——任意第三方客户端、网页棋盘或模拟器都行——在自己这边维护一份镜像局面，调用内置的 Rapfi 引擎算出最佳一手，并能替你落子。本仓库是**连线（识图）版**：屏幕取像 + 置顶浮窗 + 模拟点击，不是独立的练习器。
 
@@ -12,7 +12,7 @@
 
 > 📄 **可打印的双语说明手册（PDF）：** [docs/Meter-Gomoku-Manual.pdf](docs/Meter-Gomoku-Manual.pdf)
 
-引擎：**Rapfi 0.45.2**（发货 mix9 NNUE，源码含 mix10）· 版本号以 Releases 页的最新发布为准
+引擎：**Meter 27.1.3**（Momoku 0.0.9 核心 + Meter 补丁，源码见 `engine-src/`；`rapfi/` 保留早期 Rapfi 0.45.2 源码）· 安装包位于 `release/` 与 Releases 页
 
 ---
 
@@ -431,7 +431,7 @@
 | **协议** | 支持 `SWAPABLE` 标记与原生 `YXBALANCEONE` / `YXBALANCETWO` 平衡命令，本程序直接用于交换平衡。 |
 | **启动** | 启动时解压 NNUE 权重（数百毫秒）；宿主等到引擎开口后再发第一个局面。 |
 
-本仓库 `rapfi/` 目录跟踪这份上游源码。Rapfi 以 **GPL-3.0** 发布——许可证与完整源码见 `rapfi/`。
+当前 27.1.3 引擎源码（Momoku 0.0.9 + Meter 补丁，**GPL-3.0**）见 `engine-src/`；`rapfi/` 保留早期 Rapfi 0.45.2 源码与许可证文本。
 
 ---
 
@@ -459,7 +459,7 @@
 
 ## 12. 仓库结构
 
-公开目录为 rapfi/、rapfi-native/、tools/ 和 docs/。
+公开目录为 engine-src/、rapfi/、rapfi-native/、tools/、release/ 和 docs/。
 
 ---
 
@@ -475,11 +475,16 @@
 
     ./tools/build-clangcl.ps1 -Out build/avx2 -Tag avx2 -Isa avx2
 
+当前 27.1.3 引擎（五档指令集，MinGW-w64 GCC + CMake/Ninja，IPO/LTO）：
+
+    python tools/build-meter-engines.py --gcc C:/mgw/bin/g++.exe --out build/engines
+
 ---
 
 ## 15. 致谢与许可
 
 * 引擎：[Rapfi](https://github.com/dhbloo/rapfi)，作者 dhbloo 及贡献者——支撑搜索、评估与 `YXBALANCE` 开局命令的世界级五子棋/连珠引擎。以 **GPL-3.0** 发布；许可证与源码见 `rapfi/`。
+* 当前引擎核心：Momoku 0.0.9（GPL-3.0）+ Meter 协议/搜索补丁，源码见 `engine-src/`。
 * 识别流水线基于 **OpenCV**（Apache-2.0），静态链接。
 * 文档字体：思源宋体 / 思源黑体，**SIL OFL 1.1**。
 * 应用代码仅供学习参考。请在你所玩的平台规则允许的范围内使用本工具。

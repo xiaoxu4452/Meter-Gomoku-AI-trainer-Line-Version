@@ -1,0 +1,117 @@
+name: ARM64 NEON CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+
+# Removing the NEON label cancels any in-progress PR run cleanly.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('neon-pr-{0}', github.event.pull_request.number) || 'neon-dispatch' }}
+  cancel-in-progress: true
+
+jobs:
+  linux-arm64-neon:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'NEON')
+    name: Linux ARM64 (${{ matrix.isa }})
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        isa: [neon, neon-dotprod, neon-i8mm]
+    env:
+      CC: gcc-14
+      CXX: g++-14
+      NNUE_PRESET: linux-nnue-${{ matrix.isa }}
+      NNUE_ISA: ${{ matrix.isa }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja and GCC 14
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+      - name: Compile ARM64 NEON engine and regression tests
+        run: |
+          cmake --preset "$NNUE_PRESET" -DBUILD_TESTING=ON
+          cmake --build --preset "$NNUE_PRESET-build" --parallel "$(nproc)"
+      - name: Run CTest and SIMD tests when the runner supports the selected ISA
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import platform
+          import subprocess
+
+          required = {"asimd"}
+          isa = os.environ["NNUE_ISA"]
+          if isa in {"neon-dotprod", "neon-i8mm"}:
+              required.add("asimddp")
+          if isa == "neon-i8mm":
+              required.add("i8mm")
+
+          cpuinfo = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+          cpus = [set(line.split(":", 1)[1].split())
+                  for line in cpuinfo.splitlines()
+                  if line.startswith("Features")]
+          available = set.intersection(*cpus) if cpus else set()
+          missing = required - available
+          arch = platform.machine()
+          build_dir = "build/cmake/" + os.environ["NNUE_PRESET"]
+          print(f"Runner arch: {arch}, detected features: {sorted(available & {'asimd', 'asimddp', 'i8mm', 'sve', 'sve2'})}", flush=True)
+          if not missing:
+              subprocess.run(["ctest", "--test-dir", build_dir, "--output-on-failure"], check=True)
+              bin_path = Path(build_dir, "engine-path-Release.txt").read_text(encoding="utf-8").strip()
+              subprocess.run(["python3", "scripts/momoku_tune.py", "bench", "--engine", bin_path, "--depth", "10"], check=True)
+              result = "PASS: full CTest suite (including 0-ULP momoku.nnue.simd) and bench executed"
+          else:
+              subprocess.run(["ctest", "--test-dir", build_dir, "-R", r"^momoku\.nnue\.architectures$",
+                              "--output-on-failure"], check=True)
+              result = f"SKIPPED: native execution skipped; missing {sorted(missing)}"
+              print(f"::notice::{isa} compiled; {result}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"### ARM64 {isa}\n\nArch: `{arch}`\n\nBuild: PASS\n\n{result}\n")
+          PY
+
+  linux-arm64-clang-and-contract:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'NEON')
+    name: Linux ARM64 (Clang + native contract)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja and Clang
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+      - name: Verify Clang native build and 0-ULP SIMD tests
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake --preset linux-native -DMOMOKU_ENABLE_IPO=OFF -DBUILD_TESTING=ON
+          cmake --build --preset linux-native-build --parallel "$(nproc)"
+          ctest --test-dir build/cmake/linux-native --output-on-failure
+      - name: Verify Clang compiles NEON_I8MM intrinsics cleanly
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake --preset linux-nnue-neon-i8mm -B build/cmake/clang-i8mm -DMOMOKU_ENABLE_IPO=OFF -DBUILD_TESTING=ON
+          cmake --build build/cmake/clang-i8mm --target momoku momoku_nnue_simd_tests --parallel "$(nproc)"
+      - name: Check ARM64 native detection and build contract
+        run: python3 tests/build_contract.py --jobs "$(nproc)"
+
+  macos-arm64-neon:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'NEON')
+    name: macOS Apple Silicon (native + NEON)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure, build, and test native Apple Silicon NNUE
+        run: |
+          cmake -S . -B build/cmake/macos-native -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DMOMOKU_NNUE_ISA=native
+          cmake --build build/cmake/macos-native --parallel "$(sysctl -n hw.ncpu)"
+          ctest --test-dir build/cmake/macos-native --output-on-failure
+          BIN="$(cat build/cmake/macos-native/engine-path-Release.txt)"
+          python3 scripts/momoku_tune.py bench --engine "$BIN" --depth 10
+      - name: Verify portable ARMv8.0 NEON build and 0-ULP SIMD tests
+        run: |
+          cmake -S . -B build/cmake/macos-neon -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DMOMOKU_NNUE_ISA=NEON
+          cmake --build build/cmake/macos-neon --target momoku momoku_nnue_simd_tests --parallel "$(sysctl -n hw.ncpu)"
+          ctest --test-dir build/cmake/macos-neon -R "^momoku\.nnue\.simd$" --output-on-failure

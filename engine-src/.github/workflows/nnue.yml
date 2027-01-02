@@ -1,0 +1,101 @@
+name: NNUE CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+# Removing AVX cancels the old run and leaves both jobs skipped.
+concurrency:
+  group: nnue-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  linux-nnue-build:
+    if: contains(github.event.pull_request.labels.*.name, 'AVX')
+    name: Linux NNUE (${{ matrix.isa }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        isa: [avx2, avx2vnni, avx2vnniint8, avx512, avx512vnni]
+    env:
+      CC: gcc-14
+      CXX: g++-14
+      NNUE_PRESET: linux-nnue-${{ matrix.isa }}
+      NNUE_ISA: ${{ matrix.isa }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja and GCC 14
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+      - name: Compile NNUE engine and native SIMD regression tests
+        run: |
+          cmake --preset "$NNUE_PRESET" -DBUILD_TESTING=ON
+          cmake --build --preset "$NNUE_PRESET-build" --target momoku momoku_nnue_simd_tests --parallel 2
+      - name: Run SIMD tests when the runner supports the selected ISA
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+
+          required = {"avx2", "fma"}
+          isa = os.environ["NNUE_ISA"]
+          if isa in {"avx2vnni", "avx2vnniint8"}:
+              required.add("avx_vnni")
+          if isa == "avx2vnniint8":
+              required.add("avx_vnni_int8")
+          if isa in {"avx512", "avx512vnni"}:
+              required.update({"avx512f", "avx512dq", "avx512bw"})
+          if isa == "avx512vnni":
+              required.update({"avx512vl", "avx512_vnni"})
+          cpuinfo = Path("/proc/cpuinfo").read_text()
+          model = next((line.split(":", 1)[1].strip() for line in cpuinfo.splitlines()
+                        if line.startswith("model name")), "unknown")
+          cpus = [set(line.split(":", 1)[1].split())
+                  for line in cpuinfo.splitlines()
+                  if line.startswith("flags")]
+          available = set.intersection(*cpus) if cpus else set()
+          missing = required - available
+          print(f"Runner CPU: {model}", flush=True)
+          if not missing:
+              subprocess.run(["ctest", "--test-dir", "build/cmake/" + os.environ["NNUE_PRESET"],
+                              "-R", r"^momoku\.nnue\.simd$", "--parallel", "1",
+                              "--output-on-failure"], check=True)
+              result = "PASS: native SIMD test executed"
+          else:
+              result = f"SKIPPED: native SIMD test not executed; missing {sorted(missing)}"
+              print(f"::notice::{isa} compiled; {result}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"### NNUE {isa}\n\nCPU: {model}\n\nBuild: PASS\n\n{result}\n")
+          PY
+
+  windows-nnue-int8:
+    name: Windows NNUE (avx2vnniint8 compile)
+    if: contains(github.event.pull_request.labels.*.name, 'AVX')
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the tested MinGW-w64 GCC 15.2 toolchain
+        run: |
+          $archive = "$env:RUNNER_TEMP/mingw.7z"
+          $url = 'https://github.com/niXman/mingw-builds-binaries/releases/download/15.2.0-rt_v13-rev0/x86_64-15.2.0-release-win32-seh-ucrt-rt_v13-rev0.7z'
+          Invoke-WebRequest $url -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '9e9f0b912a59d2cfb3ce5a01bae4e7a05e4be4f8ff89e36e0f57606ec525525d') { throw 'MinGW archive checksum mismatch' }
+          & 7z x $archive "-o$env:RUNNER_TEMP/momoku-toolchain" -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "$env:RUNNER_TEMP/momoku-toolchain/mingw64/bin" >> $env:GITHUB_PATH
+      - name: Install CMake and Ninja
+        run: python -m pip install cmake==3.31.6 ninja==1.13.0
+      - name: Compile AVX-VNNI-INT8 without executing unsupported instructions
+        run: |
+          cmake --preset native -B build/cmake/mingw-int8 -DMOMOKU_NNUE_ISA=AVX2VNNIINT8
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/cmake/mingw-int8 --target momoku momoku_nnue_simd_tests --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

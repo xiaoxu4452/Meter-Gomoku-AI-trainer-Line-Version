@@ -1,0 +1,5 @@
+build/
+.vscode/
+.clangd/
+__pycache__/
+*.py[cod]

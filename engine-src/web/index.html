@@ -1,0 +1,540 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#1e1e1e">
+  <meta name="darkreader-lock">
+  <title>Momoku · 五子棋 AI 分析与对弈</title>
+  <link rel="icon" type="image/png" href="./assets/momoku.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("momoku-theme");
+        if (t === "light") {
+          document.documentElement.dataset.theme = "light";
+          var cs = document.querySelector('meta[name="color-scheme"]');
+          if (cs) cs.setAttribute("content", "light");
+          var tc = document.querySelector('meta[name="theme-color"]');
+          if (tc) tc.setAttribute("content", "#f3f5f8");
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./style.css">
+  <!-- Enable Cross-Origin Isolation on static hosts (GitHub Pages) for multi-threaded WASM -->
+  <script defer src="./coi-serviceworker.js"></script>
+</head>
+<body>
+
+<!-- Compact Top Bar -->
+<header class="topbar">
+  <div class="brand">
+    <img class="brand-logo" src="./assets/momoku.png" alt="Momoku" onerror="this.style.display='none'">
+    <div class="brand-text">
+      <h1>Momoku</h1>
+      <small id="badge-wasm" class="status-sub"><span class="dot dot-info"></span><span>初始化引擎…</span></small>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <button id="btn-theme" class="icon-btn" type="button" title="切换浅色主题" aria-label="切换浅色主题">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+    </button>
+    <button id="btn-share" class="icon-btn" type="button" title="复制局面链接" aria-label="分享局面">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+    </button>
+    <button id="btn-open-lab" class="icon-btn icon-btn-lab" type="button" title="高级玩法：自定义搜索参数实验室" aria-label="高级玩法搜索参数">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2.2" fill="currentColor"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="currentColor"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2.2" fill="currentColor"/></svg>
+      <span id="lab-nav-badge" class="icon-badge hidden" aria-hidden="true">0</span>
+    </button>
+    <button id="btn-open-settings" class="icon-btn" type="button" title="引擎设置与棋谱工具" aria-label="设置">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+  </div>
+</header>
+
+<!-- Dismissible hint when running in QQ/WeChat WebView or single-thread fallback -->
+<div id="perf-hint" class="perf-hint hidden" role="status">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+  <span id="perf-hint-text">当前为单核模式，建议在系统浏览器打开以开启多线程满速。</span>
+  <div class="perf-hint-actions">
+    <button id="btn-perf-copy" class="ios-pill pill-accent" type="button">复制链接</button>
+    <button id="btn-perf-close" class="perf-close" type="button" aria-label="关闭提示">×</button>
+  </div>
+</div>
+
+<main class="workspace">
+  <!-- LEVEL 1: Primary Stage (Eval + 15x15 Board + Big iOS Action Tiles + Mode) -->
+  <section class="stage-col">
+    <div class="panel board-panel">
+      <!-- Board Top Strip: Clickable Rule & Swap1 Indicators + AI Thinking Hint + Turn Status -->
+      <div class="board-head">
+        <div class="board-head-left">
+          <button id="btn-rule-chip" class="rule-chip" type="button" title="点击打开设置切换对局规则">
+            <span class="rule-chip-label">规则</span>
+            <span id="rule-chip-value" class="rule-chip-value">无禁手</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <button id="badge-nnue" class="status-pill board-nnue-pill pill-err" type="button" title="查看或加载 NNUE 权重">
+            <svg class="pill-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><line x1="12" y1="7.5" x2="12" y2="13"/><circle cx="12" cy="16.5" r="0.9" fill="currentColor" stroke="none"/></svg><span>权重未加载</span>
+          </button>
+          <button id="btn-swap1-chip" class="swap1-chip hidden" type="button" title="已开启 Swap1 一手交换规则 · 点击打开设置">Swap1</button>
+          <button id="btn-lab-chip" class="lab-chip hidden" type="button" title="已自定义引擎搜索参数 · 点击打开搜索实验室">调参 0</button>
+          <span id="ai-thinking-chip" class="thinking-chip hidden" role="status" aria-live="polite">
+            <i class="thinking-dot" aria-hidden="true"></i>
+            <span id="ai-thinking-text">AI 思考中…</span>
+          </span>
+        </div>
+        <span id="turn-hint" class="turn-chip">黑走 · #1</span>
+      </div>
+
+      <!-- Compact Evaluation Bar -->
+      <div id="eval-bar-wrap" class="eval-bar-wrap">
+        <div class="eval-meta">
+          <span class="side-label" title="黑方胜率"><i class="mini-stone b"></i><span id="wdl-black">—</span></span>
+          <span class="eval-center">
+            <span id="eval-score" class="eval-score">—</span>
+            <span id="wdl-draw" class="draw-chip hidden" title="和棋概率">和 —</span>
+          </span>
+          <span class="side-label" title="白方胜率"><span id="wdl-white">—</span><i class="mini-stone w"></i></span>
+        </div>
+        <div id="wdl-bar" class="wdl-bar" title="黑胜 / 和棋 / 白胜 概率估计">
+          <div id="bar-b" class="wdl-b" style="width:50%"></div>
+          <div id="bar-d" class="wdl-d" style="width:0%"></div>
+          <div id="bar-w" class="wdl-w" style="width:50%"></div>
+        </div>
+      </div>
+
+      <!-- 15x15 Full-Board HiDPI Canvas -->
+      <div class="board-shell" id="board-shell">
+        <canvas id="board-canvas" class="board-canvas" role="img" aria-label="15x15 五子棋棋盘"></canvas>
+      </div>
+
+      <!-- Contextual State Banners (hidden unless triggered) -->
+      <div id="banner-win" class="banner banner-win hidden"></div>
+      <div id="banner-branch" class="banner banner-branch hidden">
+        <span id="branch-text">当前处于变着分支</span>
+        <div class="banner-actions">
+          <button id="btn-branch-promote" class="ios-pill pill-ok" type="button">设为主线</button>
+          <button id="btn-branch-back" class="ios-pill" type="button">回主线</button>
+        </div>
+      </div>
+      <div id="banner-swap" class="banner banner-info hidden">
+        <span>Swap1 一手交换</span>
+        <button id="btn-do-swap" class="ios-pill pill-accent" type="button">AI 决定交换</button>
+      </div>
+
+      <!-- Replay Scrubber -->
+      <div class="replay-strip">
+        <button id="b-first" class="step-btn" type="button" title="空盘 (Home)" aria-label="空盘">
+          <svg viewBox="0 0 24 24"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
+        </button>
+        <button id="b-prev" class="step-btn" type="button" title="上一手 (←)" aria-label="上一手">
+          <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button id="b-play" class="step-btn" type="button" title="自动播放 (Space)" aria-label="自动播放">
+          <svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        </button>
+        <button id="b-next" class="step-btn" type="button" title="下一手 (→)" aria-label="下一手">
+          <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+        <button id="b-last" class="step-btn" type="button" title="末手 (End)" aria-label="末手">
+          <svg viewBox="0 0 24 24"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>
+        </button>
+        <input id="b-range" type="range" min="0" max="0" value="0" aria-label="棋局手数进度">
+        <span id="b-ply" class="ply-counter mono">0 / 0</span>
+      </div>
+
+      <!-- Primary iOS Large Action Tiles (Icon + Short Label) -->
+      <div class="action-dock">
+        <button id="btn-undo" class="ios-tile" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          <span>悔棋</span>
+        </button>
+        <button id="btn-ai-now" class="ios-tile tile-primary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>AI 落子</span>
+        </button>
+        <button id="btn-toggle-analyze" class="ios-tile" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <span>开始分析</span>
+        </button>
+        <button id="btn-new" class="ios-tile tile-danger" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          <span>新对局</span>
+        </button>
+      </div>
+
+      <!-- Mode Segmented Control -->
+      <div class="ios-seg mode-seg" id="mode-seg" role="tablist" aria-label="对局模式">
+        <button type="button" class="on" data-mode="analyze">自由分析</button>
+        <button type="button" data-mode="play-black">执黑对弈</button>
+        <button type="button" data-mode="play-white">执白对弈</button>
+        <button type="button" data-mode="ai-vs-ai">AI 互搏</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- LEVEL 2: Live Multi-PV + Tabbed Tools (Display / Curve / Moves) -->
+  <section class="side-col">
+    <!-- Live Multi-PV Card -->
+    <div class="panel pv-panel">
+      <div class="panel-head">
+        <div class="panel-title">
+          <h2>候选推荐</h2>
+          <span id="search-state" class="state-tag">就绪</span>
+        </div>
+        <button id="btn-best-play" class="ios-pill pill-accent" type="button" title="按当前最佳候选落子">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+          <span>落最佳</span>
+        </button>
+      </div>
+
+      <!-- Compact Single-Line Telemetry -->
+      <div class="telemetry-bar mono">
+        <span title="搜索深度 / 选择深度"><em>D</em> <b id="st-depth">—</b></span>
+        <span title="搜索节点"><em>N</em> <b id="st-nodes">—</b></span>
+        <span title="搜索速度"><em>NPS</em> <b id="st-nps">—</b></span>
+        <span title="用时"><em>T</em> <b id="st-time">—</b></span>
+      </div>
+
+      <table class="pv-table">
+        <thead>
+          <tr>
+            <th style="width:34px">#</th>
+            <th style="width:42px">招法</th>
+            <th style="width:106px">评分 / 胜和</th>
+            <th style="width:30px">深</th>
+            <th>变化 (点击预览)</th>
+          </tr>
+        </thead>
+        <tbody id="pv-tbody">
+          <tr><td colspan="5" class="empty-cell">点击「开始分析」后实时展示候选变化</td></tr>
+        </tbody>
+      </table>
+      <div id="pv-detail" class="pv-detail hidden"></div>
+    </div>
+
+    <!-- Tabbed Secondary Card: Display Tiles / Score Curve / Live Notation -->
+    <div class="panel tabs-panel">
+      <div class="ios-seg sub-tabs" id="sub-tabs" role="tablist">
+        <button type="button" class="on" data-tab="display">显示</button>
+        <button type="button" data-tab="chart">走势</button>
+        <button type="button" data-tab="moves">棋谱</button>
+      </div>
+
+      <!-- Tab: Display Overlay Big Icon Toggles -->
+      <div id="tab-display" class="tab-pane">
+        <div class="toggle-grid">
+          <button id="t-num" class="ios-toggle active" type="button" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>
+            <span>手数</span>
+          </button>
+          <button id="t-cand" class="ios-toggle active" type="button" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>候选分</span>
+          </button>
+          <button id="t-eval-bar" class="ios-toggle active" type="button" aria-pressed="true" title="显示或隐藏棋盘上方胜率条（独立于分析与对弈）">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="8" rx="3"/><line x1="12" y1="8" x2="12" y2="16"/></svg>
+            <span>胜率条</span>
+          </button>
+          <button id="t-policy" class="ios-toggle" type="button" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.5 4.5-3 6.5-3 10a5 5 0 0 0 10 0c0-3-2-5-3-7-1 2-2.5 2-4-3z"/></svg>
+            <span>热力图</span>
+          </button>
+          <button id="t-pv" class="ios-toggle" type="button" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="12" cy="6" r="2.5"/><circle cx="19" cy="14" r="2.5"/><path d="M7 16 10.5 8.5M13.8 8 17.2 12"/></svg>
+            <span>#1 变化</span>
+          </button>
+          <button id="t-coord" class="ios-toggle" type="button" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            <span>0,0 坐标</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab: Score Curve -->
+      <div id="tab-chart" class="tab-pane hidden">
+        <div class="tab-hint">黑方视角 · 点击曲线可跳转至对应手数</div>
+        <div id="score-chart" class="chart"></div>
+      </div>
+
+      <!-- Tab: Live Move Notation Import / Export + Move History -->
+      <div id="tab-moves" class="tab-pane hidden">
+        <div class="notation-head">
+          <div class="notation-title-row">
+            <span class="notation-label">局面代码</span>
+            <span id="moves-status" class="state-tag"></span>
+          </div>
+          <div class="notation-actions">
+            <button id="btn-copy-compact" class="ios-pill pill-compact" type="button" title="复制 f8h7f6l8 格式局面代码">复制代码</button>
+            <button id="btn-copy-raw" class="ios-pill pill-compact" type="button" title="复制 7,7 8,8 坐标棋谱">复制 7,7</button>
+          </div>
+        </div>
+        <textarea
+          id="moves-input"
+          class="notation-input mono"
+          rows="2"
+          spellcheck="false"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          placeholder="粘贴或输入棋谱自动加载（如 f8h7f6l8 / H8 I9 / 7,7 8,8）"
+          aria-label="局面代码（粘贴自动加载，随时复制）"
+        ></textarea>
+        <div id="move-list" class="move-list hidden"></div>
+      </div>
+    </div>
+
+    <!-- Repository Link Card -->
+    <a class="panel repo-card" href="https://github.com/mglyn/momoku" target="_blank" rel="noopener">
+      <div class="repo-card-main">
+        <svg class="repo-gh-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.02 10.02 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
+        <div class="repo-card-text">
+          <span class="repo-name mono">github.com/mglyn/momoku</span>
+          <span class="repo-sub">开源五子棋引擎 · 欢迎 Star / 反馈</span>
+        </div>
+      </div>
+      <svg class="repo-ext-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+    </a>
+
+    <!-- QQ Group Card (click to copy group number) -->
+    <button id="btn-qq-group" class="panel repo-card qq-card" type="button" title="点击复制 QQ 交流群号 873375521" aria-label="复制 QQ 交流群号 873375521">
+      <div class="repo-card-main">
+        <svg class="repo-gh-icon qq-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        <div class="repo-card-text">
+          <span class="repo-name">QQ 交流群 · <span class="mono">873375521</span></span>
+          <span class="repo-sub">点击复制群号 · 对弈交流 / 问题反馈</span>
+        </div>
+      </div>
+      <svg class="repo-ext-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+    </button>
+  </section>
+</main>
+
+<!-- LEVEL 3: Settings, NNUE Weights & Advanced Tools Sheet / Drawer -->
+<div id="sheet-backdrop" class="sheet-backdrop hidden" aria-hidden="true"></div>
+<aside id="settings-sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-label="引擎设置与工具">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <h2>设置与工具</h2>
+    <button id="btn-close-settings" class="icon-btn" type="button" aria-label="关闭">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <div class="sheet-body">
+    <!-- Group 1: Engine Parameters (Pure iOS Pill Selectors, Zero Text Inputs) -->
+    <div class="sheet-group">
+      <div class="group-title">引擎参数</div>
+
+      <div class="setting-row">
+        <span class="setting-label">对局规则 <small id="rule-hint" class="muted">(无禁手)</small></span>
+        <div class="pill-group" id="opt-rule-group" data-opt="rule">
+          <button type="button" data-val="freestyle" class="on">无禁手</button>
+          <button type="button" data-val="standard">长连不胜</button>
+          <button type="button" data-val="renju">有禁手</button>
+        </div>
+      </div>
+
+      <div class="setting-row row-inline">
+        <span class="setting-label">Swap1 一手交换规则</span>
+        <button id="opt-swap1" class="ios-switch" type="button" role="switch" aria-checked="false" aria-label="启用 Swap1 一手交换"></button>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">候选数量 (Multi-PV)</span>
+        <div class="pill-group" data-opt="multipv">
+          <button type="button" data-val="1">1</button>
+          <button type="button" data-val="2">2</button>
+          <button type="button" data-val="4" class="on">4</button>
+          <button type="button" data-val="8">8</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">对弈限时</span>
+        <div class="pill-group thread-control-stack" id="opt-movetime-group" data-opt="movetime">
+          <div class="thread-stepper">
+            <button type="button" class="step-op" data-step="-1" aria-label="减少限时">−</button>
+            <span class="thread-readout mono" id="movetime-readout">2s</span>
+            <button type="button" class="step-op" data-step="1" aria-label="增加限时">+</button>
+          </div>
+          <div class="pill-group">
+            <button type="button" data-val="1000">1s</button>
+            <button type="button" data-val="2000" class="on">2s</button>
+            <button type="button" data-val="4000">4s</button>
+            <button type="button" data-val="8000">8s</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">分析深度上限</span>
+        <div class="pill-group" data-opt="maxdepth">
+          <button type="button" data-val="8">8</button>
+          <button type="button" data-val="16">16</button>
+          <button type="button" data-val="32">32</button>
+          <button type="button" data-val="0" class="on">无限</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">线程数 <small id="threads-hint" class="muted"></small></span>
+        <div class="pill-group" id="opt-threads-group" data-opt="threads">
+          <button type="button" data-val="1" disabled>检测中…</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">置换表 Hash <small id="hash-hint" class="muted"></small></span>
+        <div class="pill-group" id="opt-hash-group" data-opt="hash">
+          <button type="button" data-val="32">32M</button>
+          <button type="button" data-val="64">64M</button>
+          <button type="button" data-val="128" class="on">128M</button>
+          <button type="button" data-val="256">256M</button>
+        </div>
+      </div>
+
+      <div class="setting-row row-inline">
+        <span class="setting-label">显示禁手标记（有禁手）</span>
+        <button id="opt-show-forbid" class="ios-switch" type="button" role="switch" aria-checked="true" aria-label="在有禁手规则下显示黑方禁手标记"></button>
+      </div>
+
+      <div class="setting-row row-inline">
+        <span class="setting-label">显示候选推荐与胜率曲线</span>
+        <button id="opt-show-eval" class="ios-switch" type="button" role="switch" aria-checked="true" aria-label="显示候选推荐与胜率走势曲线"></button>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">界面主题</span>
+        <div class="pill-group" id="opt-theme-group" data-opt="theme">
+          <button type="button" data-val="dark" class="on">深色</button>
+          <button type="button" data-val="light">浅色</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Entry: Advanced Search Parameters Lab (always open) -->
+    <button id="btn-settings-open-lab" class="lab-entry-card" type="button">
+      <div class="lab-entry-left">
+        <span class="lab-entry-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2.2" fill="currentColor"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="currentColor"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2.2" fill="currentColor"/></svg>
+        </span>
+        <div class="lab-entry-text">
+          <span class="lab-entry-title">高级玩法 · 搜索参数实验室</span>
+          <span class="lab-entry-sub">自定义全部 61 项裁剪、LMR、奇异延伸与排序参数（附原理与影响说明）</span>
+        </div>
+      </div>
+      <div class="lab-entry-right">
+        <span id="settings-lab-count" class="lab-entry-badge">默认</span>
+        <span class="lab-entry-arrow" aria-hidden="true">›</span>
+      </div>
+    </button>
+
+    <!-- Group 2: NNUE Weights -->
+    <div class="sheet-group">
+      <div id="weight-group-title" class="group-title">Mix9SVQ NNUE 权重</div>
+      <div id="weight-dropzone" class="dropzone">
+        <div id="weight-status" class="weight-status">正在检查本地缓存与在线权重…</div>
+        <div id="weight-prog-wrap" class="prog hidden"><i id="weight-prog"></i></div>
+        <input id="weight-file" type="file" accept=".lz4,.bin" multiple class="hidden">
+        <input id="weight-file-black" type="file" accept=".lz4,.bin" class="hidden">
+        <input id="weight-file-white" type="file" accept=".lz4,.bin" class="hidden">
+        <div class="weight-btn-row">
+          <button id="btn-pick-weight" class="ios-tile tile-compact tile-primary" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span id="btn-pick-weight-label">本地权重</span>
+          </button>
+          <button id="btn-reload-remote" class="ios-tile tile-compact" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>重拉在线</span>
+          </button>
+        </div>
+        <div id="renju-weight-slots" class="renju-weight-slots hidden">
+          <button id="btn-pick-weight-black" class="ios-pill" type="button">黑方权重…</button>
+          <button id="btn-pick-weight-white" class="ios-pill" type="button">白方权重…</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Group 3: Diagnostics -->
+    <details class="sheet-group sheet-details">
+      <summary class="group-title">引擎信息与日志</summary>
+      <div class="diag-box">
+        <div id="diag-runtime" class="diag-meta mono">WASM 初始化中…</div>
+        <div class="diag-actions">
+          <button id="btn-toggle-log" class="ios-pill" type="button">展开原始日志</button>
+          <a class="ios-pill" href="https://github.com/mglyn/momoku" target="_blank" rel="noopener">GitHub 仓库</a>
+          <button id="btn-diag-qq" class="ios-pill" type="button" title="点击复制 QQ 交流群号 873375521">QQ 群 873375521</button>
+        </div>
+        <pre id="engine-log" class="engine-log hidden mono"></pre>
+      </div>
+    </details>
+  </div>
+</aside>
+
+<!-- LEVEL 3B: Advanced Search Parameters Lab Sheet / Drawer -->
+<aside id="lab-sheet" class="sheet lab-sheet hidden" role="dialog" aria-modal="true" aria-label="高级玩法 · 搜索参数实验室">
+  <div class="sheet-handle" aria-hidden="true"></div>
+  <div class="sheet-head lab-head">
+    <div class="lab-head-title">
+      <h2>高级玩法 · 搜索实验室</h2>
+      <div class="lab-head-meta">
+        <span id="lab-rule-pill" class="lab-meta-pill">无禁手</span>
+        <span id="lab-mod-pill" class="lab-meta-pill lab-meta-pill-mod">全部默认</span>
+      </div>
+    </div>
+    <button id="btn-close-lab" class="icon-btn" type="button" aria-label="关闭搜索实验室">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+
+  <div class="lab-toolbar">
+    <div class="lab-presets-wrap">
+      <div class="lab-presets-label">一键玩法预设</div>
+      <div id="lab-presets" class="lab-presets" role="group" aria-label="一键玩法预设"></div>
+      <div id="lab-preset-desc" class="lab-preset-desc">当前采用对应规则的官方 SPSA 标定默认参数；拖动任意参数即可实时影响搜索树。</div>
+    </div>
+
+    <div class="lab-search-row">
+      <div class="lab-search-box">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="lab-search" type="search" placeholder="搜索参数名、中文名或关键词（如 LMR / 漏杀 / 深度）" autocomplete="off" spellcheck="false">
+      </div>
+      <button id="btn-lab-only-mod" class="ios-pill lab-filter-toggle" type="button" aria-pressed="false">仅看已改</button>
+    </div>
+
+    <div id="lab-group-tabs" class="lab-group-tabs" role="tablist" aria-label="参数分组"></div>
+  </div>
+
+  <div id="lab-body" class="sheet-body lab-body">
+    <div id="lab-group-banner" class="lab-group-banner"></div>
+    <div id="lab-param-list" class="lab-param-list"></div>
+  </div>
+
+  <div id="lab-import-panel" class="lab-import-panel hidden">
+    <textarea id="lab-import-text" class="mono" rows="3" placeholder='粘贴 JSON（如 {"PolicyPruneMaxDepth": 8, "PolicyLmrMax": 350}）或 UCI setoption 行'></textarea>
+    <div class="lab-import-actions">
+      <button id="btn-lab-import-apply" class="ios-pill pill-accent" type="button">应用导入配置</button>
+      <button id="btn-lab-import-cancel" class="ios-pill" type="button">取消</button>
+    </div>
+  </div>
+
+  <div class="lab-footer">
+    <div class="lab-footer-left">
+      <button id="btn-lab-copy-uci" class="ios-pill" type="button" title="复制已修改参数的 UCI setoption 命令">复制 UCI</button>
+      <button id="btn-lab-copy-json" class="ios-pill" type="button" title="复制当前规则的参数配置 JSON">导出 JSON</button>
+      <button id="btn-lab-toggle-import" class="ios-pill" type="button">导入…</button>
+    </div>
+    <button id="btn-lab-reset-all" class="ios-pill lab-reset-all-btn" type="button" disabled>全部恢复默认</button>
+  </div>
+</aside>
+
+<div id="toast" class="toast"></div>
+<script src="./search_params_meta.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,572 @@
+{
+  "schema": "momolab-opening-set-v1",
+  "board_size": 15,
+  "coordinate_system": "gomocup-zero-based",
+  "id": "rapfi-balanced-29-v1",
+  "name": "Rapfi 深搜均势 · 29 局面",
+  "classification": "balanced",
+  "description": "Rapfi Mix9SVQ 自由五子棋均势候选：1–7 子共 29 个，400 万与 1600 万节点独立复核，两档完整/最终评分均在 ±40 内，评分漂移 ≤25。旋转、镜像和同色落子顺序去重。这是引擎筛选库，不是已证明的和棋库；对战应逐局面交换黑白。",
+  "openings": [
+    {
+      "id": "rapfi-balanced-01-1ply",
+      "name": "Rapfi 均势 01 · 1 子",
+      "moves": [
+        "5,13"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "1-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -8，最终评分 -8，完整深度 28；1600 万节点：完整迭代评分 +10，最终评分 -6，完整深度 35。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p1-0001.json"
+    },
+    {
+      "id": "rapfi-balanced-02-2ply",
+      "name": "Rapfi 均势 02 · 2 子",
+      "moves": [
+        "13,10",
+        "10,9"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "2-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -30，最终评分 -14，完整深度 27；1600 万节点：完整迭代评分 -20，最终评分 -36，完整深度 31。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p2-0006.json"
+    },
+    {
+      "id": "rapfi-balanced-03-2ply",
+      "name": "Rapfi 均势 03 · 2 子",
+      "moves": [
+        "5,13",
+        "5,10"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "2-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +10，最终评分 -6，完整深度 27；1600 万节点：完整迭代评分 -3，最终评分 -3，完整深度 35。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p2-0036.json"
+    },
+    {
+      "id": "rapfi-balanced-04-2ply",
+      "name": "Rapfi 均势 04 · 2 子",
+      "moves": [
+        "8,14",
+        "10,12"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "2-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +9，最终评分 +9，完整深度 28；1600 万节点：完整迭代评分 -16，最终评分 -16，完整深度 30。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p2-0066.json"
+    },
+    {
+      "id": "rapfi-balanced-05-2ply",
+      "name": "Rapfi 均势 05 · 2 子",
+      "moves": [
+        "7,13",
+        "7,10"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "2-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -22，最终评分 -6，完整深度 27；1600 万节点：完整迭代评分 -2，最终评分 -2，完整深度 32。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p2-0076.json"
+    },
+    {
+      "id": "rapfi-balanced-06-2ply",
+      "name": "Rapfi 均势 06 · 2 子",
+      "moves": [
+        "8,13",
+        "8,10"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "2-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +2，最终评分 +2，完整深度 31；1600 万节点：完整迭代评分 +12，最终评分 -4，完整深度 34。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p2-0077.json"
+    },
+    {
+      "id": "rapfi-balanced-07-3ply",
+      "name": "Rapfi 均势 07 · 3 子",
+      "moves": [
+        "6,1",
+        "5,0",
+        "4,0"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "3-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +18，最终评分 +18，完整深度 29；1600 万节点：完整迭代评分 +35，最终评分 +19，完整深度 34。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p3-0007.json"
+    },
+    {
+      "id": "rapfi-balanced-08-3ply",
+      "name": "Rapfi 均势 08 · 3 子",
+      "moves": [
+        "5,10",
+        "6,11",
+        "3,12"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "3-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -17，最终评分 +33，完整深度 28；1600 万节点：完整迭代评分 -12，最终评分 -12，完整深度 33。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p3-0013.json"
+    },
+    {
+      "id": "rapfi-balanced-09-3ply",
+      "name": "Rapfi 均势 09 · 3 子",
+      "moves": [
+        "4,3",
+        "6,2",
+        "7,1"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "3-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -13，最终评分 -13，完整深度 31；1600 万节点：完整迭代评分 -9，最终评分 -9，完整深度 35。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p3-0018.json"
+    },
+    {
+      "id": "rapfi-balanced-10-3ply",
+      "name": "Rapfi 均势 10 · 3 子",
+      "moves": [
+        "5,8",
+        "6,6",
+        "7,11"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "3-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -19，最终评分 -19，完整深度 32；1600 万节点：完整迭代评分 -26，最终评分 -26，完整深度 38。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p3-0021.json"
+    },
+    {
+      "id": "rapfi-balanced-11-3ply",
+      "name": "Rapfi 均势 11 · 3 子",
+      "moves": [
+        "7,7",
+        "8,9",
+        "5,5"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "3-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +3，最终评分 +3，完整深度 32；1600 万节点：完整迭代评分 -3，最终评分 -19，完整深度 37。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p3-0023.json"
+    },
+    {
+      "id": "rapfi-balanced-12-4ply",
+      "name": "Rapfi 均势 12 · 4 子",
+      "moves": [
+        "11,14",
+        "7,13",
+        "7,14",
+        "11,13"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "4-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +7，最终评分 -9，完整深度 27；1600 万节点：完整迭代评分 -3，最终评分 -37，完整深度 30。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p4-0021.json"
+    },
+    {
+      "id": "rapfi-balanced-13-4ply",
+      "name": "Rapfi 均势 13 · 4 子",
+      "moves": [
+        "9,13",
+        "9,11",
+        "5,11",
+        "7,10"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "4-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +3，最终评分 +3，完整深度 29；1600 万节点：完整迭代评分 +13，最终评分 +13，完整深度 37。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p4-0027.json"
+    },
+    {
+      "id": "rapfi-balanced-14-4ply",
+      "name": "Rapfi 均势 14 · 4 子",
+      "moves": [
+        "5,14",
+        "5,11",
+        "7,12",
+        "9,12"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "4-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +18，最终评分 +18，完整深度 29；1600 万节点：完整迭代评分 +25，最终评分 +25，完整深度 35。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p4-0028.json"
+    },
+    {
+      "id": "rapfi-balanced-15-4ply",
+      "name": "Rapfi 均势 15 · 4 子",
+      "moves": [
+        "10,4",
+        "8,4",
+        "12,2",
+        "9,5"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "4-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -39，最终评分 -39，完整深度 32；1600 万节点：完整迭代评分 -17，最终评分 -33，完整深度 36。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p4-0032.json"
+    },
+    {
+      "id": "rapfi-balanced-16-5ply",
+      "name": "Rapfi 均势 16 · 5 子",
+      "moves": [
+        "5,7",
+        "3,5",
+        "2,9",
+        "5,9",
+        "3,4"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "5-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -4，最终评分 -4，完整深度 28；1600 万节点：完整迭代评分 -7，最终评分 -23，完整深度 34。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p5-0000.json"
+    },
+    {
+      "id": "rapfi-balanced-17-5ply",
+      "name": "Rapfi 均势 17 · 5 子",
+      "moves": [
+        "10,2",
+        "12,3",
+        "13,3",
+        "11,3",
+        "13,4"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "5-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +18，最终评分 +21，完整深度 26；1600 万节点：完整迭代评分 +22，最终评分 -10，完整深度 31。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p5-0005.json"
+    },
+    {
+      "id": "rapfi-balanced-18-5ply",
+      "name": "Rapfi 均势 18 · 5 子",
+      "moves": [
+        "10,13",
+        "10,10",
+        "11,13",
+        "12,12",
+        "10,11"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "5-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -3，最终评分 -3，完整深度 31；1600 万节点：完整迭代评分 +1，最终评分 -15，完整深度 33。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p5-0022.json"
+    },
+    {
+      "id": "rapfi-balanced-19-5ply",
+      "name": "Rapfi 均势 19 · 5 子",
+      "moves": [
+        "3,0",
+        "4,0",
+        "5,0",
+        "3,2",
+        "3,5"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "5-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -2，最终评分 -2，完整深度 29；1600 万节点：完整迭代评分 -7，最终评分 -7，完整深度 38。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p5-0028.json"
+    },
+    {
+      "id": "rapfi-balanced-20-5ply",
+      "name": "Rapfi 均势 20 · 5 子",
+      "moves": [
+        "9,11",
+        "11,10",
+        "13,14",
+        "12,14",
+        "13,10"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "5-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +3，最终评分 +21，完整深度 27；1600 万节点：完整迭代评分 -2，最终评分 +14，完整深度 31。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p5-0031.json"
+    },
+    {
+      "id": "rapfi-balanced-21-6ply",
+      "name": "Rapfi 均势 21 · 6 子",
+      "moves": [
+        "2,9",
+        "2,11",
+        "6,12",
+        "4,8",
+        "1,12",
+        "5,12"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "6-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +10，最终评分 -6，完整深度 29；1600 万节点：完整迭代评分 +7，最终评分 +7，完整深度 36。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p6-0006.json"
+    },
+    {
+      "id": "rapfi-balanced-22-6ply",
+      "name": "Rapfi 均势 22 · 6 子",
+      "moves": [
+        "7,7",
+        "7,6",
+        "6,4",
+        "6,3",
+        "10,2",
+        "5,6"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "6-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +2，最终评分 +2，完整深度 34；1600 万节点：完整迭代评分 +22，最终评分 +18，完整深度 40。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p6-0016.json"
+    },
+    {
+      "id": "rapfi-balanced-23-6ply",
+      "name": "Rapfi 均势 23 · 6 子",
+      "moves": [
+        "14,12",
+        "10,11",
+        "12,10",
+        "13,10",
+        "9,11",
+        "8,10"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "6-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -37，最终评分 -5，完整深度 27；1600 万节点：完整迭代评分 -19，最终评分 -35，完整深度 35。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p6-0029.json"
+    },
+    {
+      "id": "rapfi-balanced-24-6ply",
+      "name": "Rapfi 均势 24 · 6 子",
+      "moves": [
+        "11,8",
+        "7,11",
+        "7,10",
+        "8,10",
+        "10,13",
+        "10,9"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "6-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +6，最终评分 +6，完整深度 32；1600 万节点：完整迭代评分 +11，最终评分 +11，完整深度 37。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p6-0079.json"
+    },
+    {
+      "id": "rapfi-balanced-25-7ply",
+      "name": "Rapfi 均势 25 · 7 子",
+      "moves": [
+        "9,10",
+        "10,10",
+        "9,9",
+        "9,12",
+        "9,11",
+        "8,12",
+        "13,8"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "7-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +2，最终评分 -30，完整深度 29；1600 万节点：完整迭代评分 +17，最终评分 -33，完整深度 32。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p7-0004.json"
+    },
+    {
+      "id": "rapfi-balanced-26-7ply",
+      "name": "Rapfi 均势 26 · 7 子",
+      "moves": [
+        "12,1",
+        "12,5",
+        "12,3",
+        "14,5",
+        "10,3",
+        "13,3",
+        "7,0"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "7-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -7，最终评分 -23，完整深度 31；1600 万节点：完整迭代评分 -4，最终评分 -20，完整深度 35。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p7-0008.json"
+    },
+    {
+      "id": "rapfi-balanced-27-7ply",
+      "name": "Rapfi 均势 27 · 7 子",
+      "moves": [
+        "9,9",
+        "10,11",
+        "10,9",
+        "9,8",
+        "11,10",
+        "11,11",
+        "13,7"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "7-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -26，最终评分 -20，完整深度 26；1600 万节点：完整迭代评分 -7，最终评分 -39，完整深度 31。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p7-0009.json"
+    },
+    {
+      "id": "rapfi-balanced-28-7ply",
+      "name": "Rapfi 均势 28 · 7 子",
+      "moves": [
+        "4,9",
+        "3,9",
+        "7,9",
+        "2,5",
+        "3,4",
+        "7,8",
+        "1,8"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "7-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 -18，最终评分 -18，完整深度 31；1600 万节点：完整迭代评分 -5，最终评分 -5，完整深度 36。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p7-0013.json"
+    },
+    {
+      "id": "rapfi-balanced-29-7ply",
+      "name": "Rapfi 均势 29 · 7 子",
+      "moves": [
+        "4,5",
+        "6,4",
+        "4,4",
+        "4,7",
+        "5,8",
+        "5,4",
+        "3,2"
+      ],
+      "tags": [
+        "freestyle",
+        "rapfi",
+        "mix9svq",
+        "engine-balanced",
+        "7-ply",
+        "16m-verified"
+      ],
+      "notes": "Rapfi Mix9SVQ freestyle，15 路。每次搜索清空置换表，单线程 AVX2，64 MiB Hash，无开局库、无数据库、无时间截断。400 万节点：完整迭代评分 +30，最终评分 +30，完整深度 32；1600 万节点：完整迭代评分 +36，最终评分 +20，完整深度 38。评分视角为当前行棋方。两档完整/最终评分均在 ±40 内，完整评分漂移 ≤25。引擎深搜筛选的均势候选，不代表数学证明和棋或权威定式。审计记录：datasets/rapfi-balanced-29-v1/candidates/p7-0014.json"
+    }
+  ]
+}

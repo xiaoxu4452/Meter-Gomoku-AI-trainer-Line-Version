@@ -1,0 +1,53 @@
+{
+  "schema": "momolab-opening-set-v1",
+  "board_size": 15,
+  "coordinate_system": "gomocup-zero-based",
+  "id": "classic-balanced",
+  "name": "经典平衡开局",
+  "classification": "balanced",
+  "description": "Swap1 一手交换资料中的三个平衡点，按原图取非对称代表，不将旋转镜像计作独立开局。来源：协和医院 2021 年赛事规则，第 3–4 页图 3。",
+  "openings": [
+    {
+      "id": "swap1-balance-corner-1",
+      "name": "Swap1 近角平衡点",
+      "moves": [
+        "2,11"
+      ],
+      "tags": [
+        "swap1",
+        "1-ply",
+        "theoretical-balance",
+        "near-corner"
+      ],
+      "notes": "来源：https://www.whuh.com/__local/8/41/94/0B6F307AC6FBBCB135CAD1F390C_0B248D31_6AE69.pdf?e=.pdf，PDF 第 4 页图 3 三角标记（第 3 页说明）。坐标为 15 路棋盘左上原点 x,y；三角点 2,11 / 3,12 / 7,13。采用指定首子后的换色配对续弈，不包含实际交换决策。来源称常见理论平衡点，并非本项目已证明均势。"
+    },
+    {
+      "id": "swap1-balance-diagonal-1",
+      "name": "Swap1 斜向平衡点",
+      "moves": [
+        "3,12"
+      ],
+      "tags": [
+        "swap1",
+        "1-ply",
+        "theoretical-balance",
+        "diagonal"
+      ],
+      "notes": "来源：https://www.whuh.com/__local/8/41/94/0B6F307AC6FBBCB135CAD1F390C_0B248D31_6AE69.pdf?e=.pdf，PDF 第 4 页图 3 三角标记（第 3 页说明）。坐标为 15 路棋盘左上原点 x,y；三角点 2,11 / 3,12 / 7,13。采用指定首子后的换色配对续弈，不包含实际交换决策。来源称常见理论平衡点，并非本项目已证明均势。"
+    },
+    {
+      "id": "swap1-balance-edge-1",
+      "name": "Swap1 边线平衡点",
+      "moves": [
+        "7,13"
+      ],
+      "tags": [
+        "swap1",
+        "1-ply",
+        "theoretical-balance",
+        "edge"
+      ],
+      "notes": "来源：https://www.whuh.com/__local/8/41/94/0B6F307AC6FBBCB135CAD1F390C_0B248D31_6AE69.pdf?e=.pdf，PDF 第 4 页图 3 三角标记（第 3 页说明）。坐标为 15 路棋盘左上原点 x,y；三角点 2,11 / 3,12 / 7,13。采用指定首子后的换色配对续弈，不包含实际交换决策。来源称常见理论平衡点，并非本项目已证明均势。"
+    }
+  ]
+}

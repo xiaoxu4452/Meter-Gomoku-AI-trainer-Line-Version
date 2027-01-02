@@ -1,0 +1,1299 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Momoku Cluster Dashboard: compact VS Code dark live SPRT & Tournament monitor. -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momoku Cluster · 分布式评测与锦标赛看板</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #1e1e1e;
+  --surface: #252526;
+  --surface-alt: #181818;
+  --surface-hover: #2a2d2e;
+  --surface-sel: #094771;
+  --border: #303031;
+  --border-subtle: #2b2b2b;
+  --border-strong: #3c3c3c;
+  --text: #cccccc;
+  --text-strong: #e7e7e7;
+  --text-muted: #858585;
+  --code: #9cdcfe;
+  --accent: #0e639c;
+  --accent-hover: #1177bb;
+  --blue: #3794ff;
+  --green: #73c991;
+  --teal: #4ec9b0;
+  --red: #f48771;
+  --yellow: #dcdcaa;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  background: var(--bg);
+  color: var(--text);
+}
+* { box-sizing: border-box }
+body { margin: 0; line-height: 1.35 }
+header {
+  min-height: 38px;
+  padding: 5px max(12px, calc((100vw - 1600px)/2));
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hdr-left { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0 }
+.hdr-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: 13.5px; font-weight: 600; color: var(--text-strong); letter-spacing: 0 }
+h2 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+  padding-bottom: 5px;
+  margin-bottom: 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+h3 { font-size: 11.5px; font-weight: 600; margin: 9px 0 4px; color: var(--text) }
+small, .hint { color: var(--text-muted); font-size: 11.5px }
+.hdr-actions { display: inline-flex; align-items: center; gap: 6px }
+main {
+  max-width: 1600px;
+  margin: auto;
+  padding: 8px 10px 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.card {
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.card.flush { padding: 0 }
+.wide { grid-column: 1 / -1 }
+.hidden { display: none !important }
+button {
+  cursor: pointer;
+  color: #ffffff;
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: 2px;
+  padding: 3px 9px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+}
+button:hover { background: var(--accent-hover) }
+button.ghost { background: #2d2d30; color: var(--text); border-color: var(--border-strong) }
+button.ghost:hover { background: #38383c; color: var(--text-strong) }
+button.danger { background: #5a1d1d; color: #f8c7be; border-color: #7a2929 }
+button.danger:hover { background: #732424; color: #ffffff }
+button.sm { padding: 1px 7px; font-size: 11px }
+input, select {
+  background: #3c3c3c;
+  color: var(--text-strong);
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 12px;
+}
+table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums }
+th, td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: middle;
+}
+th {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 11.5px;
+  white-space: nowrap;
+  background: #202021;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+tbody tr:last-child td { border-bottom: 0 }
+tbody tr.clickable { cursor: pointer }
+tbody tr.clickable:hover { background: var(--surface-hover) }
+tbody tr.sel { background: var(--surface-sel) }
+tbody tr.sel:hover { background: #0c5587 }
+code, .mono {
+  font-family: "Cascadia Code", Consolas, ui-monospace, SFMono-Regular, monospace;
+  font-size: 11.5px;
+  color: var(--code);
+  word-break: break-all;
+}
+.sub-id { color: var(--text-muted); font-size: 11px }
+.badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.st-H1_ACCEPTED, .st-COMPLETED, .st-online { background: #1d3326; border-color: #2e5c42; color: var(--green) }
+.st-INVALID, .st-H0_REJECTED, .st-FAILED, .st-offline { background: #3a1d1d; border-color: #6b2b2b; color: var(--red) }
+.st-INCONCLUSIVE, .st-CANCELLED, .st-queued, .st-stale, .st-draining { background: #332b14; border-color: #665520; color: var(--yellow) }
+.st-running, .st-busy { background: #182c42; border-color: #28517a; color: #75beff }
+.st-paused { background: #2c243d; border-color: #5b4880; color: #c7a6ff }
+.badge.wait-cpu { background: #1f2d3a; border-color: #365e85; color: #9cdcfe; margin-left: 4px }
+.badge.trust-comm { background: #2d2d30; border-color: #4b4b50; color: #bbbbbb; margin-left: 4px }
+.badge.quarantined { background: #3a1d1d; border-color: #7a2929; color: var(--red); margin-left: 4px }
+.strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  background: var(--border-subtle);
+  gap: 1px;
+}
+.tile {
+  background: var(--surface);
+  padding: 6px 10px;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.tile .k { color: var(--text-muted); font-size: 11px }
+.tile strong { color: var(--teal); font-size: 15px; font-weight: 600; line-height: 1.25 }
+.tile.neg strong { color: var(--red) }
+.tile.warn strong { color: var(--yellow) }
+.tile.neutral strong { color: var(--text-strong) }
+.gauge {
+  position: relative;
+  height: 5px;
+  background: #333336;
+  border-radius: 1px;
+  margin: 3px 0 2px;
+}
+.gauge::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  bottom: -1px;
+  width: 1px;
+  background: #5a5a5e;
+}
+.gauge i {
+  position: absolute;
+  top: -2px;
+  width: 3px;
+  height: 9px;
+  background: var(--blue);
+  transform: translateX(-50%);
+}
+.gauge.pos i { background: var(--green) }
+.gauge.neg i { background: var(--red) }
+.prog { width: 100%; min-width: 72px; height: 4px; background: #333336; border-radius: 1px; overflow: hidden; margin-top: 2px }
+.prog i { display: block; height: 100%; background: var(--blue) }
+.chart svg { width: 100%; height: auto; display: block }
+.chart text { fill: var(--text-muted); font-size: 10.5px; font-family: Consolas, ui-monospace, monospace }
+.chart .axis { stroke: #47474a }
+.chart .grid { stroke: #2c2c2e }
+.bars { display: grid; gap: 4px }
+.bar { display: grid; grid-template-columns: 50px 1fr 104px; gap: 6px; align-items: center; font-size: 11.5px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.bar span.fill { display: block; height: 12px; border-radius: 2px; background: var(--accent) }
+.pill {
+  display: inline-block;
+  min-width: 44px;
+  text-align: center;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.b0 { background: #3a1d1d; border-color: #6b2b2b; color: var(--red) }
+.b1 { background: #382516; border-color: #664222; color: #d7ba7d }
+.b2 { background: #2d2d30; border-color: #3c3c3c; color: var(--text) }
+.b3 { background: #1d3326; border-color: #2e5c42; color: var(--green) }
+.b4 { background: #173d2b; border-color: #2f7351; color: #89d185 }
+.pill.rule-std { background: #1c2d42; border-color: #2f557f; color: #75beff; margin-left: 4px }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); margin-top: 4px }
+.legend i { display: inline-block; width: 10px; height: 2px; margin-right: 4px; vertical-align: middle }
+.xtable td, .xtable th { text-align: center; border: 1px solid var(--border-subtle); padding: 3px 5px }
+.xtable td.self { background: var(--surface-alt); color: #555558 }
+.xtable td.pos { background: #1b3124; color: var(--green) }
+.xtable td.neg { background: #3a1d1d; color: var(--red) }
+.xtable td.even { background: #2a2a2d; color: var(--text) }
+.scroll-x { overflow-x: auto }
+.scroll-y { max-height: 290px; overflow-y: auto }
+.empty { color: var(--text-muted); padding: 12px 0; text-align: center; font-size: 12px }
+.fault-msg { color: var(--red); margin-top: 6px; font-size: 12px }
+.sub-line { margin-bottom: 6px }
+.badge.anom-high { background: #3a1d1d; border-color: #7a2929; color: var(--red); margin-left: 4px }
+.badge.anom-warn { background: #332b14; border-color: #665520; color: var(--yellow); margin-left: 4px }
+.warn-list { display: grid; gap: 5px }
+.warn-row {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px;
+  align-items: start;
+  padding: 5px 7px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-subtle);
+  border-radius: 2px;
+  font-size: 12px;
+}
+.warn-row.sev-high { border-left: 3px solid var(--red) }
+.warn-row.sev-warn { border-left: 3px solid var(--yellow) }
+.fleet-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: #3a2611;
+  border: 1px solid #8a5a19;
+  border-left: 4px solid #f0ad4e;
+  border-radius: 3px;
+  color: #ffe3b3;
+  font-size: 12.5px;
+}
+.fleet-banner strong { color: #ffd27d }
+.fleet-banner.waiting {
+  background: #172738;
+  border-color: #2b5784;
+  border-left-color: #3794ff;
+  color: #cfe7ff;
+}
+.fleet-banner.waiting strong { color: #75beff }
+.join-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  display: grid;
+  gap: 8px;
+}
+.join-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.join-row label { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--text-muted) }
+.act-btns { display: inline-flex; gap: 4px; flex-wrap: nowrap }
+.code-pre {
+  background: var(--surface-alt);
+  border: 1px solid var(--border-subtle);
+  border-radius: 2px;
+  padding: 8px 10px;
+  margin: 0;
+  overflow-x: auto;
+  font-family: "Cascadia Code", Consolas, ui-monospace, SFMono-Regular, monospace;
+  font-size: 11.5px;
+  color: var(--code);
+  line-height: 1.4;
+}
+.pipe-link {
+  color: #75beff;
+  cursor: pointer;
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+}
+.pipe-link:hover { color: #a8d5ff; background: none }
+.pill.pipe { background: #1e2a38; border-color: #2f557f; color: #75beff; margin-left: 4px }
+@media (max-width: 960px) {
+  main { grid-template-columns: 1fr; padding: 6px }
+  .wide { grid-column: auto }
+  header { padding: 6px 8px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="hdr-left">
+    <h1>Momoku 多节点评测与锦标赛看板</h1>
+    <span id="hdr-sub" class="hint">正在连接调度中心...</span>
+    <small id="updated-at"></small>
+  </div>
+  <div class="hdr-right">
+    <span id="conn-badge" class="badge st-running">连接中</span>
+    <button id="btn-refresh" class="ghost sm" type="button">刷新</button>
+    <button id="btn-live" class="ghost sm" type="button">暂停</button>
+    <button id="btn-token" class="ghost sm" type="button">Token</button>
+  </div>
+</header>
+
+<main>
+  <section id="fleet-idle-banner" class="fleet-banner wide hidden"></section>
+
+  <section class="card flush wide">
+    <div id="cluster-tiles" class="strip"></div>
+  </section>
+
+  <section class="card wide">
+    <h2><span>任务队列与历史</span><small id="jobs-count"></small></h2>
+    <div class="scroll-x scroll-y">
+      <table id="jobs-table">
+        <thead>
+          <tr><th>ID</th><th>任务名称</th><th>类型</th><th>模式 / 时控 / 线程</th><th>进度</th><th>实时结论</th><th>状态</th><th>操作</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Selected Job Detail: SPRT View -->
+  <section id="sprt-summary-card" class="card wide hidden">
+    <h2><span id="sprt-title">SPRT 详情</span><span id="sprt-badge" class="badge"></span></h2>
+    <p id="sprt-sub" class="hint sub-line"></p>
+    <div id="sprt-tiles" class="strip"></div>
+    <p id="sprt-fault" class="fault-msg hidden"></p>
+  </section>
+  <section id="sprt-llr-card" class="card hidden">
+    <h2>LLR 轨迹（连续前缀）</h2>
+    <div id="sprt-llr-chart" class="chart"></div>
+    <div class="legend"><span><i style="background:#3794ff"></i>LLR</span><span><i style="background:#73c991"></i>H1</span><span><i style="background:#f48771"></i>H0</span></div>
+  </section>
+  <section id="sprt-elo-card" class="card hidden">
+    <h2>Elo ± 95% CI 收敛</h2>
+    <div id="sprt-elo-chart" class="chart"></div>
+    <div class="legend"><span><i style="background:#4ec9b0"></i>Elo</span><span><i style="background:#4ec9b044;height:6px"></i>95% CI</span><span><i style="background:#dcdcaa"></i>[elo0, elo1]</span></div>
+  </section>
+  <section id="sprt-ptnml-card" class="card hidden">
+    <h2>Pentanomial 分布</h2>
+    <div id="sprt-ptnml"></div>
+  </section>
+  <section id="sprt-meta-card" class="card hidden">
+    <h2>任务配置与节点贡献</h2>
+    <div id="sprt-meta"></div>
+  </section>
+
+  <!-- Selected Job Detail: Anomaly Warnings (shared by SPRT & Tournament) -->
+  <section id="job-warnings-card" class="card wide hidden">
+    <h2><span id="job-warnings-title">异常警告</span><small id="job-warnings-sub"></small></h2>
+    <div id="job-warnings-body"></div>
+  </section>
+
+  <!-- Selected Job Detail: SPSA View -->
+  <section id="spsa-summary-card" class="card wide hidden">
+    <h2><span id="spsa-title">SPSA 分布式调参</span><span id="spsa-badge" class="badge"></span></h2>
+    <p id="spsa-sub" class="hint sub-line"></p>
+    <div id="spsa-tiles" class="strip"></div>
+    <p id="spsa-fault" class="fault-msg hidden"></p>
+  </section>
+  <section id="spsa-chart-card" class="card wide hidden">
+    <h2><span>参数收敛轨迹（按步长归一化偏移 (θ - init) / step）</span><small id="spsa-chart-sub"></small></h2>
+    <div id="spsa-chart" class="chart"></div>
+    <div id="spsa-chart-legend" class="legend"></div>
+  </section>
+  <section id="spsa-params-card" class="card wide hidden">
+    <h2><span>实时参数表（含 Polyak-Ruppert 尾段均化）</span><small id="spsa-params-sub"></small></h2>
+    <div class="scroll-x scroll-y" id="spsa-params-table"></div>
+  </section>
+  <section id="spsa-snippet-card" class="card wide hidden">
+    <h2>
+      <span>收敛参数 C++ 代码片段</span>
+      <button id="btn-copy-spsa-cpp" class="ghost sm" type="button">复制 C++ 代码</button>
+    </h2>
+    <pre id="spsa-cpp-pre" class="code-pre"></pre>
+  </section>
+
+  <!-- Selected Job Detail: Tournament View -->
+  <section id="tour-summary-card" class="card wide hidden">
+    <h2><span id="tour-title">锦标赛详情</span><span id="tour-badge" class="badge"></span></h2>
+    <p id="tour-sub" class="hint sub-line"></p>
+    <div id="tour-tiles" class="strip"></div>
+    <p id="tour-fault" class="fault-msg hidden"></p>
+  </section>
+  <section id="tour-rank-card" class="card wide hidden">
+    <h2><span>Bradley-Terry Elo 排行榜</span><small>以首项为 0.0 基准</small></h2>
+    <div class="scroll-x" id="tour-rankings"></div>
+  </section>
+  <section id="tour-cross-card" class="card wide hidden">
+    <h2><span>交叉胜率矩阵</span><small>行 vs 列：得分% · W/D/L</small></h2>
+    <div class="scroll-x" id="tour-crosstable"></div>
+  </section>
+  <section id="tour-matchups-card" class="card wide hidden">
+    <h2>分对阵进度与 Pentanomial</h2>
+    <div class="scroll-x" id="tour-matchups"></div>
+  </section>
+
+  <!-- Contributors & Quick Join -->
+  <section class="card wide">
+    <h2>
+      <span>算力贡献者</span>
+      <span class="hdr-actions">
+        <small id="contributors-count"></small>
+        <button id="btn-join-help" class="ghost sm" type="button">接入我的 CPU</button>
+      </span>
+    </h2>
+    <div id="join-helper" class="join-box hidden">
+      <div class="join-row">
+        <label>系统
+          <select id="join-os">
+            <option value="win">Windows (PowerShell)</option>
+            <option value="unix">Linux / macOS (Bash)</option>
+          </select>
+        </label>
+        <label>贡献者名称 <input id="join-contrib" type="text" value="my-pc" size="14"></label>
+        <label>线程数 <input id="join-threads" type="number" min="1" max="128" value="4" style="width:64px"></label>
+        <label><input id="join-lowprio" type="checkbox" checked> 低优先级不卡日常</label>
+        <label><input id="join-syncw" type="checkbox" checked> 自动同步权重</label>
+        <button id="btn-copy-join" class="sm" type="button">复制启动命令</button>
+      </div>
+      <pre id="join-cmd-pre" class="code-pre"></pre>
+      <small class="hint">将 <code>&lt;WORKER_TOKEN&gt;</code> 替换为 Worker Token 或贡献者 Key（也可设为环境变量 <code>MOMOKU_CLUSTER_WORKER_TOKEN</code>）。支持随时 Ctrl+C 优雅退出：当前对局完成后自动归还剩余任务。</small>
+    </div>
+    <div class="scroll-x" style="margin-top:6px">
+      <table id="contributors-table">
+        <thead>
+          <tr><th>贡献者</th><th>在线节点</th><th>活跃 / 总槽位</th><th>在线核心</th><th>累计对数</th><th>累计核时</th><th>最近活跃</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Workers -->
+  <section class="card wide">
+    <h2>
+      <span>算力节点</span>
+      <span class="hdr-actions">
+        <small id="workers-count"></small>
+        <button id="btn-prune-workers" class="ghost sm hidden" type="button">清理已关闭节点</button>
+      </span>
+    </h2>
+    <div class="scroll-x">
+      <table id="workers-table">
+        <thead>
+          <tr><th>节点 / 贡献者</th><th>平台 / ISA</th><th>槽 / 核</th><th>单核 NPS</th><th>当前任务</th><th>累计对数 / 核时</th><th>心跳</th><th>状态</th><th>操作</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, d=2, sign=false) => v == null || Number.isNaN(Number(v)) ? '—' : (sign && Number(v) > 0 ? '+' : '') + Number(v).toFixed(d);
+const BIN = ['LL','LD','WL/DD','WD','WW'];
+const STATUS_CN = {
+  queued:'排队', running:'运行', paused:'已暂停', draining:'排空待终审', H1_ACCEPTED:'通过 H1', H0_REJECTED:'否决 H0',
+  INCONCLUSIVE:'未决', INVALID:'故障无效', COMPLETED:'已完成', CANCELLED:'已取消',
+  online:'空闲', busy:'计算中', stale:'心跳超时', offline:'离线'
+};
+const WAIT_REASON_CN = {
+  no_online_workers: '当前无在线 CPU 节点，任务已自动暂停等待；任意兼容节点上线后自动续跑',
+  no_compatible_workers: '在线节点不满足任务线程/权重/规则要求，等待兼容算力节点接入',
+  manual_pause: '任务已由管理员手动暂停'
+};
+
+let selectedJobId = sessionStorage.getItem('momoku-cluster-job') || null;
+let livePaused = false;
+let pollTimer = null;
+let weightArtifactNames = {};
+
+function fmtWeightPin(sha) {
+  if (!sha) return '—';
+  const norm = String(sha).toLowerCase();
+  const fname = weightArtifactNames[norm];
+  return fname ? `${fname} (${norm.slice(0, 12)})` : norm.slice(0, 12);
+}
+
+function getToken() { return localStorage.getItem('momoku-cluster-token') || ''; }
+function formatWriteError(err) {
+  const msg = String(err && err.message ? err.message : err);
+  return msg.includes('401') ? `${msg}\n请先点击右上角「Token」配置调度中心 Bearer Token。` : msg;
+}
+$('btn-token').onclick = () => {
+  const cur = getToken();
+  const next = prompt('输入调度中心 Admin Bearer Token（暂停/恢复/取消/删除任务、删除节点等管理操作需要，留空清除）：', cur);
+  if (next !== null) localStorage.setItem('momoku-cluster-token', next.trim());
+};
+function updateJoinCmd() {
+  const osKind = $('join-os').value;
+  const contrib = ($('join-contrib').value || 'my-pc').trim().replace(/["'`\r\n]/g, '') || 'my-pc';
+  const threads = Math.max(1, parseInt($('join-threads').value, 10) || 4);
+  const lowPrio = $('join-lowprio').checked ? ' --low-priority' : '';
+  const syncW = $('join-syncw').checked ? ' --sync-weights' : '';
+  const srv = window.location.origin;
+  if (osKind === 'win') {
+    $('join-cmd-pre').textContent =
+      `$env:MOMOKU_CLUSTER_WORKER_TOKEN = "<WORKER_TOKEN>"\n` +
+      `python scripts\\momoku_cluster.py worker --server "${srv}" --name "${contrib}-win" --contributor "${contrib}" --max-threads ${threads} --slots ${threads}${lowPrio}${syncW}`;
+  } else {
+    $('join-cmd-pre').textContent =
+      `export MOMOKU_CLUSTER_WORKER_TOKEN="<WORKER_TOKEN>"\n` +
+      `python3 scripts/momoku_cluster.py worker --server "${srv}" --name "${contrib}-node" --contributor "${contrib}" --max-threads ${threads} --slots ${threads}${lowPrio}${syncW}`;
+  }
+}
+$('btn-join-help').onclick = () => {
+  const box = $('join-helper');
+  box.classList.toggle('hidden');
+  if (!box.classList.contains('hidden')) updateJoinCmd();
+};
+['join-os','join-contrib','join-threads','join-lowprio','join-syncw'].forEach(id => {
+  const el = $(id);
+  if (el) { el.oninput = updateJoinCmd; el.onchange = updateJoinCmd; }
+});
+$('btn-copy-join').onclick = async () => {
+  updateJoinCmd();
+  const txt = $('join-cmd-pre').textContent || '';
+  try {
+    await navigator.clipboard.writeText(txt);
+    $('btn-copy-join').textContent = '已复制 ✓';
+    setTimeout(() => { $('btn-copy-join').textContent = '复制启动命令'; }, 1500);
+  } catch (_) {
+    prompt('请手动复制以下命令：', txt);
+  }
+};
+$('btn-live').onclick = () => {
+  livePaused = !livePaused;
+  $('btn-live').textContent = livePaused ? '继续' : '暂停';
+  if (!livePaused) refreshAll(); else clearTimeout(pollTimer);
+};
+$('btn-refresh').onclick = () => refreshAll();
+$('btn-prune-workers').onclick = async () => {
+  if (!confirm('确定清理所有已关闭（心跳超时/离线且无在途租约）的算力节点记录？历史任务统计不受影响。')) return;
+  try {
+    await apiFetch('/api/workers/prune', {method:'POST'});
+    refreshAll();
+  } catch (e) { alert(`清理失败：${formatWriteError(e)}`); }
+};
+
+async function apiFetch(url, opts={}) {
+  const headers = Object.assign({'Accept':'application/json'}, opts.headers || {});
+  const tok = getToken();
+  if (tok && opts.method && opts.method !== 'GET') headers['Authorization'] = `Bearer ${tok}`;
+  const res = await fetch(url, Object.assign({}, opts, {headers}));
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+/* ---------- compact SVG chart ---------- */
+function drawChart(el, o) {
+  const W = Math.max(320, Math.min(720, el.clientWidth || 620)), H = o.height || 175, L = 44, R = 12, T = 8, B = 22;
+  const x0 = o.xMin || 0, xs = Math.max(x0 + 1, o.xMax || 1), y0 = o.yMin, y1 = o.yMax;
+  const X = x => L + (x - x0) / Math.max(1e-9, xs - x0) * (W - L - R);
+  const Y = y => T + (1 - (y - y0) / Math.max(1e-9, y1 - y0)) * (H - T - B);
+  let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`;
+  for (const t of o.yTicks || []) s += `<line class="grid" x1="${L}" x2="${W-R}" y1="${Y(t.v)}" y2="${Y(t.v)}"/><text x="${L-5}" y="${Y(t.v)+3.5}" text-anchor="end">${t.label}</text>`;
+  const xt = o.xTicks || 5;
+  for (let i = 0; i <= xt; i++) { const v = Math.round(x0 + (xs - x0) * i / xt); s += `<text x="${X(v)}" y="${H-6}" text-anchor="middle">${v}</text>`; }
+  s += `<line class="axis" x1="${L}" x2="${L}" y1="${T}" y2="${H-B}"/><line class="axis" x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}"/>`;
+  for (const b of o.bands || []) { if (!b.pts.length) continue; const up = b.pts.map(p => `${X(p[0])},${Y(p[2])}`), dn = b.pts.slice().reverse().map(p => `${X(p[0])},${Y(p[1])}`); s += `<polygon points="${up.concat(dn).join(' ')}" fill="${b.color}" stroke="none"/>`; }
+  for (const h of o.hlines || []) s += `<line x1="${L}" x2="${W-R}" y1="${Y(h.v)}" y2="${Y(h.v)}" stroke="${h.color}" stroke-width="1.2" ${h.dash ? 'stroke-dasharray="4 3"' : ''}/>${h.label ? `<text x="${W-R-3}" y="${Y(h.v)-3}" text-anchor="end" style="fill:${h.color}">${h.label}</text>` : ''}`;
+  for (const ln of o.lines || []) if (ln.pts.length) s += `<polyline points="${ln.pts.map(p => `${X(p[0])},${Y(p[1])}`).join(' ')}" fill="none" stroke="${ln.color}" stroke-width="1.75"/>`;
+  el.innerHTML = s + '</svg>';
+}
+function niceTicks(lo, hi, n=4) {
+  const span = Math.max(1e-6, hi - lo), raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(st => st >= raw) || raw;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+function ageStr(sec) {
+  if (sec == null) return '—';
+  if (sec < 60) return `${Math.round(sec)}s`;
+  if (sec < 3600) return `${Math.floor(sec/60)}m`;
+  return `${Math.floor(sec/3600)}h`;
+}
+function durStr(sec) {
+  if (sec == null || Number(sec) <= 0) return '—';
+  const s = Number(sec);
+  if (s < 60) return `${Math.round(s)}s`;
+  if (s < 3600) return `${Math.floor(s/60)}m${Math.round(s%60)}s`;
+  return `${(s/3600).toFixed(1)}h`;
+}
+function renderStrip(tiles) {
+  return tiles.map(([k, v, cls, extra]) => `<div class="tile${cls ? ' ' + cls : ''}"><span class="k">${k}</span><strong>${v}</strong>${extra || ''}</div>`).join('');
+}
+
+function renderOverview(ov) {
+  weightArtifactNames = {};
+  (ov.weight_artifacts || []).forEach(w => {
+    if (w && w.sha256 && w.filename) weightArtifactNames[String(w.sha256).toLowerCase()] = String(w.filename);
+  });
+  $('hdr-sub').textContent = `${ov.server_host || 'coordinator'} · Py${ov.python_version}`;
+  $('updated-at').textContent = ov.server_time;
+  const st = ov.stats;
+  const fleet = ov.fleet || {};
+  const banner = $('fleet-idle-banner');
+  banner.classList.remove('waiting');
+  if (fleet.waiting_for_cpu) {
+    const wj = fleet.waiting_cpu_jobs || 0;
+    const reasonMsg = st.online_workers === 0
+      ? '当前无在线 CPU 节点'
+      : '当前无满足任务要求的兼容节点';
+    banner.classList.add('waiting');
+    banner.innerHTML = `<div><strong>⏸ 等待算力（自动暂停）</strong> · ${reasonMsg}，<strong>${wj}</strong> 个待执行任务已安全挂起并保留全部进度 — 任意兼容 CPU 节点上线后将自动续跑。</div>`;
+    banner.classList.remove('hidden');
+  } else if (fleet.state === 'ALL_IDLE' && st.online_workers > 0) {
+    const pausedNote = (fleet.paused_jobs || 0) > 0 ? `（另有 ${fleet.paused_jobs} 个手动暂停任务）` : '';
+    banner.innerHTML = `<div><strong>任务队列已清空（ALL_IDLE）</strong> · ${st.online_workers} 台节点 / ${st.total_slots} 槽位已空闲 <strong>${ageStr(fleet.idle_seconds || 0)}</strong>${pausedNote} — 若使用弹性/按量算力节点，当前可安全停机释放。</div>`;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+  const utilPct = st.total_slots > 0 ? Math.round(st.busy_slots / st.total_slots * 100) : 0;
+  const pausedJobs = st.paused_jobs || 0;
+  const waitingJobs = st.waiting_cpu_jobs || 0;
+  const jobSubParts = [`共 ${ov.jobs.length} 项`];
+  if (pausedJobs > 0) jobSubParts.push(`${pausedJobs} 暂停`);
+  if (waitingJobs > 0) jobSubParts.push(`${waitingJobs} 等算力`);
+  $('cluster-tiles').innerHTML = renderStrip([
+    ['在线节点', `${st.online_workers} / ${st.total_workers}`, st.online_workers === 0 ? 'neg' : '', `<small>${st.total_contributors || 0} 位贡献者</small>`],
+    ['活跃 / 总槽位', `${st.busy_slots} / ${st.total_slots}`, st.online_workers > 0 && st.busy_slots === 0 && fleet.state === 'ALL_IDLE' ? 'warn' : 'neutral', `<small>利用率 ${utilPct}% · ${st.total_threads} 核</small>`],
+    ['吞吐 (5m)', `${fmt(st.pairs_per_min, 1)} 对/分`, 'neutral', `<small>${fmt(st.pairs_per_min * 2, 1)} 局/分</small>`],
+    ['任务', `${st.running_jobs} 运行 · ${st.queued_jobs} 排队`, waitingJobs > 0 ? 'warn' : 'neutral', `<small>${jobSubParts.join(' · ')}</small>`],
+    ['累计完成', `${st.total_pairs_done} 对`, 'neutral', `<small>${st.total_pairs_done * 2} 局</small>`],
+  ]);
+
+  // Jobs table
+  $('jobs-count').textContent = `${ov.jobs.length} 项`;
+  const jtb = $('jobs-table').querySelector('tbody');
+  if (!ov.jobs.length) {
+    selectedJobId = null;
+    sessionStorage.removeItem('momoku-cluster-job');
+    jtb.innerHTML = '<tr><td colspan="8" class="empty">暂无任务，使用 <code>momoku_cluster.py submit-sprt</code> / <code>submit-spsa</code> / <code>submit-batch</code> 提交</td></tr>';
+  } else {
+    if (!selectedJobId || !ov.jobs.some(j => j.job_id === selectedJobId)) {
+      const active = ov.jobs.find(j => j.status === 'running' || j.status === 'draining' || j.status === 'queued' || j.status === 'paused') || ov.jobs[0];
+      selectedJobId = active.job_id;
+      sessionStorage.setItem('momoku-cluster-job', selectedJobId);
+    }
+    jtb.innerHTML = ov.jobs.map(j => {
+      const pct = j.total_tasks ? Math.min(100, j.done_tasks / j.total_tasks * 100) : 0;
+      const canPause = j.status === 'running' || j.status === 'queued';
+      const canResume = j.status === 'paused';
+      const canCancel = j.status === 'running' || j.status === 'queued' || j.status === 'paused' || j.status === 'draining';
+      const canDelete = j.deletable === true || (!canCancel && !j.leased_tasks);
+      let actHtml = '—';
+      if (canCancel) {
+        const btns = [];
+        if (canPause) btns.push(`<button class="ghost sm" type="button" data-pause="${esc(j.job_id)}">暂停</button>`);
+        if (canResume) btns.push(`<button class="sm" type="button" data-resume="${esc(j.job_id)}">继续</button>`);
+        btns.push(`<button class="danger sm" type="button" data-cancel="${esc(j.job_id)}">取消</button>`);
+        actHtml = `<span class="act-btns">${btns.join('')}</span>`;
+      } else if (canDelete) {
+        actHtml = `<button class="danger sm" type="button" data-del-job="${esc(j.job_id)}" data-del-name="${esc(j.name)}">删除</button>`;
+      } else if (j.leased_tasks > 0) {
+        actHtml = `<small title="仍有未过期在途租约，租约过期后可删除">在途 ${j.leased_tasks}</small>`;
+      }
+      let summaryText = '等待结果';
+      if (j.kind === 'sprt') {
+        summaryText = j.sprt ? `Elo ${fmt(j.sprt.elo,1,true)}±${fmt(j.sprt.elo_err95,1)} · LLR ${fmt(j.sprt.llr,2,true)}` : '等待结果';
+      } else if (j.kind === 'spsa') {
+        const sp = j.spsa || {};
+        summaryText = `更新 ${sp.updates_done || 0}/${sp.total_batches || j.total_tasks} · ${sp.params_count || 0} 参 · 尾样 ${sp.avg_tail_count || 0}`;
+      } else {
+        summaryText = j.leader ? `${esc(j.leader.label)} (${fmt(j.leader.elo,1,true)})` : '等待结果';
+      }
+      const anomBadge = j.anomaly_summary && (j.anomaly_summary.high > 0 || j.anomaly_summary.warn > 0)
+        ? (j.anomaly_summary.high > 0
+          ? `<span class="badge anom-high" title="检测到高危异常警告">高危 ${j.anomaly_summary.high}${j.anomaly_summary.warn ? ` · 警 ${j.anomaly_summary.warn}` : ''}</span>`
+          : `<span class="badge anom-warn" title="检测到统计/搜索警告">警告 ${j.anomaly_summary.warn}</span>`)
+        : '';
+      const waitBadge = j.compute_state === 'waiting_cpu'
+        ? `<span class="badge wait-cpu" title="${esc(WAIT_REASON_CN[j.wait_reason] || '等待可用算力')}">⏸ 等算力</span>`
+        : '';
+      const rulePill = j.rule && j.rule !== 'freestyle'
+        ? `<span class="pill rule-std" title="规则：${esc(j.rule)}">${esc(j.rule)}</span>`
+        : '';
+      const pipePill = j.spawned_job_id
+        ? `<span class="pill pipe" title="已触发下游任务 ${esc(j.spawned_job_id)}">→ ${esc(j.spawned_job_id)}</span>`
+        : (j.follow_up_preset ? `<span class="pill pipe" title="完成后自动晋级">→ ${esc(String(j.follow_up_preset).toUpperCase())}</span>` : '');
+      const kindPill = j.kind === 'sprt'
+        ? '<span class="pill b2">SPRT</span>'
+        : (j.kind === 'spsa' ? '<span class="pill b4">SPSA</span>' : '<span class="pill b2">锦标赛</span>');
+      const activeDur = j.active_seconds > 0 ? ` <small title="有效计算耗时">· ${durStr(j.active_seconds)}</small>` : '';
+      return `<tr class="clickable${j.job_id === selectedJobId ? ' sel' : ''}" data-id="${esc(j.job_id)}">
+        <td><code>${esc(j.job_id)}</code></td>
+        <td><strong>${esc(j.name)}</strong>${pipePill}</td>
+        <td>${kindPill}${rulePill}</td>
+        <td><small>${esc(j.budget_label)} · ${esc(j.threads_label)}</small></td>
+        <td>${j.done_tasks}/${j.total_tasks}${j.leased_tasks ? ` <small>+${j.leased_tasks}</small>` : ''}${activeDur}<div class="prog"><i style="width:${pct.toFixed(1)}%"></i></div></td>
+        <td>${summaryText}</td>
+        <td><span class="badge st-${esc(j.status)}">${STATUS_CN[j.status] || esc(j.status)}</span>${waitBadge}${anomBadge}</td>
+        <td>${actHtml}</td>
+      </tr>`;
+    }).join('');
+    jtb.querySelectorAll('tr.clickable').forEach(tr => {
+      tr.onclick = ev => {
+        if (ev.target.closest('button')) return;
+        selectedJobId = tr.dataset.id;
+        sessionStorage.setItem('momoku-cluster-job', selectedJobId);
+        refreshAll();
+      };
+    });
+    jtb.querySelectorAll('button[data-pause]').forEach(btn => {
+      btn.onclick = async ev => {
+        ev.stopPropagation();
+        const jid = btn.dataset.pause;
+        try {
+          await apiFetch(`/api/jobs/${encodeURIComponent(jid)}/pause`, {method:'POST'});
+          refreshAll();
+        } catch (e) { alert(`暂停失败：${formatWriteError(e)}`); }
+      };
+    });
+    jtb.querySelectorAll('button[data-resume]').forEach(btn => {
+      btn.onclick = async ev => {
+        ev.stopPropagation();
+        const jid = btn.dataset.resume;
+        try {
+          await apiFetch(`/api/jobs/${encodeURIComponent(jid)}/resume`, {method:'POST'});
+          refreshAll();
+        } catch (e) { alert(`恢复失败：${formatWriteError(e)}`); }
+      };
+    });
+    jtb.querySelectorAll('button[data-cancel]').forEach(btn => {
+      btn.onclick = async ev => {
+        ev.stopPropagation();
+        const jid = btn.dataset.cancel;
+        if (!confirm(`确定取消任务 ${jid}？`)) return;
+        try {
+          await apiFetch(`/api/jobs/${encodeURIComponent(jid)}/cancel`, {method:'POST'});
+          refreshAll();
+        } catch (e) { alert(`取消失败：${formatWriteError(e)}`); }
+      };
+    });
+    jtb.querySelectorAll('button[data-del-job]').forEach(btn => {
+      btn.onclick = async ev => {
+        ev.stopPropagation();
+        const jid = btn.dataset.delJob;
+        const jname = btn.dataset.delName || jid;
+        if (!confirm(`确定永久删除任务记录「${jname}」(${jid})？该任务的所有对局与曲线记录将被清除，且无法恢复。`)) return;
+        try {
+          await apiFetch(`/api/jobs/${encodeURIComponent(jid)}`, {method:'DELETE'});
+          if (selectedJobId === jid) {
+            selectedJobId = null;
+            sessionStorage.removeItem('momoku-cluster-job');
+          }
+          refreshAll();
+        } catch (e) { alert(`删除失败：${formatWriteError(e)}`); }
+      };
+    });
+  }
+
+  // Contributors leaderboard
+  const contribs = ov.contributors || [];
+  $('contributors-count').textContent = `${contribs.length} 位贡献者`;
+  const ctb = $('contributors-table').querySelector('tbody');
+  if (!contribs.length) {
+    ctb.innerHTML = '<tr><td colspan="7" class="empty">暂无算力贡献记录，点击右上角「接入我的 CPU」获取启动命令</td></tr>';
+  } else {
+    ctb.innerHTML = contribs.map(c => `<tr>
+      <td><strong>${esc(c.contributor)}</strong></td>
+      <td>${c.online_workers} / ${c.total_workers}</td>
+      <td>${c.busy_slots} / ${c.online_slots}</td>
+      <td>${c.online_threads}T</td>
+      <td>${c.pairs_done}</td>
+      <td>${durStr(c.compute_seconds)}</td>
+      <td>${ageStr(c.age_s)}</td>
+    </tr>`).join('');
+  }
+
+  // Workers table
+  const deletableCount = ov.workers.filter(w => w.deletable).length;
+  $('workers-count').textContent = `${st.online_workers} 在线 / ${ov.workers.length} 注册`;
+  const pruneBtn = $('btn-prune-workers');
+  if (deletableCount > 0) {
+    pruneBtn.textContent = `清理已关闭节点 (${deletableCount})`;
+    pruneBtn.classList.remove('hidden');
+  } else {
+    pruneBtn.classList.add('hidden');
+  }
+  const wtb = $('workers-table').querySelector('tbody');
+  if (!ov.workers.length) {
+    wtb.innerHTML = '<tr><td colspan="9" class="empty">暂无算力节点，运行 <code>python3 scripts/momoku_cluster.py worker --server ...</code> 接入</td></tr>';
+  } else {
+    wtb.innerHTML = ov.workers.map(w => {
+      let act = '—';
+      if (w.deletable) {
+        act = `<button class="danger sm" data-del-worker="${esc(w.worker_id)}" data-del-name="${esc(w.name)}">删除</button>`;
+      } else if ((w.live_status === 'stale' || w.live_status === 'offline') && w.leased_tasks > 0) {
+        act = `<small title="仍有未过期在途租约，租约过期后可删除">在途 ${w.leased_tasks}</small>`;
+      }
+      const contribTag = w.contributor && w.contributor !== w.name ? ` <small>by ${esc(w.contributor)}</small>` : '';
+      const trustTag = w.trust_level === 'community' ? '<span class="badge trust-comm">community</span>' : '';
+      const quarTag = w.quarantined ? '<span class="badge quarantined" title="社区节点故障超限已自动隔离">已隔离</span>' : '';
+      return `<tr>
+        <td><strong>${esc(w.name)}</strong>${contribTag}${trustTag}${quarTag} <span class="mono sub-id">${esc(w.worker_id)}</span></td>
+        <td>${esc(w.platform)}/${esc(w.arch)} <small>${esc(w.isa || 'auto')}</small></td>
+        <td>${w.busy_slots}/${w.slots} 槽 <small>(${w.max_threads}/${w.cpu_count}T)</small></td>
+        <td>${w.last_nps ? Number(w.last_nps).toLocaleString() : '—'}</td>
+        <td>${w.current_job_id ? `<code>${esc(w.current_job_id)}</code>` : '—'}</td>
+        <td>${w.pairs_done} <small>· ${durStr(w.compute_seconds)}</small></td>
+        <td>${ageStr(w.age_s)}</td>
+        <td><span class="badge st-${esc(w.live_status)}">${STATUS_CN[w.live_status] || esc(w.live_status)}</span></td>
+        <td>${act}</td>
+      </tr>`;
+    }).join('');
+    wtb.querySelectorAll('button[data-del-worker]').forEach(btn => {
+      btn.onclick = async () => {
+        const wid = btn.dataset.delWorker;
+        const wname = btn.dataset.delName || wid;
+        if (!confirm(`确定删除已关闭节点 ${wname} (${wid})？历史任务统计不受影响。`)) return;
+        try {
+          await apiFetch(`/api/workers/${encodeURIComponent(wid)}`, {method:'DELETE'});
+          refreshAll();
+        } catch (e) { alert(`删除失败：${formatWriteError(e)}`); }
+      };
+    });
+  }
+}
+
+function hideDetailCards() {
+  ['sprt-summary-card','sprt-llr-card','sprt-elo-card','sprt-ptnml-card','sprt-meta-card',
+   'spsa-summary-card','spsa-chart-card','spsa-params-card','spsa-snippet-card',
+   'job-warnings-card',
+   'tour-summary-card','tour-rank-card','tour-cross-card','tour-matchups-card'].forEach(id => $(id).classList.add('hidden'));
+}
+
+function selectJob(jid) {
+  if (!jid) return;
+  selectedJobId = jid;
+  sessionStorage.setItem('momoku-cluster-job', jid);
+  refreshAll();
+}
+
+const SPSA_COLORS = ['#3794ff', '#4ec9b0', '#dcdcaa', '#f48771', '#c586c0', '#73c991', '#ce9178', '#9cdcfe'];
+
+function renderSpsaJob(job) {
+  hideDetailCards();
+  ['spsa-summary-card','spsa-chart-card','spsa-params-card','spsa-snippet-card'].forEach(id => $(id).classList.remove('hidden'));
+  const cfg = job.config || {};
+  const sp = job.spsa || {};
+  const jobRule = job.rule || cfg.rule || 'freestyle';
+  const params = cfg.params || [];
+  const updatesDone = sp.updates_done || 0;
+  const totalBatches = sp.total_batches || cfg.total_batches || job.total_tasks || 0;
+  const pct = totalBatches ? (updatesDone / totalBatches * 100) : 0;
+
+  $('spsa-title').textContent = `SPSA 调参 · ${job.name} (${job.job_id})`;
+  $('spsa-badge').textContent = STATUS_CN[job.status] || job.status;
+  $('spsa-badge').className = `badge st-${job.status}`;
+  const sched = cfg.schedule || 'legacy';
+  const cMult = cfg.c_mult != null && Number(cfg.c_mult) !== 1 ? ` · c×${cfg.c_mult}` : '';
+  const rateLbl = sched === 'fishtest'
+    ? `fishtest (r_end=${cfg.r_end ?? 0.005}${cMult})`
+    : `legacy (lr=${cfg.lr ?? 0.2}${cMult})`;
+  $('spsa-sub').textContent = `${cfg.engine_ref} · 规则 ${jobRule} · ${job.budget_label} · Hash=${cfg.hash_mb}M · ${cfg.pairs_per_batch || 2} 对/批 · ${rateLbl} · ${cfg.openings_name} · 尾段均化起自 k=${cfg.tail_start_update}`;
+  if (job.fault_reason) { $('spsa-fault').textContent = `故障终止：${job.fault_reason}`; $('spsa-fault').classList.remove('hidden'); }
+  else { $('spsa-fault').classList.add('hidden'); }
+
+  const spawned = sp.spawned_job_id || job.spawned_job_id;
+  const spawnedAlive = Boolean(spawned) && job.spawned_job_exists !== false;
+  const fuPreset = cfg.follow_up && cfg.follow_up.preset ? String(cfg.follow_up.preset).toUpperCase() : null;
+  const pipeVal = spawned
+    ? (spawnedAlive
+      ? `<button class="pipe-link" type="button" data-jump-job="${esc(spawned)}">${esc(spawned)}</button>`
+      : `<code>${esc(spawned)}</code> <small>(已删除)</small>`)
+    : (fuPreset ? `自动晋级 → ${esc(fuPreset)}` : '无');
+
+  $('spsa-tiles').innerHTML = renderStrip([
+    ['异步更新进度', `${updatesDone} / ${totalBatches}`, 'neutral', `<small>${fmt(pct,1)}% · 在途 ${job.leased_tasks || 0} 批</small>`],
+    ['累计对局', `${(sp.pairs_done || 0) * 2} 局`, 'neutral', `<small>${sp.pairs_done || 0} / ${sp.total_pairs || cfg.total_pairs || 0} 对 · +W/D/-W ${sp.total_wins || 0}/${sp.total_draws || 0}/${sp.total_losses || 0}</small>`],
+    ['优化参数', `${params.length} 项`, 'neutral', `<small>尾段均化样本 ${sp.avg_tail_count || 0}</small>`],
+    ['参与节点', `${(job.worker_breakdown || []).length}`, 'neutral', `<small>无屏障零等待</small>`],
+    ['自动验证流水线', pipeVal, spawnedAlive ? '' : 'neutral', spawnedAlive ? '<small>点击跳转下游验证</small>' : ''],
+  ]);
+  $('spsa-tiles').querySelectorAll('button[data-jump-job]').forEach(btn => {
+    btn.onclick = () => selectJob(btn.dataset.jumpJob);
+  });
+
+  // Normalized convergence chart (top 8 most-drifted parameters)
+  const traj = job.spsa_trajectory || [];
+  const theta = sp.theta || {};
+  const avgTail = sp.avg_tail_int || {};
+  const stdTail = sp.std_tail || {};
+  const ranked = params.slice().sort((a, b) => {
+    const da = Math.abs((theta[a.name] ?? a.initial) - a.initial) / Math.max(1, a.step || 1);
+    const db = Math.abs((theta[b.name] ?? b.initial) - b.initial) / Math.max(1, b.step || 1);
+    return db - da;
+  }).slice(0, SPSA_COLORS.length);
+
+  if (traj.length && ranked.length) {
+    const lastRow = traj[traj.length - 1];
+    const xMax = Math.max(1, Number(lastRow.k ?? lastRow.update ?? totalBatches ?? 1));
+    let ylo = -1.0, yhi = 1.0;
+    const lines = ranked.map((p, idx) => {
+      const step = Math.max(1, Number(p.step || 1));
+      const init = Number(p.initial);
+      const pts = [[0, 0]];
+      for (const row of traj) {
+        const v = row.theta && row.theta[p.name];
+        const xk = Number(row.k ?? row.update);
+        if (v != null && Number.isFinite(xk)) {
+          const norm = (Number(v) - init) / step;
+          if (norm < ylo) ylo = norm;
+          if (norm > yhi) yhi = norm;
+          pts.push([xk, norm]);
+        }
+      }
+      return { name: p.name, color: SPSA_COLORS[idx % SPSA_COLORS.length], pts };
+    });
+    const pad = Math.max(0.25, (yhi - ylo) * 0.12);
+    ylo -= pad; yhi += pad;
+    drawChart($('spsa-chart'), {
+      height: 195,
+      xMax, yMin: ylo, yMax: yhi,
+      yTicks: niceTicks(ylo, yhi).map(v => ({v, label: (v > 0 ? '+' : '') + v.toFixed(1) + 's'})),
+      hlines: [{v: 0, color: '#555558', dash: true}],
+      lines: lines.map(l => ({pts: l.pts, color: l.color})),
+    });
+    $('spsa-chart-sub').textContent = `展示偏移最大的前 ${ranked.length} 项（共 ${traj.length} 采样点）`;
+    $('spsa-chart-legend').innerHTML = lines.map(l => `<span><i style="background:${l.color}"></i>${esc(l.name)}</span>`).join('');
+  } else {
+    $('spsa-chart').innerHTML = '<div class="empty">等待首批异步 SPSA 微批次完成...</div>';
+    $('spsa-chart-sub').textContent = '';
+    $('spsa-chart-legend').innerHTML = '';
+  }
+
+  // Parameter table
+  $('spsa-params-sub').textContent = `共 ${params.length} 项 · 尾段样本 ${sp.avg_tail_count || 0}`;
+  $('spsa-params-table').innerHTML = `<table><thead><tr><th>参数</th><th>初始</th><th>当前 θ</th><th>尾段均化 (推荐)</th><th>尾段 Std</th><th>偏移 Δ</th><th>边界 [min, max]</th><th>步长</th></tr></thead><tbody>` +
+    params.map(p => {
+      const init = Number(p.initial);
+      const cur = theta[p.name] != null ? Number(theta[p.name]) : init;
+      const tailVal = avgTail[p.name] != null ? Number(avgTail[p.name]) : Math.round(cur);
+      const sd = stdTail[p.name] != null ? Number(stdTail[p.name]) : 0;
+      const delta = tailVal - Math.round(init);
+      const dCls = delta > 0 ? 'color:var(--green)' : (delta < 0 ? 'color:var(--red)' : 'color:var(--text-muted)');
+      return `<tr>
+        <td><code>${esc(p.name)}</code></td>
+        <td>${Math.round(init)}</td>
+        <td>${fmt(cur, 2)}</td>
+        <td><strong>${tailVal}</strong></td>
+        <td>${fmt(sd, 2)}</td>
+        <td style="${dCls}">${delta > 0 ? '+' : ''}${delta}</td>
+        <td><small>[${p.min}, ${p.max}]</small></td>
+        <td>${p.step}</td>
+      </tr>`;
+    }).join('') + `</tbody></table>`;
+
+  const snippet = sp.cpp_snippet || '// 等待更新...';
+  $('spsa-cpp-pre').textContent = snippet;
+  $('btn-copy-spsa-cpp').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(snippet);
+      $('btn-copy-spsa-cpp').textContent = '已复制';
+      setTimeout(() => { $('btn-copy-spsa-cpp').textContent = '复制 C++ 代码'; }, 1500);
+    } catch (_) {
+      prompt('复制收敛参数代码：', snippet);
+    }
+  };
+}
+
+function fmtCp(v) {
+  if (v == null) return '—';
+  if (Math.abs(v) >= 30000) return v > 0 ? `必胜(${v})` : `必败(${v})`;
+  return (v > 0 ? '+' : '') + v;
+}
+
+function renderJobWarnings(job) {
+  const A = job.anomalies;
+  const card = $('job-warnings-card');
+  if (!A || (!(A.warnings || []).length && !(A.game_events || []).length)) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  $('job-warnings-title').textContent = `异常警告 · ${job.name}`;
+  $('job-warnings-sub').textContent = `${A.high_count || 0} 高危 · ${A.warn_count || 0} 警告 · ${(A.game_events || []).length} 条对局事件`;
+  let html = '';
+  if ((A.warnings || []).length) {
+    html += `<div class="warn-list">` + A.warnings.map(w => `
+      <div class="warn-row sev-${esc(w.severity)}">
+        <span class="badge ${w.severity === 'high' ? 'st-INVALID' : 'st-INCONCLUSIVE'}">${w.severity === 'high' ? '高危' : '警告'}</span>
+        <div><strong>${esc(w.title)}</strong> <code>${esc(w.code)}</code><br><small>${esc(w.detail)}</small></div>
+      </div>`).join('') + `</div>`;
+  }
+  const evs = A.game_events || [];
+  if (evs.length) {
+    html += `<h3>异常对局定位（最近 / 最严重 ${Math.min(25, evs.length)} 起）</h3><div class="scroll-x scroll-y"><table><thead><tr><th>级别</th><th>类型</th><th>开局</th><th>对阵 / 触发方</th><th>手数 / 落子</th><th>分数跳变</th><th>复现</th></tr></thead><tbody>` +
+      evs.slice(0, 25).map((e, idx) => {
+        const clkTxt = typeof e.clock_ms === 'number' && Number.isFinite(e.clock_ms)
+          ? e.clock_ms.toFixed(1) : esc(e.clock_ms ?? '?');
+        const delta = e.kind === 'low_clock' ? `剩 ${clkTxt} ms`
+          : e.kind === 'phantom_win' ? `${esc(fmtCp(e.prev_cp))} → 未胜(${esc(e.end || '?')})`
+          : `${esc(fmtCp(e.prev_cp))} → ${esc(fmtCp(e.cur_cp))}`;
+        const uciBtn = Array.isArray(e.moves) && e.moves.length
+          ? `<button class="ghost sm" type="button" data-copy-uci="${idx}">复制 UCI</button>` : '—';
+        return `<tr>
+          <td><span class="badge ${e.severity === 'high' ? 'st-INVALID' : 'st-INCONCLUSIVE'}">${e.severity === 'high' ? '高危' : '警告'}</span></td>
+          <td><code>${esc(e.kind)}</code></td>
+          <td><code>${esc(e.opening_id)}</code> <small>#${esc(e.task_idx ?? '?')}</small></td>
+          <td><strong>${esc(e.engine)}</strong> (${e.side === 'black' ? '黑' : '白'}) <small>${esc(e.matchup || '')}</small></td>
+          <td>第 ${esc(e.prev_ply ?? e.ply ?? '?')}→${esc(e.ply ?? '?')} 手 <code>${esc(e.move || '')}</code></td>
+          <td>${delta}</td>
+          <td>${uciBtn}</td>
+        </tr>`;
+      }).join('') + `</tbody></table></div>`;
+  }
+  $('job-warnings-body').innerHTML = html;
+  $('job-warnings-body').querySelectorAll('button[data-copy-uci]').forEach(btn => {
+    btn.onclick = async () => {
+      const ev = evs[+btn.dataset.copyUci];
+      if (!ev || !Array.isArray(ev.moves)) return;
+      const coordRe = /^(?:[0-9]|1[0-4]),(?:[0-9]|1[0-4])$/;
+      if (!ev.moves.length || !ev.moves.every(m => typeof m === 'string' && coordRe.test(m)) || new Set(ev.moves).size !== ev.moves.length) {
+        alert('异常棋谱包含非法或重复坐标，已拒绝复制 UCI 指令。');
+        return;
+      }
+      const rawRuleField = job.rule ?? job.config?.rule;
+      let jobRule = 'freestyle';
+      if (rawRuleField != null && String(rawRuleField).trim() !== '') {
+        const normRule = String(rawRuleField).trim().toLowerCase();
+        if (normRule !== 'freestyle' && normRule !== 'standard' && normRule !== 'renju') {
+          alert(`不支持的规则 '${normRule}'，已拒绝复制 UCI 指令。`);
+          return;
+        }
+        jobRule = normRule;
+      }
+      const cmd = `setoption name Rule value ${jobRule}\nposition startpos moves ${ev.moves.join(' ')}`;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        btn.textContent = '已复制';
+        setTimeout(() => { btn.textContent = '复制 UCI'; }, 1500);
+      } catch (_) {
+        prompt('复制以下 UCI 局面指令：', cmd);
+      }
+    };
+  });
+}
+
+function renderSprtJob(job) {
+  hideDetailCards();
+  ['sprt-summary-card','sprt-llr-card','sprt-elo-card','sprt-ptnml-card','sprt-meta-card'].forEach(id => $(id).classList.remove('hidden'));
+  const cfg = job.config, S = job.sprt;
+  const jobRule = job.rule || cfg.rule || 'freestyle';
+  $('sprt-title').textContent = `SPRT · ${job.name} (${job.job_id})`;
+  $('sprt-badge').textContent = STATUS_CN[job.status] || job.status;
+  $('sprt-badge').className = `badge st-${job.status}`;
+  const hasCandNnue = Boolean(cfg.cand_nnue_sha256 || cfg.cand_nnue_black_sha256 || cfg.cand_nnue_white_sha256);
+  let nnueSubTag = '';
+  if (cfg.cand_nnue_sha256) {
+    nnueSubTag = ` · NNUE ${String(cfg.nnue_sha256 || '').slice(0,8)}→${String(cfg.cand_nnue_sha256).slice(0,8)}`;
+  } else if (hasCandNnue) {
+    const parts = [];
+    const bb = String(cfg.nnue_black_sha256 || ''), cb = String(cfg.cand_nnue_black_sha256 || '');
+    const bw = String(cfg.nnue_white_sha256 || ''), cw = String(cfg.cand_nnue_white_sha256 || '');
+    if (cb && cb !== bb) parts.push(`B:${bb.slice(0,8)}→${cb.slice(0,8)}`);
+    if (cw && cw !== bw) parts.push(`W:${bw.slice(0,8)}→${cw.slice(0,8)}`);
+    nnueSubTag = parts.length ? ` · NNUE ${parts.join(' ')}` : ` · NNUE ${bb.slice(0,8)}/${bw.slice(0,8)}`;
+  }
+  $('sprt-sub').textContent = `${cfg.cand_ref} vs ${cfg.base_ref}${nnueSubTag} · 规则 ${jobRule} · ${job.budget_label} · ${cfg.threads}T Hash=${cfg.hash_mb}M · [${fmt(cfg.elo0,1,true)}, ${fmt(cfg.elo1,1,true)}] · ${cfg.openings_name} · 前缀 ${job.prefix_pairs} / 已完 ${job.done_tasks} / 上限 ${cfg.max_pairs}`;
+  if (job.fault_reason) { $('sprt-fault').textContent = `故障终止：${job.fault_reason}`; $('sprt-fault').classList.remove('hidden'); }
+  else { $('sprt-fault').classList.add('hidden'); }
+
+  const span = Math.max(1e-6, S.upper_bound - S.lower_bound);
+  const pos = Math.min(100, Math.max(0, (S.llr - S.lower_bound) / span * 100));
+  const gaugeCls = S.llr > 0 ? 'pos' : (S.llr < 0 ? 'neg' : '');
+  const A = job.anomalies || {high_count: 0, warn_count: 0, total_warnings: 0};
+  const anomTileVal = A.total_warnings ? `${A.high_count} 高危 / ${A.warn_count} 警告` : '无异常';
+  const anomTileCls = A.high_count > 0 ? 'neg' : (A.warn_count > 0 ? 'warn' : '');
+  $('sprt-tiles').innerHTML = renderStrip([
+    ['Elo (95% CI)', `${fmt(S.elo,2,true)} ± ${fmt(S.elo_err95,2)}`, S.elo < 0 ? 'neg' : ''],
+    ['LLR (连续前缀)', `${fmt(S.llr,3,true)}`, S.llr < 0 ? 'neg' : '', `<div class="gauge ${gaugeCls}"><i style="left:${pos}%"></i></div><small>[${fmt(S.lower_bound,2)}, ${fmt(S.upper_bound,2)}]</small>`],
+    ['有效对局', `${S.games} 局 / ${S.pairs} 对`, 'neutral', `<small>W/D/L ${S.wins}/${S.draws}/${S.losses}</small>`],
+    ['得分率', `${fmt(S.score*100,2)}%`, S.score < .5 ? 'neg' : '', `<small>LOS ${fmt(S.los*100,1)}% · nElo ${fmt(S.nelo,2,true)}</small>`],
+    ['Pentanomial', `[${S.pentanomial.join(', ')}]`, 'neutral', '<small>[LL, LD, WL/DD, WD, WW]</small>'],
+    ['异常警告', anomTileVal, anomTileCls, `<small>${(A.game_events || []).length} 起对局事件</small>`],
+  ]);
+  renderJobWarnings(job);
+
+  // Charts
+  const tr = job.trajectory || [];
+  const n = Math.max(1, tr.length ? tr[tr.length - 1][0] : 1);
+  const llrs = tr.map(t => t[1]);
+  const lo = Math.min(S.lower_bound, ...(llrs.length ? llrs : [0])) - .3;
+  const hi = Math.max(S.upper_bound, ...(llrs.length ? llrs : [0])) + .3;
+  drawChart($('sprt-llr-chart'), {
+    xMax:n, yMin:lo, yMax:hi, yTicks:niceTicks(lo, hi).map(v => ({v, label:String(v)})),
+    hlines:[{v:S.upper_bound, color:'#73c991', label:'H1'}, {v:S.lower_bound, color:'#f48771', label:'H0'}, {v:0, color:'#555558', dash:true}],
+    lines:[{pts:[[0,0], ...tr.map(t => [t[0], t[1]])], color:'#3794ff'}]
+  });
+
+  const pts = tr.filter(t => t[0] >= Math.min(4, n)).map(t => [t[0], t[2] - t[3], t[2] + t[3], t[2]]);
+  const clip = v => Math.max(-400, Math.min(400, v));
+  const vals = pts.flatMap(p => [clip(p[1]), clip(p[2])]).concat([cfg.elo0, cfg.elo1, 0]);
+  const ylo = Math.min(...vals) - 5, yhi = Math.max(...vals) + 5;
+  drawChart($('sprt-elo-chart'), {
+    xMax:n, yMin:ylo, yMax:yhi, yTicks:niceTicks(ylo, yhi).map(v => ({v, label:String(Math.round(v))})),
+    bands:[{pts:pts.map(p => [p[0], clip(p[1]), clip(p[2])]), color:'#4ec9b024'}],
+    hlines:[{v:cfg.elo0, color:'#dcdcaa', dash:true, label:`elo0=${cfg.elo0}`}, {v:cfg.elo1, color:'#dcdcaa', label:`elo1=${cfg.elo1}`}],
+    lines:[{pts:pts.map(p => [p[0], clip(p[3])]), color:'#4ec9b0'}]
+  });
+
+  // Pentanomial bars
+  const p = S.pentanomial, tot = Math.max(1, S.pairs);
+  $('sprt-ptnml').innerHTML = `<div class="bars">${p.map((c, i) =>
+    `<div class="bar"><span class="pill b${i}">${BIN[i]}</span><span class="fill" style="width:${(c/tot*100).toFixed(1)}%"></span><span>${c} (${fmt(c/tot*100,1)}%)</span></div>`).join('')}</div>`;
+
+  // Worker breakdown & provenance
+  const wb = job.worker_breakdown || [];
+  const parentJid = cfg.parent_job_id || job.parent_job_id;
+  const spawnedJid = job.spawned_job_id;
+  const pipeParts = [];
+  if (parentJid) {
+    pipeParts.push(
+      job.parent_job_exists === false
+        ? `上游：<code>${esc(parentJid)}</code> <small>(已删除)</small>`
+        : `上游：<button class="pipe-link" type="button" data-jump-job="${esc(parentJid)}">${esc(parentJid)}</button>`
+    );
+  }
+  if (spawnedJid) {
+    pipeParts.push(
+      job.spawned_job_exists === false
+        ? `下游：<code>${esc(spawnedJid)}</code> <small>(已删除)</small>`
+        : `下游：<button class="pipe-link" type="button" data-jump-job="${esc(spawnedJid)}">${esc(spawnedJid)}</button>`
+    );
+  }
+  else if (cfg.follow_up && cfg.follow_up.preset) pipeParts.push(`H1 自动晋级：<code>${esc(String(cfg.follow_up.preset).toUpperCase())}</code>`);
+  let nnueHtml = '<code>classical (&lt;internal&gt;)</code>';
+  if (cfg.use_nnue !== false) {
+    if (cfg.nnue_black_sha256 && cfg.nnue_white_sha256) {
+      const bTxt = `黑 <code>${esc(fmtWeightPin(cfg.nnue_black_sha256))}</code> / 白 <code>${esc(fmtWeightPin(cfg.nnue_white_sha256))}</code>`;
+      if (cfg.cand_nnue_black_sha256 && cfg.cand_nnue_white_sha256) {
+        const cTxt = `黑 <code>${esc(fmtWeightPin(cfg.cand_nnue_black_sha256))}</code> / 白 <code>${esc(fmtWeightPin(cfg.cand_nnue_white_sha256))}</code>`;
+        nnueHtml = `Base: ${bTxt}<br>Cand: ${cTxt}`;
+      } else {
+        nnueHtml = bTxt;
+      }
+    } else if (cfg.cand_nnue_sha256) {
+      nnueHtml = `B: <code>${esc(fmtWeightPin(cfg.nnue_sha256))}</code> vs C: <code>${esc(fmtWeightPin(cfg.cand_nnue_sha256))}</code>`;
+    } else if (cfg.nnue_sha256) {
+      nnueHtml = `<code>${esc(fmtWeightPin(cfg.nnue_sha256))}</code>`;
+    }
+  }
+  let html = `<table><tr><th>规则</th><td><code>${esc(jobRule)}</code></td></tr>
+    <tr><th>Base / Cand</th><td><code>${esc(cfg.base_ref)}</code> vs <code>${esc(cfg.cand_ref)}</code></td></tr>
+    <tr><th>NNUE 权重</th><td>${nnueHtml}</td></tr>
+    <tr><th>选项</th><td><code>B: ${esc(JSON.stringify(cfg.base_opts || {}))}</code> · <code>C: ${esc(JSON.stringify(cfg.cand_opts || {}))}</code></td></tr>
+    <tr><th>判和 / 种子</th><td><code>${esc(job.draw_label)}</code> · seed <code>${cfg.seed}</code></td></tr>
+    <tr><th>判胜</th><td><code>${esc(job.win_label || 'disabled')}</code></td></tr>
+    ${pipeParts.length ? `<tr><th>流水线</th><td>${pipeParts.join(' · ')}</td></tr>` : ''}</table>`;
+  if (wb.length) {
+    html += `<h3>节点贡献</h3><table><thead><tr><th>节点</th><th>对数</th><th>W/D/L</th><th>NPS</th><th>缩放</th><th>均深(B/C)</th></tr></thead><tbody>` +
+      wb.map(r => `<tr><td>${esc(r.worker_name)}</td><td>${r.pairs}</td><td>${r.wins}/${r.draws}/${r.losses}</td><td>${r.median_nps ? Number(r.median_nps).toLocaleString() : '—'}</td><td>×${fmt(r.tc_scale,3)}</td><td>${fmt(r.avg_depth_base,1)}/${fmt(r.avg_depth_cand,1)}</td></tr>`).join('') +
+      `</tbody></table>`;
+  }
+  $('sprt-meta').innerHTML = html;
+  $('sprt-meta').querySelectorAll('button[data-jump-job]').forEach(btn => {
+    btn.onclick = () => selectJob(btn.dataset.jumpJob);
+  });
+}
+
+function renderTournamentJob(job) {
+  hideDetailCards();
+  ['tour-summary-card','tour-rank-card','tour-cross-card','tour-matchups-card'].forEach(id => $(id).classList.remove('hidden'));
+  const cfg = job.config, T = job.tournament;
+  const jobRule = job.rule || cfg.rule || 'freestyle';
+  $('tour-title').textContent = `锦标赛 · ${job.name} (${job.job_id})`;
+  $('tour-badge').textContent = STATUS_CN[job.status] || job.status;
+  $('tour-badge').className = `badge st-${job.status}`;
+  $('tour-sub').textContent = `${cfg.format === 'gauntlet' ? 'Gauntlet' : 'Round-Robin'} · 规则 ${jobRule} · ${cfg.participants.length} 版本 · ${job.budget_label} · ${cfg.openings_name} · ${cfg.pairs_per_matchup} 对/组`;
+  if (job.fault_reason) { $('tour-fault').textContent = `故障终止：${job.fault_reason}`; $('tour-fault').classList.remove('hidden'); }
+  else { $('tour-fault').classList.add('hidden'); }
+
+  const pct = job.total_tasks ? (job.done_tasks / job.total_tasks * 100) : 0;
+  const leader = T.rankings[0];
+  const A = job.anomalies || {high_count: 0, warn_count: 0, total_warnings: 0};
+  const anomTileVal = A.total_warnings ? `${A.high_count} 高危 / ${A.warn_count} 警告` : '无异常';
+  const anomTileCls = A.high_count > 0 ? 'neg' : (A.warn_count > 0 ? 'warn' : '');
+  $('tour-tiles').innerHTML = renderStrip([
+    ['当前榜首', leader ? esc(leader.label) : '—', '', leader ? `<small>Elo ${fmt(leader.elo,1,true)} ± ${fmt(leader.err95,1)}</small>` : ''],
+    ['参赛版本', `${cfg.participants.length}`, 'neutral', `<small>${T.matchups.length} 组对阵</small>`],
+    ['进度', `${job.done_tasks}/${job.total_tasks} 对`, 'neutral', `<small>${fmt(pct,1)}% · ${job.done_tasks * 2} 局</small>`],
+    ['参与节点', `${(job.worker_breakdown || []).length}`, 'neutral', `<small>在途 ${job.leased_tasks} 对</small>`],
+    ['异常警告', anomTileVal, anomTileCls, `<small>${(A.game_events || []).length} 起对局事件</small>`],
+  ]);
+  renderJobWarnings(job);
+
+  // Rankings
+  $('tour-rankings').innerHTML = `<table><thead><tr><th>#</th><th>名称</th><th>Ref / 二进制</th><th>线程</th><th>Elo (±95% CI)</th><th>得分率</th><th>W/D/L</th><th>对局</th></tr></thead><tbody>` +
+    T.rankings.map((r, idx) => `<tr>
+      <td><strong>${idx + 1}</strong></td>
+      <td><strong>${esc(r.label)}</strong></td>
+      <td><code>${esc(r.ref)}</code></td>
+      <td>${r.threads}T</td>
+      <td><strong style="color:${r.elo >= 0 ? 'var(--teal)' : 'var(--red)'}">${fmt(r.elo, 1, true)}</strong> <small>±${fmt(r.err95, 1)}</small></td>
+      <td>${fmt(r.score * 100, 2)}%</td>
+      <td>${r.wins}/${r.draws}/${r.losses}</td>
+      <td>${r.games}</td>
+    </tr>`).join('') + `</tbody></table>`;
+
+  // Crosstable
+  const ps = cfg.participants;
+  const grid = {};
+  for (const m of T.matchups) {
+    grid[`${m.p1}:${m.p2}`] = {w:m.p1_wins, d:m.draws, l:m.p2_wins, g:m.games};
+    grid[`${m.p2}:${m.p1}`] = {w:m.p2_wins, d:m.draws, l:m.p1_wins, g:m.games};
+  }
+  let xh = `<table class="xtable"><thead><tr><th>行 vs 列</th>${ps.map(p => `<th>${esc(p.label)}</th>`).join('')}</tr></thead><tbody>`;
+  for (let i = 0; i < ps.length; i++) {
+    xh += `<tr><th>${esc(ps[i].label)}</th>`;
+    for (let j = 0; j < ps.length; j++) {
+      if (i === j) { xh += '<td class="self">—</td>'; continue; }
+      const cell = grid[`${i}:${j}`];
+      if (!cell || !cell.g) { xh += '<td class="even">0</td>'; continue; }
+      const sc = (cell.w + 0.5 * cell.d) / cell.g;
+      const cls = sc > 0.52 ? 'pos' : sc < 0.48 ? 'neg' : 'even';
+      xh += `<td class="${cls}"><strong>${fmt(sc*100,1)}%</strong> <small>${cell.w}/${cell.d}/${cell.l}</small></td>`;
+    }
+    xh += '</tr>';
+  }
+  xh += '</tbody></table>';
+  $('tour-crosstable').innerHTML = xh;
+
+  // Matchups detail
+  $('tour-matchups').innerHTML = `<table><thead><tr><th>对阵 (A vs B)</th><th>进度</th><th>A 得分率</th><th>A 相对 Elo</th><th>W/D/L</th><th>Pentanomial</th></tr></thead><tbody>` +
+    T.matchups.map(m => `<tr>
+      <td><strong>${esc(m.p1_label)}</strong> vs ${esc(m.p2_label)}</td>
+      <td>${m.pairs}/${cfg.pairs_per_matchup}</td>
+      <td>${m.games ? fmt(m.score * 100, 2) + '%' : '—'}</td>
+      <td>${m.games ? `${fmt(m.elo,1,true)} ± ${fmt(m.elo_err95,1)}` : '—'}</td>
+      <td>${m.p1_wins}/${m.draws}/${m.p2_wins}</td>
+      <td><code>[${m.pentanomial.join(', ')}]</code></td>
+    </tr>`).join('') + `</tbody></table>`;
+}
+
+async function refreshAll() {
+  clearTimeout(pollTimer);
+  try {
+    const ov = await apiFetch('/api/overview');
+    $('conn-badge').textContent = '在线'; $('conn-badge').className = 'badge st-online';
+    renderOverview(ov);
+    if (selectedJobId) {
+      const job = await apiFetch(`/api/jobs/${encodeURIComponent(selectedJobId)}`);
+      if (job.kind === 'sprt') renderSprtJob(job);
+      else if (job.kind === 'spsa') renderSpsaJob(job);
+      else if (job.kind === 'tournament') renderTournamentJob(job);
+    } else {
+      hideDetailCards();
+    }
+  } catch (e) {
+    $('conn-badge').textContent = '异常'; $('conn-badge').className = 'badge st-offline';
+    $('hdr-sub').textContent = `拉取失败：${e.message}`;
+  }
+  if (!livePaused) pollTimer = setTimeout(refreshAll, 4000);
+}
+refreshAll();
+</script>
+</body>
+</html>

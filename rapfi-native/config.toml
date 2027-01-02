@@ -74,7 +74,7 @@ aspiration_window = true
 #   TIMEOUT_TURN budget (hard max = TIMEOUT_TURN - reserved) so long analysis really deepens.
 num_iteration_after_mate = 24
 num_iteration_after_singular_root = 24
-max_search_depth = 99
+max_search_depth = 300
 # 2026-12-21: SMT-isolated thread pinning (Windows + Linux, Intel/AMD).
 #   Each search thread is pinned to one physical core's primary logical CPU (P-cores first on
 #   Intel hybrid parts, NUMA/CCD interleaved). If THREAD_NUM exceeds physical cores the extra

@@ -1,0 +1,4 @@
+# Default repository owner required to approve Pull Requests.
+# Enable "Require a pull request before merging" + "Require review from Code Owners"
+# + required status checks (Momoku CI) in GitHub Branch Protection settings.
+* @mglyn
